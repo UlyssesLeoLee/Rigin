@@ -1,0 +1,32 @@
+# §11. 需求/设计/详细设计三级追踪矩阵（UAI-DD-TRACE）
+
+> 📄 **来源**: `UAI-DD-001 §11` ([返回原文](../03-detailed-design/UAI-Detailed-Design.md))  
+> 📑 **所属文档**: Universal Articulation Intelligence — 详细设计书  
+> ⬅️ 上一节: [10-non-functional-design](10-non-functional-design.md) | ➡️ 下一节: [11.5-dcc-integration-design](11.5-dcc-integration-design.md)
+
+---
+
+
+| 需求 ID | 基本设计 ID | 详细设计 ID |
+|---|---|---|
+| UAI-FR-GEO-001~006 | UAI-BD-ARC-002, UAI-BD-FUNC-001 | UAI-DD-MOD-002, UAI-DD-DATA §3.2 |
+| UAI-FR-TOP-001~006 | UAI-BD-ARC-003, UAI-BD-FUNC-002 | UAI-DD-MOD-003, UAI-DD-ALG-001, UAI-DD-DATA §3.2 |
+| UAI-FR-DEC-001~004, UAI-FR-GRAM-001~003 | UAI-BD-ARC-004, UAI-BD-FUNC-003 | UAI-DD-MOD-004, UAI-DD-ALG-002 |
+| UAI-FR-DSL-001~004 | UAI-BD-ARC-006/008, UAI-BD-DSL-001~004 | UAI-DD-MOD-006/008, UAI-DD-DSL-005~006, §6 |
+| UAI-FR-GRAPH-001~005 | UAI-BD-ARC-005, UAI-BD-DATA-001~004 | UAI-DD-DATA §3.6/§3.7, §4 |
+| UAI-FR-VEC-001~004 | UAI-BD-ARC-005, UAI-BD-IF-005 | UAI-DD-MOD-005, §8.5 |
+| UAI-FR-AI-001~006 | UAI-BD-ARC-007 | UAI-DD-MOD-007, §5.2, §8.5 |
+| UAI-FR-PHY-001~009 | UAI-BD-ARC-009 | UAI-DD-MOD-009, UAI-DD-DATA §3.4, §5.2 |
+| UAI-FR-RIG-001~006 | UAI-BD-ARC-008, UAI-BD-FUNC-011 | UAI-DD-MOD-008 |
+| UAI-FR-CONF-001~003 | UAI-BD-ARC-010 | UAI-DD-MOD-010, UAI-DD-ALG-003 |
+| UAI-FR-HIL-001~005 | UAI-BD-ARC-011 | UAI-DD-MOD-011, UAI-DD-DATA §3.5 |
+| UAI-FR-LEARN-001~003 | UAI-BD-ARC-012 | UAI-DD-MOD-012, UAI-DD-ALG-004 |
+| UAI-NFR-RUST-001~003, UAI-NFR-GEN-001~003 | UAI-BD-RUST-001~004 | §2 全模块划分遵循 Rust 内部组件设计；MOD007 唯一允许 Python 边界 |
+| UAI-NFR-PERF-001~005 | UAI-BD-NFR-001~003 | UAI-DD-NFR-001~002 |
+| UAI-NFR-SEC-001~003 | UAI-BD-FUNC-013, UAI-BD-NFR-007~008 | UAI-DD-MOD-001, UAI-DD-NFR-004 |
+| UAI-NFR-OBS-001~003 | UAI-BD-NFR-009~010 | UAI-DD-DATA §3.7, UAI-DD-NFR-003 |
+| UAI-API-001~005 | UAI-BD-IF-001~004 | UAI-DD-IF-001~004 |
+| UAI-ERR-001~003 | UAI-BD-ERR-001~003 | §9 错误码体系 |
+| UAI-API-005（DCC 集成接口预留） | UAI-BD-IF-005（Provider 抽象方向） | UAI-DD-DCC-001~004, §11.5 全节（新增 Provider 第五类：DCC Runtime Provider，含原生脚本通道 + RPA 兜底通道），追踪编号并入待正式立项事项 OI-06 |
+
+---
