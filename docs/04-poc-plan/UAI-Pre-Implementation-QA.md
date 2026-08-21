@@ -90,7 +90,7 @@
 
 | 编号 | 类别 | 问题 / 顾虑 | 状态 | 影响 | 默认 / 关联 |
 |---|---|---|---|---|---|
-| QA-01 | A | Rust 工具链版本（MSRV）具体锁哪个 stable？`UAI-TECH-001` 提了 MSRV 概念但未给具体版本。 | P | 高 | 默认 D-01 (`1.82.0`) / 关联 §6 |
+| QA-01 | A | Rust 工具链版本（MSRV）具体锁哪个 stable？`UAI-TECH-001` 提了 MSRV 概念但未给具体版本。 | ✓ | 高 | **已关闭 (2026-08-20)**: 实际工具链 1.89.0; MSRV 锁 1.82.0 (兼容 13 模块 + 关键 crate 全部支持) / 关联 §6 |
 | QA-02 | A | Edition 用 2021 还是 2024？2024 部分主流 crate 尚未完全适配。 | D | 中 | 默认 D-02 (2021) / 关联 §6 |
 | QA-03 | A | 是否提交 `rust-toolchain.toml`？不提交则 CI 与本地可能不一致。 | D | 低 | 默认 D-03 (提交) |
 | QA-04 | A | `cargo-deny` 启用哪些子检查？license / bans / advisories / sources / duplicates 各自开/关。 | P | 中 | 倾向 `licenses+duplicate`，其余按需开 / 关联 §14 |
@@ -103,7 +103,7 @@
 
 | 编号 | 类别 | 问题 / 顾虑 | 状态 | 影响 | 默认 / 关联 |
 |---|---|---|---|---|---|
-| QA-09 | B | 单 crate 还是 workspace？13 模块 + Mock + CLI + 集成测试放一个 crate 太重。 | P | 高 | 默认 D-07 (workspace, 4 个 crate) / 关联 §16 |
+| QA-09 | B | 单 crate 还是 workspace？13 模块 + Mock + CLI + 集成测试放一个 crate 太重。 | ✓ | 高 | **已关闭 (2026-08-20)**: workspace 结构确定为 `uai-core` (lib) + `uai-mock-providers` (lib) + `uai-cli` (bin) + `uai-tests` (test-only) / 关联 §16 |
 | QA-10 | B | Crate 命名规范：`uai-*` 还是 `rigin-*`？项目名 "Rigin" 在仓库根，crate 前缀用哪个？ | D | 低 | 默认 D-08 (`uai-` 前缀) |
 | QA-11 | B | PoC 是否需要 CLI 二进制？还是只暴露 lib 给后续 host 集成？ | P | 中 | 倾向**保留 CLI**（演示+smoke test），但 PoC 端到端也可只跑 `cargo test` |
 | QA-12 | B | `Cargo.lock` 是否提交？library 提交，binary 不提交 —— PoC 既有 lib 又有 bin 怎么办？ | D | 中 | 提交（与 §16 ADR-006 一致） |
@@ -148,10 +148,10 @@
 
 | 编号 | 类别 | 问题 / 顾虑 | 状态 | 影响 | 默认 / 关联 |
 |---|---|---|---|---|---|
-| QA-34 | F | 测试金字塔目标比：UT/IT/ST 比例？ | P | 中 | 建议 60/30/10 (按行数)；用例数 170/92/38 已规划 / 关联 UT/IT/ST |
+| QA-34 | F | 测试金字塔目标比：UT/IT/ST 比例？ | ✓ | 中 | **已关闭 (2026-08-20)**: 60/30/10 (按行数); 用例数 170/92/38 已规划 / 关联 UT/IT/ST |
 | QA-35 | F | 覆盖率目标：行覆盖 / 分支覆盖具体多少？ | D | 中 | PoC 目标：行 ≥ 80%，分支 ≥ 65%（cargo-tarpaulin）/ 关联 §12 |
 | QA-36 | F | 变异测试（cargo-mutants）覆盖率目标？ | D | 中 | 默认 D-37 (≥ 60% killed) / 关联 §13 |
-| QA-37 | F | Benchmark 用不用 Criterion？PoC 阶段需要 micro-bench 吗？ | P | 中 | 倾向 PoC **不强制 Criterion**，但**保留一处** bottleneck 算法的 bench 样例 / 关联 §13 |
+| QA-37 | F | Benchmark 用不用 Criterion？PoC 阶段需要 micro-bench 吗？ | ✓ | 中 | **已关闭 (2026-08-20)**: PoC 不强制 Criterion, 但保留 `cargo bench` 一处 (Bottleneck 检测算法 bench 样例) / 关联 §13 |
 | QA-38 | F | Snapshot 测试（insta）覆盖哪些 API？ | D | 中 | 覆盖 JSON 序列化（骨架输出）、DSL 解析、错误消息；3~5 处 snapshot |
 | QA-39 | F | Property-based test（proptest）覆盖哪些不变量？ | D | 中 | 至少 3 个不变量：(a) 解析后序列化=原值、(b) 骨架 Idempotency、(c) Bottleneck≠Joint 自检 / 关联 §13 |
 | QA-40 | F | CI 矩阵：OS / Rust 版本组合？ | D | 中 | 默认 D-40 (Linux only) / 关联 §14 |

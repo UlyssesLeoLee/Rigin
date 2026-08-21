@@ -1,0 +1,36 @@
+# Rust build artifacts
+/target/
+**/target/
+**/*.rs.bk
+
+# Cargo lock files for libraries (keep binary's)
+/Cargo.lock.bak
+
+# IDE / editor
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# OS
+*~
+.directory
+
+# Local config overrides (do not commit)
+/.cargo/config.toml.local
+
+# Test artifacts (keep in repo, but ignore generated coverage reports)
+/coverage/
+/tarpaulin-report.html
+/cobertura.xml
+/mutations.log
+/benchmark-results/
+
+# Python (build scripts)
+/scripts/__pycache__/
+*.pyc
+
+# Temporary
+/tmp/

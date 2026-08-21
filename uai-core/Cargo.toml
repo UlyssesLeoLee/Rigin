@@ -1,0 +1,36 @@
+[package]
+name = "uai-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "UAI core domain logic: 13 modules for skeleton generation from 3D meshes"
+
+[lints]
+workspace = true
+
+[dependencies]
+# Numerical
+nalgebra = { workspace = true }
+petgraph = { workspace = true }
+
+# Serialization
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+# Error handling
+thiserror = { workspace = true }
+
+# Logging
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[dev-dependencies]
+# Testing
+rstest = { workspace = true }
+mockall = { workspace = true }
+proptest = { workspace = true }
+insta = { workspace = true }
+criterion = { workspace = true }

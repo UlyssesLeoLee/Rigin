@@ -1,0 +1,29 @@
+[package]
+name = "uai-mock-providers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "UAI Mock Provider implementations for PoC (LLM, Physics, Vector, Graph)"
+
+[lints]
+workspace = true
+
+[dependencies]
+# 复用 uai-core 的核心类型
+uai-core = { path = "../uai-core" }
+
+# 核心依赖
+nalgebra = { workspace = true }
+petgraph = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = "0.9"
+thiserror = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+rstest = { workspace = true }
+mockall = { workspace = true }

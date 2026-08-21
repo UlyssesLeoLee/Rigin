@@ -1,0 +1,22 @@
+[package]
+name = "uai-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "UAI cross-crate integration tests (PoC minimum closure)"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+uai-core = { path = "../uai-core" }
+uai-mock-providers = { path = "../uai-mock-providers" }
+
+[dev-dependencies]
+rstest = { workspace = true }
+mockall = { workspace = true }
+insta = { workspace = true }

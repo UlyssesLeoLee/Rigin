@@ -1,0 +1,25 @@
+[package]
+name = "uai-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "UAI command-line interface (PoC minimum closure)"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "uai-cli"
+path = "src/main.rs"
+
+[dependencies]
+uai-core = { path = "../uai-core" }
+uai-mock-providers = { path = "../uai-mock-providers" }
+
+clap = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }

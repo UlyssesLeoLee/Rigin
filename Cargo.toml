@@ -1,0 +1,63 @@
+[workspace]
+resolver = "2"
+members = [
+    "uai-core",
+    "uai-mock-providers",
+    "uai-cli",
+    "uai-tests",
+]
+
+# Workspace-wide dependencies (optional, for version unification)
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"      # MSRV (UAI-TECH-001 ADR-001)
+license = "MIT OR Apache-2.0"
+authors = ["UAI Project Team"]
+repository = "https://github.com/UlyssesLeoLee/Rigin"
+description = "Universal Articulation Intelligence - PoC minimum closure"
+
+[workspace.dependencies]
+# Core numerical
+nalgebra = { version = "0.33", default-features = false, features = ["std", "serde-serialize"] }
+petgraph = "0.6"
+
+# Async (V1+; not used in PoC)
+# tokio = { version = "1", features = ["full"] }
+
+# Serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Error handling
+thiserror = "1"
+anyhow = "1"
+
+# Logging
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+
+# CLI
+clap = { version = "4", features = ["derive"] }
+
+# Testing
+rstest = "0.21"
+mockall = "0.13"
+proptest = "1"
+insta = { version = "1", features = ["yaml"] }
+criterion = { version = "0.5", features = ["html_reports"] }
+
+# Workspace lint configuration
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+# Allow some pedantic lints that are too strict for this project
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
