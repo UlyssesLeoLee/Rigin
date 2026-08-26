@@ -97,7 +97,7 @@
 ### 3.4 约束 (Constraints)
 
 - C-01: 客户方环境 Linux x86_64 only
-- C-02: MSRV Rust 1.82.0
+- C-02: MSRV Rust 1.98.0(per Ulysses 2026-08-26 17:03 JST 指令,两仓库统一升 1.98)
 - C-03: 工期不超过 N 个月
 
 ## 4. 利益相关方 (Stakeholders)

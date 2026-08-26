@@ -395,7 +395,7 @@ mod tests {
 | 变异测试 | `cargo mutants` | SHOULD | 警告 |
 | 安全审计 | `cargo audit` | MUST | 阻止 (有 RUSTSEC 警告) |
 | 依赖 license | `cargo deny` | MUST | 阻止 (license 不允许) |
-| MSRV check | `cargo +1.82.0 check` | MUST | 阻止 |
+| MSRV check | `cargo +1.98.0 check` | MUST | 阻止 |
 
 ## 7. 自评
 

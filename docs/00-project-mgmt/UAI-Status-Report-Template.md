@@ -67,7 +67,7 @@
 
 - ✅ [Phase 53] 完成 `uai-core` workspace 骨架
 - ✅ [Phase 60] 完成 UT 用例设计 170 条
-- ✅ [QA-01] Rust MSRV 锁定 1.82.0
+- ✅ [QA-01] Rust MSRV 锁定 1.98.0(per Ulysses 2026-08-26 17:03 JST 指令,两仓库统一升 1.98)
 - ⏸ [Phase 59] UT 实施 (60%) — 等待 Mock 资产
 
 ## 3. 下周计划 (Next Week's Plan)

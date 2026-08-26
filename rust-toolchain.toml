@@ -1,6 +1,6 @@
 [toolchain]
 # Lock to a specific toolchain so all devs use the same Rust version.
-# (ADR-001: MSRV = 1.82.0; 实际 installed 1.89.0)
-channel = "1.89.0"
+# (per Ulysses 2026-08-26 17:03 JST 指令: 统一升 1.98; RGS 仓库也是 1.98)
+channel = "1.98"
 components = ["rustfmt", "clippy", "rust-src"]
 profile = "minimal"

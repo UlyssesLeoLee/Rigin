@@ -49,7 +49,7 @@
 
 | 编号 | 提议 | 影响范围 | 否决成本 |
 |---|---|---|---|
-| D-01 | Rust toolchain 锁 `stable 1.82.0`（兼容 nalgebra 0.33 / parry3d 0.15 / petgraph 0.6 全线最新版） | MSRV、CI、IDE | 中 |
+| D-01 | Rust toolchain 锁 `stable 1.98.0`(per Ulysses 2026-08-26 17:03 JST 指令,两仓库统一升 1.98;兼容 nalgebra 0.33 / petgraph 0.6 已 cargo check 通过) | MSRV、CI、IDE | 中 |
 | D-02 | Edition 固定 `2021`（不用 2024，因为部分关键 crate 还未稳定支持） | 全仓库 | 中 |
 | D-03 | `rust-toolchain.toml` 提交到仓库根 | CI 一致性 | 低 |
 | D-04 | `cargo-deny` 仅启用 license/duplicate 检查（PoC 阶段不强制 bans） | CI 速度 | 低 |
@@ -68,7 +68,7 @@
 | D-37 | Mutation 测试覆盖率目标 **≥ 60% killed**（PoC 宽松值），V1+ 提到 80% | CI 门禁 | 中 |
 | D-39 | Proptest 默认 256 cases；CI 256，本地开发可降到 64 | 测试速度 | 低 |
 | D-40 | CI 矩阵：**Linux x86_64 only**（PoC），V1+ 加 macOS arm64 + Windows | CI 成本 | 中 |
-| D-41 | MSRV check 通过 `cargo +1.82.0 check --all-features` 在 CI 跑一次 | CI 时间 | 低 |
+| D-41 | MSRV check 通过 `cargo +1.98.0 check --all-features` 在 CI 跑一次 | CI 时间 | 低 |
 | D-43 | 浮点确定性：**禁用 HashMap（用 BTreeMap），用 ordered iteration，关闭 fast-math** | 全仓库 | 中 |
 | D-46 | PoC demo 资产：**自带 3 个**（cube 简单 / Stanford bunny 经典 / 自制 humanoid-ish 复杂），OBJ 格式 | 测试资产 | 低 |
 | D-47 | 输出格式 PoC 用 **JSON 文本**（不导 FBX），由 `uai-cli export --format=json` 产生 | 输出 | 低 |
@@ -155,7 +155,7 @@
 | QA-38 | F | Snapshot 测试（insta）覆盖哪些 API？ | D | 中 | 覆盖 JSON 序列化（骨架输出）、DSL 解析、错误消息；3~5 处 snapshot |
 | QA-39 | F | Property-based test（proptest）覆盖哪些不变量？ | D | 中 | 至少 3 个不变量：(a) 解析后序列化=原值、(b) 骨架 Idempotency、(c) Bottleneck≠Joint 自检 / 关联 §13 |
 | QA-40 | F | CI 矩阵：OS / Rust 版本组合？ | D | 中 | 默认 D-40 (Linux only) / 关联 §14 |
-| QA-41 | F | MSRV check 在 CI 怎么跑？`cargo +1.82.0 check`? | D | 低 | 默认 D-41 / 关联 §14 |
+| QA-41 | F | MSRV check 在 CI 怎么跑？`cargo +1.98.0 check`? | D | 低 | 默认 D-41 / 关联 §14 |
 
 ### G. 性能、确定性、可观测性
 

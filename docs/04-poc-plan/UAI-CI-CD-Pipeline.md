@@ -330,7 +330,7 @@ jobs:
 [![Coverage](https://codecov.io/gh/<org>/<repo>/branch/main/graph/badge.svg)](...)]
 [![Mutation](https://img.shields.io/badge/mutation-60%25-yellow)](...)
 [![License](https://img.shields.io/badge/license-MIT-blue)](...)]
-[![MSRV](https://img.shields.io/badge/MSRV-1.82.0-blue)](...)]
+[![MSRV](https://img.shields.io/badge/MSRV-1.98.0-blue)](...)]
 ```
 
 ---
