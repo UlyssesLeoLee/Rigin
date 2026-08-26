@@ -393,7 +393,7 @@
 
 **阶段门禁 (Exit Gate) — 启动前必须关闭**:
 - [ ] `UAI-PREIMPL-QA-001` 全部 16 个 P 项归零
-- [ ] MSRV / Edition / Workspace 结构 (QA-01, 09) 已敲定
+- [ ] MSRV / Edition / Workspace 结构 (QA-01, 09) 已敲定(per 2026-08-26 17:03 升 1.98.0,QA-01 已关)
 - [ ] Cargo.toml 模板 (依赖 / feature) 已写好
 - [ ] `cargo new --lib` 首个 crate 编译通过 (`cargo build` ✓)
 - [ ] CI 流水线 (`.github/workflows/ci.yml`) 跑通 (lint + test + coverage)
