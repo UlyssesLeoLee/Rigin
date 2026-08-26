@@ -34,3 +34,8 @@ Thumbs.db
 
 # Temporary
 /tmp/
+
+# Archive (untracked, holds backup/scratch files like .bak / cross-project scripts)
+# 防止备份文件 / 跨项目脚本误入 commit (per 2026-08-26 17:03 1.98 升版留档)
+/_archive/
+*.bak
