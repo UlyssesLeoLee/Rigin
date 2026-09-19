@@ -5,8 +5,8 @@ use uai_core::{Mesh, MeshInput};
 
 #[test]
 fn test_parse_cube_via_public_api() {
-    let input = MeshInput::from_file("../tests/fixtures/cube.obj")
-        .expect("cube.obj must be present");
+    let input =
+        MeshInput::from_file("../tests/fixtures/cube.obj").expect("cube.obj must be present");
     let mesh = Mesh::parse(&input).expect("cube.obj must parse");
     assert_eq!(mesh.vertex_count(), 8);
     assert_eq!(mesh.triangle_count(), 12);
@@ -23,8 +23,8 @@ fn test_parse_cube_via_public_api() {
 /// 跨 crate 等价: uai_tests → uai_core::Mesh::parse
 #[test]
 fn test_case_001_cross_crate_obj_parse() {
-    let input = MeshInput::from_file("../tests/fixtures/cube.obj")
-        .expect("cube.obj must be present");
+    let input =
+        MeshInput::from_file("../tests/fixtures/cube.obj").expect("cube.obj must be present");
     let mesh = Mesh::parse(&input).expect("cube.obj must parse via public API");
     assert_eq!(mesh.vertex_count(), 8);
     assert_eq!(mesh.triangle_count(), 12);
@@ -52,5 +52,9 @@ fn test_case_005_cross_crate_degenerate_warning() {
     let has_degenerate = warnings
         .iter()
         .any(|w| matches!(w, MeshWarning::DegenerateTriangle { .. }));
-    assert!(has_degenerate, "expected DegenerateTriangle warning, got {:?}", warnings);
+    assert!(
+        has_degenerate,
+        "expected DegenerateTriangle warning, got {:?}",
+        warnings
+    );
 }

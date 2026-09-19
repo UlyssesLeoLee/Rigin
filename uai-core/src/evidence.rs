@@ -19,8 +19,7 @@ mod tests {
     /// 已知缺口: GeometryEvidenceAggregator 的 Partial Result 行为在 V1+
     /// (UAI-DD-SEQ-§5.2 故障隔离)
     #[test]
-    fn test_case_019_module_skeleton_partial_result() {
-    }
+    fn test_case_019_module_skeleton_partial_result() {}
 
     /// UAI-UT-CASE-020: GeometryEvidence schema_version 一致 (module_skeleton)
     ///
@@ -28,6 +27,5 @@ mod tests {
     /// 已知缺口: GeometryEvidence / schema_version 常量在 V1+
     /// (UAI-DD-DATA-§3.2); 当前 evidence mod 为空, 无 schema_version 字段
     #[test]
-    fn test_case_020_module_skeleton_schema_version() {
-    }
+    fn test_case_020_module_skeleton_schema_version() {}
 }

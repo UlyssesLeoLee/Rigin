@@ -22,7 +22,10 @@ impl Default for PipelineConfig {
 }
 
 /// PoC stub: 当前返回 EmptyMesh 错误
-pub fn run_pipeline(_input: &MeshInput, _config: &PipelineConfig) -> Result<crate::skeleton::RigOutput> {
+pub fn run_pipeline(
+    _input: &MeshInput,
+    _config: &PipelineConfig,
+) -> Result<crate::skeleton::RigOutput> {
     Err(crate::error::UaiError::EmptyMesh {
         reason: "pipeline not yet implemented (PoC stub)".into(),
     })
@@ -65,8 +68,8 @@ mod tests {
     /// PoC 阶段 run_pipeline 始终返回 stub Err, 验证调用不 panic
     #[test]
     fn test_case_018_module_skeleton_parallel_serial() {
-        let input = MeshInput::from_file("../tests/fixtures/cube.obj")
-            .expect("cube.obj must be present");
+        let input =
+            MeshInput::from_file("../tests/fixtures/cube.obj").expect("cube.obj must be present");
         let cfg = PipelineConfig::default();
         // PoC stub: 始终返回 EmptyMesh 错误
         let result = run_pipeline(&input, &cfg);

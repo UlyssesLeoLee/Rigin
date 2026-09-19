@@ -19,6 +19,5 @@ mod tests {
     /// 已知缺口: MedialStructureExtractor / medial_summary 在 V1+
     /// (UAI-Logic-Design §4.6 + UAI-Logic-Design §4.12 关节假设)
     #[test]
-    fn test_case_017_module_skeleton_medial_axis() {
-    }
+    fn test_case_017_module_skeleton_medial_axis() {}
 }

@@ -14,11 +14,15 @@
 #![forbid(unsafe_code)]
 
 use clap::{Parser, Subcommand};
-use uai_core::{Mesh, MeshInput};
 use uai_core::observability;
+use uai_core::{Mesh, MeshInput};
 
 #[derive(Parser, Debug)]
-#[command(name = "uai-cli", version, about = "Universal Articulation Intelligence CLI")]
+#[command(
+    name = "uai-cli",
+    version,
+    about = "Universal Articulation Intelligence CLI"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -51,8 +55,14 @@ fn main() -> anyhow::Result<()> {
             println!("Mesh: {}", path);
             println!("  vertices:   {}", mesh.vertex_count());
             println!("  triangles:  {}", mesh.triangle_count());
-            println!("  AABB min:   [{:.3}, {:.3}, {:.3}]", aabb.min.x, aabb.min.y, aabb.min.z);
-            println!("  AABB max:   [{:.3}, {:.3}, {:.3}]", aabb.max.x, aabb.max.y, aabb.max.z);
+            println!(
+                "  AABB min:   [{:.3}, {:.3}, {:.3}]",
+                aabb.min.x, aabb.min.y, aabb.min.z
+            );
+            println!(
+                "  AABB max:   [{:.3}, {:.3}, {:.3}]",
+                aabb.max.x, aabb.max.y, aabb.max.z
+            );
             println!("  AABB vol:   {:.4}", aabb.volume());
         }
         Commands::Validate { path } => {

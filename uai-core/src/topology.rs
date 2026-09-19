@@ -30,32 +30,28 @@ mod tests {
     /// per UAI-UT-001 §MOD-002 CASE-012
     /// 已知缺口: ElongationSymmetryAnalyzer 在 V1+ (UAI-Logic-Design §4.6)
     #[test]
-    fn test_case_012_module_skeleton_elongation_cylinder() {
-    }
+    fn test_case_012_module_skeleton_elongation_cylinder() {}
 
     /// UAI-UT-CASE-013: 球体伸长度低 (module_skeleton)
     ///
     /// per UAI-UT-001 §MOD-002 CASE-013
     /// 已知缺口: ElongationSymmetryAnalyzer 在 V1+ (同 CASE-012)
     #[test]
-    fn test_case_013_module_skeleton_elongation_sphere() {
-    }
+    fn test_case_013_module_skeleton_elongation_sphere() {}
 
     /// UAI-UT-CASE-014: 厚度估计非负且有界 (module_skeleton)
     ///
     /// per UAI-UT-001 §MOD-002 CASE-014 (property)
     /// 已知缺口: ThicknessVolumeEstimator 在 V1+ (UAI-Logic-Design §4.5)
     #[test]
-    fn test_case_014_module_skeleton_thickness() {
-    }
+    fn test_case_014_module_skeleton_thickness() {}
 
     /// UAI-UT-CASE-015: 镜像对称部件对称性分数高 (module_skeleton)
     ///
     /// per UAI-UT-001 §MOD-002 CASE-015
     /// 已知缺口: 对称性检测 + SYMMETRIC_WITH 关系在 V1+ (UAI-Logic-Design §4.6)
     #[test]
-    fn test_case_015_module_skeleton_symmetry() {
-    }
+    fn test_case_015_module_skeleton_symmetry() {}
 
     /// UAI-UT-CASE-016: 空间关系 + 测地距离计算 (module_skeleton)
     ///
@@ -63,6 +59,5 @@ mod tests {
     /// 已知缺口: SpatialRelationBuilder / geodesic_adjacency 在 V1+
     /// (UAI-Logic-Design §4.7)
     #[test]
-    fn test_case_016_module_skeleton_spatial_relation() {
-    }
+    fn test_case_016_module_skeleton_spatial_relation() {}
 }

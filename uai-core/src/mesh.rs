@@ -109,17 +109,15 @@ impl MeshInput {
     /// 从文件路径构造 (默认坐标系 + 单位)
     pub fn from_file(path: impl Into<PathBuf>) -> Result<Self> {
         let path: PathBuf = path.into();
-        let ext = path
-            .extension()
-            .and_then(|s| s.to_str())
-            .ok_or_else(|| UaiError::InvalidMeshFormat {
-                format: format!("no extension: {}", path.display()),
-            })?;
-        let format = MeshFormat::from_extension(ext).ok_or_else(|| {
+        let ext = path.extension().and_then(|s| s.to_str()).ok_or_else(|| {
             UaiError::InvalidMeshFormat {
-                format: format!("unsupported extension: .{}", ext),
+                format: format!("no extension: {}", path.display()),
             }
         })?;
+        let format =
+            MeshFormat::from_extension(ext).ok_or_else(|| UaiError::InvalidMeshFormat {
+                format: format!("unsupported extension: .{}", ext),
+            })?;
         Ok(Self {
             source: MeshSource::File(path),
             format,
@@ -353,10 +351,7 @@ impl Mesh {
 
         // 提取 name (从文件路径的 file_stem)
         let name = match &input.source {
-            MeshSource::File(path) => path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .map(String::from),
+            MeshSource::File(path) => path.file_stem().and_then(|s| s.to_str()).map(String::from),
             MeshSource::Bytes(_) => None,
         };
 
@@ -399,18 +394,20 @@ impl Mesh {
                     // 顶点: v x y z
                     let coords: Result<Vec<f32>> = (0..3)
                         .map(|_| {
-                            parts.next().ok_or_else(|| UaiError::FileReadError {
-                                path: format!("OBJ line {}", line_no + 1),
-                                source: io::Error::new(
-                                    io::ErrorKind::InvalidData,
-                                    "missing vertex coord",
-                                ),
-                            })?
-                            .parse::<f32>()
-                            .map_err(|e| UaiError::FileReadError {
-                                path: format!("OBJ line {}", line_no + 1),
-                                source: io::Error::new(io::ErrorKind::InvalidData, e),
-                            })
+                            parts
+                                .next()
+                                .ok_or_else(|| UaiError::FileReadError {
+                                    path: format!("OBJ line {}", line_no + 1),
+                                    source: io::Error::new(
+                                        io::ErrorKind::InvalidData,
+                                        "missing vertex coord",
+                                    ),
+                                })?
+                                .parse::<f32>()
+                                .map_err(|e| UaiError::FileReadError {
+                                    path: format!("OBJ line {}", line_no + 1),
+                                    source: io::Error::new(io::ErrorKind::InvalidData, e),
+                                })
                         })
                         .collect();
                     let coords = coords?;
@@ -422,14 +419,9 @@ impl Mesh {
                         .map(|s| {
                             // 处理 "1", "1/2", "1/2/3", "1//3" 等格式
                             let v_str = s.split('/').next().unwrap_or(s);
-                            v_str.parse::<usize>().map_err(|e| {
-                                UaiError::FileReadError {
-                                    path: format!("OBJ line {}", line_no + 1),
-                                    source: io::Error::new(
-                                        io::ErrorKind::InvalidData,
-                                        e,
-                                    ),
-                                }
+                            v_str.parse::<usize>().map_err(|e| UaiError::FileReadError {
+                                path: format!("OBJ line {}", line_no + 1),
+                                source: io::Error::new(io::ErrorKind::InvalidData, e),
                             })
                         })
                         .collect();
@@ -453,13 +445,16 @@ impl Mesh {
                                 "face index 0 (OBJ is 1-indexed)",
                             ),
                         })?;
-                        vertices.get(idx).copied().ok_or_else(|| UaiError::FileReadError {
-                            path: format!("OBJ line {}", line_no + 1),
-                            source: io::Error::new(
-                                io::ErrorKind::InvalidData,
-                                format!("vertex index {} out of range", i),
-                            ),
-                        })
+                        vertices
+                            .get(idx)
+                            .copied()
+                            .ok_or_else(|| UaiError::FileReadError {
+                                path: format!("OBJ line {}", line_no + 1),
+                                source: io::Error::new(
+                                    io::ErrorKind::InvalidData,
+                                    format!("vertex index {} out of range", i),
+                                ),
+                            })
                     };
                     let v0 = lookup(indices[0])?;
                     let v1 = lookup(indices[1])?;
@@ -481,7 +476,6 @@ impl Mesh {
         Self::new(vertices, triangles)
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -589,7 +583,12 @@ mod tests {
         let mesh = Mesh::parse(&input).unwrap();
         let warnings = mesh.validate();
         // 干净的 cube 应该没有警告 (顶点有重复因 [-0.5,-0.5,-0.5] 等唯一)
-        assert_eq!(warnings.len(), 0, "expected no warnings, got {:?}", warnings);
+        assert_eq!(
+            warnings.len(),
+            0,
+            "expected no warnings, got {:?}",
+            warnings
+        );
     }
 
     #[test]
@@ -748,13 +747,7 @@ mod tests {
             .map(|i| Vec3::new(i as f32 * 0.01, 0.0, 0.0))
             .collect();
         let triangles: Vec<Triangle> = (0..99)
-            .map(|i| {
-                Triangle::new(
-                    vertices[i],
-                    vertices[i + 1],
-                    vertices[0],
-                )
-            })
+            .map(|i| Triangle::new(vertices[i], vertices[i + 1], vertices[0]))
             .collect();
         let mesh = Mesh::new(vertices, triangles);
         assert!(mesh.is_ok(), "100v/99t mesh should construct");
