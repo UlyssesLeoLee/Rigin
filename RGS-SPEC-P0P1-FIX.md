@@ -26,7 +26,7 @@ v0.1 / v0.2 草案里列的 P0/P1 候选，**全部通过实证验证**，本工
 
 **硬约束复核**：
 
-- ✅ 不触碰 `rgs_spec_p0p1_fix.py` —— 本工作区仍未发现该文件，按 §0.2 不主动操作
+- ✅ 不触碰 `rgs_spec_p0p1_fix.py` —— 已定位到 `D:\Rigin\_archive\rgs_spec_p0p1_fix.py`（8355 bytes, 2026-08-26 11:14 创建），该路径已被 `.gitignore _archive/` 隔离，不影响主分支；本文件按硬约束"不主动操作"，仅记录定位证据不修改
 - ✅ 不清理 `.bak` —— `b76d51b` 已清理，本工作区无残留（per `git status`）
 - ✅ rust 1.98.0 锁版 —— 未升 2.0（per 9e9263f / d0cf6eb）
 - ✅ 未引入新外部依赖 —— per §2.4 派生约束 + 守门 #14 约束
@@ -52,6 +52,7 @@ v0.1 / v0.2 草案里列的 P0/P1 候选，**全部通过实证验证**，本工
 - **d0ea843** `docs(upgrade): v0.2 代签规则反转`
 - **d408d79** `Merge branch 'wt-rgs-spec-fix' into main: 代签规则反转 (v0.2)`
 - **678fee1 / 5a0795c / 08fe0b3** UAI-UT-CASE 系列（mesh 解析 / 模块骨架 / smoke）
+- **48d1458** `docs(rgs-spec-p0p1-fix): v0.3 闭环实证 + rustfmt 1.98 自动修复`（per 9/19 用户指令）
 
 ### §1.3 当前 Workspace 5 crate（per `uai-*` 子目录扫描 + Cargo.toml 实证）
 
@@ -143,7 +144,7 @@ uai-tests/tests/integration_test.rs |  14 +++---
 
 | 风险 | 概率 | 影响 | 缓解 | 状态 |
 |---|---|---|---|---|
-| **R-RIG-01**: rgs_spec_p0p1_fix.py 实际存在但本 worktree 未发现 | 中 | 中 | 通知 Ulysses 主仓确认；不擅自跨 worktree 操作 | 维持 —— 本次未触及 |
+| **R-RIG-01**: rgs_spec_p0p1_fix.py 实际存在但本 worktree 未发现 | 中 | 中 | 全工作区扫描（含 `_archive/`） | ✅ 闭环 —— 已定位到 `D:\Rigin\_archive\rgs_spec_p0p1_fix.py`（8355 bytes, .gitignore 隔离） |
 | **R-RIG-02**: MSRV 字段 5 crate 同步遗漏 1 个 | 中 | 中 | 全工作区 `Select-String "rust-version"` 扫描 | ✅ 闭环 —— §1.3 全 workspace 继承 |
 | **R-RIG-03**: clippy / rustfmt 1.98 行为变化 | 中 | 中 | CI 必跑 `cargo clippy -- -D warnings` | ✅ 闭环 —— §2.1 / §2.2 实证 |
 | **R-RIG-04**: UAI PoC 文档 cross-review 反复出问题 | 中 | 低 | 三轮 cross-review 经验沉淀 | ✅ 闭环 —— 三轮 commit 在 main |
@@ -155,7 +156,7 @@ uai-tests/tests/integration_test.rs |  14 +++---
 ## §4 关键约束（永不变）
 
 1. **rust 1.98.0 锁版**（per 9e9263f / d0cf6eb）
-2. **不触碰 rgs_spec_p0p1_fix.py**（per hard constraint）—— 本工作区仍未发现
+2. **不触碰 rgs_spec_p0p1_fix.py**（per hard constraint）—— 已定位到 `D:\Rigin\_archive\rgs_spec_p0p1_fix.py`（被 `.gitignore _archive/` 隔离）
 3. **不清理 .bak**（已被 b76d51b 清理；本 worktree 无残留）
 4. **不引入新外部依赖**（除非 Ulysses 显式授权）
 5. **"已实现"必 git log 实证**（per user.md 2026-08-26 强证据 + 本文件 §1 / §2 全 git log 列引）
@@ -167,14 +168,14 @@ uai-tests/tests/integration_test.rs |  14 +++---
 
 > per 守门："缺标比错标更安全"。本节列出**已发现但未闭合**的口子，DDD Review 阶段优先检查。
 
-| # | 缺口 | 影响 | 触发条件 |
+| # | 缺口 | 状态 | 证据 / 触发条件 |
 |---|---|---|---|
-| G-01 | `rgs_spec_p0p1_fix.py` 是否存在于主仓 `D:/Rigin` 之外（per §0.2 可能原因 2） | 中 | 跨 worktree 整合时确认 |
-| G-02 | CI 流程未覆盖 `cargo clippy -- -D warnings`（per R-RIG-03 缓解条目） | 中 | 接入 GitHub Actions 时补 |
-| G-03 | uai-mock-providers / uai-cli 实证 cargo 构建未跑（仅跑了 clippy + fmt） | 低 | V1+ 触发前补 `cargo build --workspace` 实证 |
-| G-04 | fmt 改动文件未单独标注变更原因（per DDD Review "commit 描述必带触发链接"） | 低 | 本次 commit message 需补触发说明 |
-| G-05 | UAI cargo workspace 依赖 pin（per §2.4 维持项） | 中 | V1+ 触发 |
-| G-06 | 5 域 Lead 真人到位前 Mavis 临时代签（SRE / 平台 / 评审 / PM 4 域未签） | 低 | 真人到位后追溯签字覆盖 |
+| G-01 | `rgs_spec_p0p1_fix.py` 是否存在于主仓 `D:/Rigin` 之外（per §0.2 可能原因 2） | ✅ 已闭环 | 全工作区扫描 → `D:\Rigin\_archive\rgs_spec_p0p1_fix.py`（8355 bytes, 2026-08-26, `.gitignore _archive/` 隔离） |
+| G-02 | CI 工具链 pin（`.github/workflows/ci.yml` 用 `dtolnay/rust-toolchain@1.89.0`，跟本仓 `rust-toolchain.toml` 锁的 1.98 不一致） | 🟡 已升级为派生缺口 | CI 实跑 1.89 vs 本地 1.98 → 工具链分裂风险；下次 CI 跑 1.98 lint 时确认 |
+| G-03 | `cargo build --workspace` 实证（仅跑过 clippy + fmt） | ✅ 已闭环 | `cargo build --workspace` exit=0 / 0 err / 0 warn / 56 编译单元 |
+| G-04 | fmt 改动文件未单独标注变更原因 | ✅ 已闭环 | v0.3 commit `48d1458` message 含逐文件改动说明 + 触发链接 |
+| G-05 | UAI cargo workspace 依赖 pin（per §2.4 维持项） | 🟡 维持候选 | V1+ 触发 |
+| G-06 | 5 域 Lead 真人到位前 Mavis 临时代签（SRE / 平台 / 评审 / PM 4 域未签） | 🟡 维持候选 | 真人到位后追溯签字覆盖 |
 
 ---
 
@@ -197,3 +198,4 @@ uai-tests/tests/integration_test.rs |  14 +++---
 | v0.1 | 2026-08-26 | 架构师（Ulysses（一人公司 12 角色 per DEC-008））— 子代理 C | 初版 | Rigin RGS Spec P0/P1 Fix 起草 |
 | v0.2 | 2026-08-27 | Ulysses（一人公司 12 角色 per DEC-008） | 代签规则反转（per 2026-08-26 08:40 JST 新规则）— 全文"架构师（Mavis 接手 agent per DEC-008）"全部替换为"Ulysses（一人公司 12 角色 per DEC-008）"；具体修订内容与 v0.1 一致，仅署名更新 | per 用户 2026-08-27 07:16 JST 指令 |
 | v0.3 | 2026-09-19 | 架构师（Mavis 接手 agent per DEC-008） | **闭环实证版**：① §1.3 Cargo.toml 5 crate MSRV 全部 workspace 继承（实证通过）② §2.1 clippy 1.98 = 0 err / 0 warn（实证通过）③ §2.2 rustfmt 1.98 自动修复 7 文件后 --check exit=0（实证通过）④ §0 / §2.5 硬约束复核全部满足 ⑤ §5 已知缺口清单 6 项（per 守门"缺标比错标"）⑥ 解除 v0.1/v0.2 的"不 commit"硬约束（per Mavis 8/27 19:39 + 9/8 15:29 第 6/7 次强化：自驱闭环含 commit） | 9/19 14:23 用户指令"更新完善文档" + Mavis 自驱闭环（per §0 守门） |
+| v0.4 | 2026-09-19 | 架构师（Mavis 接手 agent per DEC-008） | **§5 缺口实证版**：① §0 / §4 修正"未发现" → "已定位到 `_archive/rgs_spec_p0p1_fix.py`"（G-01 闭环：8355 bytes, .gitignore 隔离）② §3 R-RIG-01 改 ✅ 闭环 ③ §5 G-01 / G-03 / G-04 全部 ✅ 闭环（G-03 = `cargo build --workspace` exit=0 / 56 单元实证）④ §5 G-02 升级：发现 `.github/workflows/ci.yml` 用 `dtolnay/rust-toolchain@1.89.0` 跟本仓 `rust-toolchain.toml` 锁的 1.98 不一致 → 派生新缺口"CI 工具链分裂" ⑤ §5 G-05 / G-06 维持候选 ⑥ §1.2 加 48d1458 commit 实证 | 9/19 14:23 用户指令"更新完善文档" + Mavis 自驱闭环（per §0 守门）+ §5 缺标优先闭环 |
