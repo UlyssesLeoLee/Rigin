@@ -1,0 +1,74 @@
+# two_boxes.obj -- two disjoint cubes, for multi-region / connectivity testing
+#
+# Purpose:
+#   Smallest input that yields MORE THAN ONE disconnected component, so that
+#   region segmentation (topology::segment_regions) has something to separate.
+#   A single cube can only ever produce 1 region, so multi-region behaviour is
+#   untestable without a fixture like this.
+#
+# Expected counts (see uai-tests/tests/integration_test.rs):
+#   vertices  = 16   (cube A: 8 corners, cube B: 8 corners)
+#   triangles = 24   (2 x (6 faces * 2 triangles))
+#   connected components = 2
+#
+# Geometry:
+#   Cube A: side 1.0, centered at origin            (x in [-0.5, +0.5])
+#   Cube B: side 1.0, centered at (3.0, 0.0, 0.0)   (x in [+2.5, +3.5])
+#   Gap along X = 2.0, so the two cubes share no vertex and no face.
+#
+# Expected AABB over the whole file (used by the Aabb test):
+#   min = (-0.5, -0.5, -0.5)   max = (3.5, 0.5, 0.5)
+#   volume = 4.0 * 1.0 * 1.0 = 4.0
+#   center = (1.5, 0.0, 0.0)
+#
+# Coordinate system: Y-up, +Z forward, right-handed
+# Length unit: meters
+# NOTE: no shared vertices between cubes -- do not "optimise" by welding them.
+
+# --- Cube A vertices (OBJ 1-indexed 1-8) ---
+v -0.5 -0.5 -0.5
+v  0.5 -0.5 -0.5
+v  0.5  0.5 -0.5
+v -0.5  0.5 -0.5
+v -0.5 -0.5  0.5
+v  0.5 -0.5  0.5
+v  0.5  0.5  0.5
+v -0.5  0.5  0.5
+
+# --- Cube B vertices (OBJ 1-indexed 9-16), offset +3.0 on X ---
+v  2.5 -0.5 -0.5
+v  3.5 -0.5 -0.5
+v  3.5  0.5 -0.5
+v  2.5  0.5 -0.5
+v  2.5 -0.5  0.5
+v  3.5 -0.5  0.5
+v  3.5  0.5  0.5
+v  2.5  0.5  0.5
+
+# --- Cube A faces (CCW seen from outside) ---
+f 1 4 3
+f 1 3 2
+f 5 6 7
+f 5 7 8
+f 1 5 8
+f 1 8 4
+f 2 3 7
+f 2 7 6
+f 1 2 6
+f 1 6 5
+f 4 8 7
+f 4 7 3
+
+# --- Cube B faces (same topology, +8 index shift) ---
+f 9 12 11
+f 9 11 10
+f 13 14 15
+f 13 15 16
+f 9 13 16
+f 9 16 12
+f 10 11 15
+f 10 15 14
+f 9 10 14
+f 9 14 13
+f 12 16 15
+f 12 15 11

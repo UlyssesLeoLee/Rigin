@@ -1,0 +1,48 @@
+# quad_face.obj -- a cube whose TOP face is a 4-vertex polygon instead of 2 triangles
+#
+# Purpose:
+#   Documents the CURRENT limitation of the PoC OBJ parser, which is
+#   triangle-only: uai-core/src/mesh.rs `Mesh::parse_obj` rejects any `f` line
+#   whose index count != 3 and returns
+#       UaiError::FileReadError { path: "OBJ line N", .. }   (UAI-E-4003, Io)
+#
+#   Consequence: this file does NOT parse today. It is kept as a fixture so the
+#   limitation is visible and so that the n-gon triangulation fix has a fixture
+#   to turn green.
+#
+# !! DELIBERATE: there is NO test asserting that this file fails to parse. !!
+#   Pinning the failure would break the moment n-gon support lands, which is
+#   already in flight (RGS-SPEC-P0P1-FIX.md G-11). The limitation is tracked in
+#   docs/00-project-mgmt/UAI-Implementation-Status.md instead.
+#
+# Expected counts ONCE n-gon support lands (the regression target):
+#   vertices  = 8    (same 8 cube corners)
+#   triangles = 12   (5 quad faces x 2 + 1 bottom quad x 2)
+#
+# Coordinate system: Y-up, +Z forward, right-handed
+# Length unit: meters
+
+# --- Cube vertices (OBJ 1-indexed 1-8) ---
+v -0.5 -0.5 -0.5
+v  0.5 -0.5 -0.5
+v  0.5  0.5 -0.5
+v -0.5  0.5 -0.5
+v -0.5 -0.5  0.5
+v  0.5 -0.5  0.5
+v  0.5  0.5  0.5
+v -0.5  0.5  0.5
+
+# --- Faces ---
+# Back  (z = -0.5): triangle
+f 1 4 3
+# Front (z = +0.5): triangle
+f 5 6 7
+# Left  (x = -0.5): triangle
+f 1 5 8
+# Right (x = +0.5): triangle
+f 2 3 7
+# Bottom (y = -0.5): triangle
+f 1 2 6
+
+# Top (y = +0.5): QUAD -- 4 indices, the whole point of this fixture
+f 4 8 7 3
