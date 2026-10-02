@@ -1,6 +1,6 @@
 # §1. 目的
 
-> 📄 **来源**: `UAI-TECH-001 §1` ([返回原文](../02-basic-design/UAI-Technology-Selection.md))  
+> 📄 **来源**: `UAI-TECH-001 §1` ([返回原文](../UAI-Technology-Selection.md))  
 > 📑 **所属文档**: Universal Articulation Intelligence — 技术选型书  
 > ⬅️ 上一节: [00-document-mgmt](00-document-mgmt.md) | ➡️ 下一节: [02-scope](02-scope.md)
 

@@ -1,6 +1,6 @@
 # §14. CI/CD 与质量门禁工具
 
-> 📄 **来源**: `UAI-TECH-001 §14` ([返回原文](../02-basic-design/UAI-Technology-Selection.md))  
+> 📄 **来源**: `UAI-TECH-001 §14` ([返回原文](../UAI-Technology-Selection.md))  
 > 📑 **所属文档**: Universal Articulation Intelligence — 技术选型书  
 > ⬅️ 上一节: [13-testing-toolchain](13-testing-toolchain.md) | ➡️ 下一节: [15-documentation-examples](15-documentation-examples.md)
 

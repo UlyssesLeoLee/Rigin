@@ -1,6 +1,6 @@
 # §5. 选型原则与评估方法
 
-> 📄 **来源**: `UAI-TECH-001 §5` ([返回原文](../02-basic-design/UAI-Technology-Selection.md))  
+> 📄 **来源**: `UAI-TECH-001 §5` ([返回原文](../UAI-Technology-Selection.md))  
 > 📑 **所属文档**: Universal Articulation Intelligence — 技术选型书  
 > ⬅️ 上一节: [04-preconditions-constraints](04-preconditions-constraints.md) | ➡️ 下一节: [06-core-language](06-core-language.md)
 

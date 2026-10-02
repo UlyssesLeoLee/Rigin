@@ -1,6 +1,6 @@
 # §16. 依赖管理策略
 
-> 📄 **来源**: `UAI-TECH-001 §16` ([返回原文](../02-basic-design/UAI-Technology-Selection.md))  
+> 📄 **来源**: `UAI-TECH-001 §16` ([返回原文](../UAI-Technology-Selection.md))  
 > 📑 **所属文档**: Universal Articulation Intelligence — 技术选型书  
 > ⬅️ 上一节: [15-documentation-examples](15-documentation-examples.md) | ➡️ 下一节: [17-risk-register](17-risk-register.md)
 

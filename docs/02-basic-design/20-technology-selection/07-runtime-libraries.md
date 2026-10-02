@@ -1,6 +1,6 @@
 # §7. 运行时与基础库选型
 
-> 📄 **来源**: `UAI-TECH-001 §7` ([返回原文](../02-basic-design/UAI-Technology-Selection.md))  
+> 📄 **来源**: `UAI-TECH-001 §7` ([返回原文](../UAI-Technology-Selection.md))  
 > 📑 **所属文档**: Universal Articulation Intelligence — 技术选型书  
 > ⬅️ 上一节: [06-core-language](06-core-language.md) | ➡️ 下一节: [08-geometry-topology-math](08-geometry-topology-math.md)
 
