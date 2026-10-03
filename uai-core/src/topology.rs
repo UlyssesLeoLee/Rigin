@@ -92,6 +92,14 @@ pub enum EdgeKind {
     Boundary,
     /// 非流形边 (≥3 个相邻三角面)
     NonManifold,
+    /// 共面缝 (恰好 2 个相邻三角面, 但二面角 ≈ 0)
+    ///
+    /// 这类边**不是**真实拓扑特征, 而是三角化表示的产物: 例如把立方体的
+    /// 一个四边形面拆成两个三角形时引入的对角线。它必须参与连通性
+    /// (否则同一个平面上的两个三角形会被判成两个区域), 但**不得**计入
+    /// 节点 `degree`, 也不得参与 `cycle_rank` 等拓扑度量 —— 否则一个
+    /// 标准立方体会得到 18 条边、且角点度不再是 3。
+    Coplanar,
 }
 
 /// 拓扑图节点
@@ -162,10 +170,17 @@ impl TopologyGraph {
         self.edges.len()
     }
 
-    /// 邻接表 (按 `NodeId` 升序, 保证确定性)
+    /// 结构邻接表 (按 `NodeId` 升序, 保证确定性)
+    ///
+    /// 排除 [`EdgeKind::Coplanar`] 三角化缝, 与 `GraphNode::degree` 的口径
+    /// 保持一致 (不变式: `degree == neighbors().len()`)。共面缝只用于
+    /// 连通性 (见 [`TopologyGraph::adjacency`]), 不代表真实拓扑连接。
     pub fn neighbors(&self, id: NodeId) -> Vec<NodeId> {
         let mut out = Vec::new();
         for edge in self.edges.values() {
+            if edge.kind == EdgeKind::Coplanar {
+                continue;
+            }
             if edge.source == id {
                 out.push(edge.target);
             } else if edge.target == id {
@@ -257,10 +272,23 @@ impl TopologyGraph {
         }
     }
 
-    /// 环数 (cycle rank = 边数 − 节点数 + 连通分量数)
+    /// 真实结构边数 (排除 [`EdgeKind::Coplanar`] 三角化缝)
+    pub fn structural_edge_count(&self) -> usize {
+        self.edges
+            .values()
+            .filter(|e| e.kind != EdgeKind::Coplanar)
+            .count()
+    }
+
+    /// 环数 (cycle rank = 结构边数 − 节点数 + 连通分量数)
+    ///
+    /// **只统计结构边**: 三角化缝 (共面边) 是表示产物, 计入会让标准立方体
+    /// 得出 18 条边 / 环数 11, 而真实拓扑应为 12 条边 / 环数 5。
+    /// 连通分量仍按**全部**边计算, 否则同一平面上的两个三角形会被判为
+    /// 两个互不相连的区域。
     pub fn cycle_rank(&self) -> usize {
         let components = find_connected_components(self).len();
-        self.edges.len() + components - self.nodes.len()
+        self.structural_edge_count() + components - self.nodes.len()
     }
 
     /// 割点数 (articulation points, 即"分支点"的图论定义)
@@ -464,6 +492,12 @@ fn u32_f32(n: u32) -> f32 {
     f64::from(n) as f32
 }
 
+/// 共面判定阈值 (弧度): 二面角小于该值即视为三角化缝
+///
+/// 取 1e-3 rad (~0.057°): 远大于 f32 在该量级下的舍入噪声, 又远小于任何
+/// 真实结构折角 (立方体 90° = 1.5708 rad)。
+pub const COPLANAR_ANGLE_EPS: f32 = 1e-3;
+
 /// 位置量化键 (把浮点位置量化到 `merge_eps` 网格)
 ///
 /// 量化必然涉及浮点 → 整型转换, 故在此局部关闭两条 pedantic lint。
@@ -548,8 +582,10 @@ pub fn build_topology_graph(mesh: &Mesh, options: &TopologyOptions) -> Result<To
     };
 
     let mut faces: Vec<[NodeId; 3]> = Vec::with_capacity(mesh.triangles.len());
-    let mut edge_faces: BTreeMap<(NodeId, NodeId), u32> = BTreeMap::new();
-    for tri in &mesh.triangles {
+    // 记录每条边相邻的**面下标** (而非仅计数): 只有拿到具体面才能算二面角,
+    // 进而把共面缝 (三角化对角线) 与真实结构边区分开。
+    let mut edge_faces: BTreeMap<(NodeId, NodeId), Vec<usize>> = BTreeMap::new();
+    for (face_index, tri) in mesh.triangles.iter().enumerate() {
         let n = [
             node_of_position(tri.v0)?,
             node_of_position(tri.v1)?,
@@ -561,15 +597,38 @@ pub fn build_topology_graph(mesh: &Mesh, options: &TopologyOptions) -> Result<To
                 continue; // 自环 (退化三角面)
             }
             let key = if a <= b { (a, b) } else { (b, a) };
-            *edge_faces.entry(key).or_insert(0) += 1;
+            edge_faces.entry(key).or_default().push(face_index);
         }
     }
 
+    // 预计算面法向 (单位化), 供二面角判定使用。
+    let unit_normals: Vec<Vec3> = mesh
+        .triangles
+        .iter()
+        .map(|t| {
+            let n = face_normal(t.v0, t.v1, t.v2);
+            let len = n.norm();
+            if len > 0.0 { n / len } else { Vec3::zeros() }
+        })
+        .collect();
+
     let mut edges: BTreeMap<EdgeId, GraphEdge> = BTreeMap::new();
-    for ((source, target), face_count) in edge_faces {
-        let kind = match face_count {
+    let mut coplanar_seams: BTreeSet<EdgeId> = BTreeSet::new();
+    for ((source, target), incident) in edge_faces {
+        let kind = match incident.len() {
             1 => EdgeKind::Boundary,
-            2 => EdgeKind::Manifold,
+            2 => {
+                // 两个相邻面共面 => 该边只是三角化缝, 不是结构边。
+                let (a, b) = (incident[0], incident[1]);
+                let cosine = unit_normals[a].dot(&unit_normals[b]).clamp(-1.0, 1.0);
+                let angle = cosine.acos();
+                if angle <= COPLANAR_ANGLE_EPS {
+                    coplanar_seams.insert(EdgeId(index_u32(edges.len())));
+                    EdgeKind::Coplanar
+                } else {
+                    EdgeKind::Manifold
+                }
+            }
             _ => EdgeKind::NonManifold,
         };
         let id = EdgeId(index_u32(edges.len()));
@@ -583,14 +642,22 @@ pub fn build_topology_graph(mesh: &Mesh, options: &TopologyOptions) -> Result<To
                 kind,
             },
         );
-        if let Some(node) = nodes.get_mut(&source) {
-            node.degree += 1;
-        }
-        if let Some(node) = nodes.get_mut(&target) {
-            node.degree += 1;
+        // 共面缝不计入 degree: 它不是真实拓扑连接, 计入会虚高角点度,
+        // 并让"角点 degree=3"的立方体不再成立。
+        if kind != EdgeKind::Coplanar {
+            if let Some(node) = nodes.get_mut(&source) {
+                node.degree += 1;
+            }
+            if let Some(node) = nodes.get_mut(&target) {
+                node.degree += 1;
+            }
         }
     }
-    debug!(edge_count = edges.len(), "edges built");
+    debug!(
+        edge_count = edges.len(),
+        coplanar_seam_count = coplanar_seams.len(),
+        "edges built"
+    );
 
     // 3. 邻接面法向平均
     let mut normal_sum: BTreeMap<NodeId, Vec3> = BTreeMap::new();
@@ -1977,6 +2044,41 @@ mod tests {
             find_connected_components(&graph),
             "component decomposition must be deterministic"
         );
+    }
+
+    /// TEMP-DIAGNOSTIC (to be deleted)
+    #[test]
+    fn temp_diag_cube() {
+        for (label, path) in [
+            ("cube", CUBE),
+            ("two_boxes", "../tests/fixtures/two_boxes.obj"),
+            ("sphere", SPHERE),
+            ("cylinder", CYLINDER),
+        ] {
+            let graph = graph_of(path);
+            let mut degrees: Vec<(u32, u32)> = graph
+                .nodes
+                .values()
+                .map(|n| (n.degree, graph.neighbors(n.id).len() as u32))
+                .collect();
+            degrees.sort_unstable();
+            println!(
+                "[DIAG] {label}: nodes={} edges={} faces={} components={} cycle_rank={} articulations={:?}",
+                graph.node_count(),
+                graph.edge_count(),
+                graph.faces.len(),
+                find_connected_components(&graph).len(),
+                graph.cycle_rank(),
+                graph.articulation_points()
+            );
+            println!("[DIAG] {label}: degree_histogram(declared,neighbors)={degrees:?}");
+            let analysis = detect_bottlenecks(&graph, &TopologyOptions::default());
+            println!(
+                "[DIAG] {label}: candidates={} curvature_stats={:?}",
+                analysis.len(),
+                graph.curvature_stats()
+            );
+        }
     }
 
     /// 单个闭合立方体必须只产出 1 个连通分量 (多分量用例的对照组)
