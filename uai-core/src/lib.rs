@@ -37,12 +37,14 @@ pub mod providers;
 pub mod skeleton;
 pub mod topology;
 
-// 预留 (PoC 后续实现)
-#[allow(dead_code)]
 pub mod evidence;
-#[allow(dead_code)]
 pub mod joint;
 
 pub use error::{ErrorCategory, UaiError};
 pub use mesh::{Aabb, Mesh, MeshFormat, MeshInput, MeshSource, Triangle, Vec3};
-pub use pipeline::{run_pipeline, PipelineConfig};
+pub use pipeline::{
+    run_pipeline, run_pipeline_on_mesh, run_pipeline_with_options, GeometryOptionsBundle,
+    PipelineConfig,
+};
+pub use skeleton::{RigOutput, RigStats, Skeleton};
+pub use topology::{Region, RegionId, TopologyGraph, TopologyOptions};

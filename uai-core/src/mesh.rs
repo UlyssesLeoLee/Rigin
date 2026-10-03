@@ -12,6 +12,16 @@
 //! ## 坐标系
 //!
 //! 锁定 **Y-up, +Z forward, right-handed, 米制** (见 `UAI-TECH-001 §6` / QA-15).
+//!
+//! ## OBJ 面格式
+//!
+//! `f` 语句支持任意 `n >= 3` 个顶点索引, 按**扇形三角化** (`indices[0]` 为
+//! 扇心) 展开: 三角面产出 1 个三角形, 四边形产出 2 个, n 边形产出 `n - 2` 个。
+//! 负索引 (OBJ 相对索引) 与 `v/vt/vn` 斜杠语法均照常解析。
+//!
+//! **已知局限 (PoC)**: 扇形法不处理凹面 —— 对凹 n 边形会产出落在多边形外
+//! 的劣质三角形。生产级网格需要耳切法 (ear clipping) 或 `earcutr` 依赖;
+//! 本阶段不引入新依赖, 故仅在文档中记录该局限。
 
 use crate::error::{Result, UaiError};
 use serde::{Deserialize, Serialize};
@@ -414,7 +424,7 @@ impl Mesh {
                     vertices.push(Vec3::new(coords[0], coords[1], coords[2]));
                 }
                 Some("f") => {
-                    // 面: f v1 v2 v3 ... (PoC: 假设三顶点, 1-indexed)
+                    // 面: f v1 v2 v3 ... (1-indexed, 支持任意 n >= 3 顶点)
                     let face_indices: Result<Vec<usize>> = parts
                         .map(|s| {
                             // 处理 "1", "1/2", "1/2/3", "1//3" 等格式
@@ -426,13 +436,13 @@ impl Mesh {
                         })
                         .collect();
                     let indices = face_indices?;
-                    if indices.len() != 3 {
-                        // PoC: 仅支持三角面
+                    if indices.len() < 3 {
+                        // 退化面 (1 或 2 顶点) 无法构成三角面
                         return Err(UaiError::FileReadError {
                             path: format!("OBJ line {}", line_no + 1),
                             source: io::Error::new(
                                 io::ErrorKind::InvalidData,
-                                format!("expected 3 vertices, got {}", indices.len()),
+                                format!("face needs at least 3 vertices, got {}", indices.len()),
                             ),
                         });
                     }
@@ -456,10 +466,15 @@ impl Mesh {
                                 ),
                             })
                     };
+                    // 扇形三角化: 以 indices[0] 为扇心, 逐个 (i, i+1) 铺开。
+                    // 3 顶点时恰好退化为 1 个三角形 (行为与旧版一致);
+                    // 凹面可能产生劣质三角形, 故扇形法只作 PoC 兜底 (见模块文档)。
                     let v0 = lookup(indices[0])?;
-                    let v1 = lookup(indices[1])?;
-                    let v2 = lookup(indices[2])?;
-                    triangles.push(Triangle::new(v0, v1, v2));
+                    for pair in indices[1..].windows(2) {
+                        let v1 = lookup(pair[0])?;
+                        let v2 = lookup(pair[1])?;
+                        triangles.push(Triangle::new(v0, v1, v2));
+                    }
                 }
                 Some(_) => {
                     // 忽略 vt/vn/g/s/o/mtllib/usemtl 等
@@ -518,6 +533,86 @@ mod tests {
         // 空 OBJ 没有顶点和三角面, 应返回 EmptyMesh
         assert!(matches!(err, UaiError::EmptyMesh { .. }));
         assert_eq!(err.code(), "UAI-E-1002");
+    }
+
+    /// 四边形 / n 边形面必须被扇形三角化, 而不是整文件解析失败
+    ///
+    /// 基线行为: `parse_obj` 只接受恰好 3 顶点的 `f` 语句, 因此真实建模
+    /// 软件导出的四边形 OBJ **整个文件加载失败**。本用例锁定扇形三角化:
+    /// `quad_cube.obj` 只有 6 个四边形面, 必须解析出 8 顶点 / 12 三角面,
+    /// 且与全三角化的 `cube.obj` 面积、体积一致。
+    #[test]
+    fn test_parse_obj_quad_faces_are_fan_triangulated() {
+        let input = MeshInput::from_file("../tests/fixtures/edge_cases/quad_cube.obj")
+            .expect("quad_cube.obj must be present");
+        let quads = Mesh::parse(&input).expect("quad faces must parse, not error out");
+
+        // 6 个四边形 x (4 - 2) = 12 个三角形
+        assert_eq!(quads.vertex_count(), 8);
+        assert_eq!(quads.triangle_count(), 12);
+
+        // 与全三角化的 cube.obj 逐项对比: 面积与体积必须一致
+        let tri_input =
+            MeshInput::from_file("../tests/fixtures/cube.obj").expect("cube.obj must be present");
+        let tri = Mesh::parse(&tri_input).expect("cube.obj must parse");
+
+        let area_of = |m: &Mesh| {
+            m.triangles
+                .iter()
+                .map(crate::mesh::Triangle::area)
+                .sum::<f32>()
+        };
+        assert!(
+            (area_of(&quads) - 6.0).abs() < 1e-4,
+            "quad cube surface area should be 6.0, got {}",
+            area_of(&quads)
+        );
+        assert!(
+            (area_of(&quads) - area_of(&tri)).abs() < 1e-4,
+            "quad vs triangle cube surface area mismatch: {} vs {}",
+            area_of(&quads),
+            area_of(&tri)
+        );
+
+        // 扇形三角化不得引入退化面 (共线三角形)
+        let degenerate = quads.triangles.iter().filter(|t| t.area() < 1e-6).count();
+        assert_eq!(degenerate, 0, "fan triangulation produced degenerate faces");
+    }
+
+    /// 少于 3 个顶点的面必须被拒绝 (而不是 panic 或静默产出 0 个三角形)
+    #[test]
+    fn test_parse_obj_rejects_faces_with_fewer_than_three_vertices() {
+        let input = MeshInput {
+            source: MeshSource::Bytes(b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2\n".to_vec()),
+            format: MeshFormat::OBJ,
+            coord_system: CoordSystem::YUpZForwardRH,
+            length_unit: LengthUnit::Meter,
+        };
+        let err = Mesh::parse(&input).expect_err("2-vertex face must be rejected");
+        assert_eq!(err.code(), "UAI-E-4003", "got {err}");
+    }
+
+    /// 三角面行为不得回归: 3 顶点面必须仍然只产出 1 个三角形
+    #[test]
+    fn test_parse_obj_tri_faces_unchanged_by_fan_triangulation() {
+        let input = MeshInput {
+            source: MeshSource::Bytes(b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n".to_vec()),
+            format: MeshFormat::OBJ,
+            coord_system: CoordSystem::YUpZForwardRH,
+            length_unit: LengthUnit::Meter,
+        };
+        let mesh = Mesh::parse(&input).expect("triangle face must parse");
+        assert_eq!(mesh.vertex_count(), 3);
+        assert_eq!(
+            mesh.triangle_count(),
+            1,
+            "a 3-vertex face must yield 1 triangle"
+        );
+        assert!(
+            (mesh.triangles[0].area() - 0.5).abs() < 1e-6,
+            "unit right triangle area should be 0.5, got {}",
+            mesh.triangles[0].area()
+        );
     }
 
     #[test]

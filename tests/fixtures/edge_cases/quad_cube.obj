@@ -1,0 +1,21 @@
+# Unit cube expressed as 6 QUADS (no triangles at all).
+# Used for UAI PoC n-gon parsing: `parse_obj` must fan-triangulate each quad
+# into 2 triangles, yielding the same 8 vertices / 12 triangles / 6.0 volume
+# as the fully-triangulated tests/fixtures/cube.obj.
+#
+# Expected: 8 vertices, 12 triangles, surface area 6.0, volume 1.0.
+v -0.5 -0.5 -0.5
+v  0.5 -0.5 -0.5
+v  0.5  0.5 -0.5
+v -0.5  0.5 -0.5
+v -0.5 -0.5  0.5
+v  0.5 -0.5  0.5
+v  0.5  0.5  0.5
+v -0.5  0.5  0.5
+# -Z face, +Y face, +X face, +Z face, -X face, -Y face (all quads)
+f 1 2 3 4
+f 5 8 7 6
+f 2 6 7 3
+f 4 3 7 8
+f 5 1 4 8
+f 6 2 1 5
