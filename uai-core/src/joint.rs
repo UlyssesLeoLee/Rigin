@@ -392,8 +392,10 @@ pub fn infer_axis(node: &GraphNode, graph: &TopologyGraph) -> JointAxis {
         }
     }
     // nalgebra 的 `Matrix::svd` 直接返回 `SVD`, 但 `SVD::v_t` 是 `Option`;
-    // 缺失就退回固定轴 (确定性优先, 见函数文档)。
-    let svd = covariance.svd(true, false);
+    // 缺失就退回固定轴 (确定性优先, 见函数文档)。只需要右奇异向量, 故
+    // `compute_u = false` —— 传 `svd(true, false)` 会让 `v_t` 恒为 `None`,
+    // 关节轴将永远退化成 `[1, 0, 0]`。
+    let svd = covariance.svd(false, true);
     let Some(v_t) = svd.v_t.as_ref() else {
         return JointAxis::with_axis(Vec3::new(1.0, 0.0, 0.0));
     };

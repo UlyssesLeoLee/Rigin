@@ -791,6 +791,12 @@ fn normalize(value: f32, lo: f32, hi: f32) -> f32 {
 ///
 /// **无候选时返回空集 (不报错)**, 理由见 [`BottleneckAnalysis::require_candidates`]。
 ///
+/// **已知局限 (PoC)**: 判据是**逐节点**的, 因此闭合多面体 (立方体、四面体、
+/// 任意三角化盒子) 的每个顶点都满足 `degree >= 4` 且闭合曲面上的离散曲率
+/// 普遍高于 `curvature_threshold`, 候选集就是全节点集。"无瓶颈"在本实现下
+/// 只对**全部顶点 degree < min_degree** 的网格成立 (如 K4 正四面体)。
+/// [`partition_regions`] 对"全节点皆候选"另有兜底。
+///
 /// UAI-FR-TOP-006: 本函数**只产出连续分数**, 不做二值关节判定。
 pub fn detect_bottlenecks(graph: &TopologyGraph, options: &TopologyOptions) -> BottleneckAnalysis {
     let cut_vertices: BTreeSet<NodeId> = graph.articulation_points().into_iter().collect();
@@ -853,6 +859,10 @@ pub fn detect_bottlenecks(graph: &TopologyGraph, options: &TopologyOptions) -> B
 /// 3. 全部被移除的瓶颈节点自成一个 `Bottleneck` 区域
 ///    (设计伪代码缺失此步, 但不加会让"整图皆瓶颈"的 mesh 退化成零区域)。
 ///
+/// **不变式 (本实现在设计文档之外补充)**: 移除集不得覆盖全部节点, 否则
+/// 子图为空、区域退化为"整图一个瓶颈区域"; 命中该情况时丢弃移除集并按
+/// 原图划分 (见函数体与 [`partition_regions`] 的调用说明)。
+///
 /// 设计伪代码的层次聚类步骤 (按 AABB 距离两两合并直到剩 1 个) 会把
 /// 所有区域并成一个, 使"区域"退化为全图, 故本实现**不执行**该步骤,
 /// `parent_region` 恒为 `None`。
@@ -867,7 +877,23 @@ pub fn partition_regions(
         });
     }
 
-    let removed: BTreeSet<NodeId> = analysis.candidates.iter().map(|c| c.node_id).collect();
+    let mut removed: BTreeSet<NodeId> = analysis.candidates.iter().map(|c| c.node_id).collect();
+    // 不变式: 瓶颈移除**不得**把图清空。否则子图为空 → 连通分量为 0 → 整张
+    // 图只剩一个"全瓶颈"区域, 区域划分退化为恒等映射, `UAI-E-2011` 的
+    // "退化为单一刚体"语义也就无从体现。
+    //
+    // 这不是边缘情况: 闭合多面体 (立方体 / 两个不相交的盒子) 的**每个**顶点
+    // 都同时满足 `min_degree` 与 `curvature_threshold` (见 [`detect_bottlenecks`]),
+    // 于是候选集 == 全节点集。命中该不变式时丢弃整个移除集, 按原图划分 ——
+    // 结果确定 (D-43), 且"无瓶颈"与"全瓶颈"两种退化给出同一套区域。
+    if removed.len() >= graph.nodes.len() {
+        warn!(
+            node_count = graph.nodes.len(),
+            candidate_count = removed.len(),
+            "every node is a bottleneck candidate; partitioning the full graph instead"
+        );
+        removed.clear();
+    }
     let keep: Vec<NodeId> = graph
         .nodes
         .keys()
@@ -1455,6 +1481,189 @@ mod tests {
     // ============================================================
     // 拓扑构建自身的不变量测试 (非 CASE 编号, 支撑 CASE-011~016)
     // ============================================================
+
+    /// TEMP DIAGNOSTIC — remove before commit
+    #[test]
+    fn zz_diag() {
+        let options = TopologyOptions::default();
+        for (name, path) in [
+            ("sphere", SPHERE),
+            ("cube", CUBE),
+            ("tetra", "../tests/fixtures/tetrahedron.obj"),
+            ("wedge", WEDGE),
+            ("two_boxes", "../tests/fixtures/two_boxes.obj"),
+            ("disconnected", DISCONNECTED),
+            ("cylinder", CYLINDER),
+            ("arms", ARMS),
+        ] {
+            let mesh = load(path);
+            let g = build_topology_graph(&mesh, &options).expect("graph");
+            let a = detect_bottlenecks(&g, &options);
+            let r = partition_regions(&g, &a, &options).expect("regions");
+            let degs: Vec<u32> = g.nodes.values().map(|n| n.degree).collect();
+            let curv: Vec<f32> = g.nodes.values().filter_map(|n| n.curvature).collect();
+            let sorted = {
+                let mut v = curv.clone();
+                v.sort_by(|x, y| x.partial_cmp(y).unwrap());
+                v
+            };
+            println!(
+                "{name}: V={} E={} F={} comps={} deg[min={:?} max={:?}] curv[min={:?} med={:?} max={:?} n={}] cand={} regions={:?} sizes={:?} kinds={:?}",
+                g.node_count(),
+                g.edge_count(),
+                g.faces.len(),
+                find_connected_components(&g).len(),
+                degs.iter().min(),
+                degs.iter().max(),
+                sorted.first(),
+                sorted.get(sorted.len() / 2),
+                sorted.last(),
+                curv.len(),
+                a.candidates.len(),
+                r.len(),
+                r.iter().map(|x| x.node_count()).collect::<Vec<_>>(),
+                r.iter().map(|x| x.kind).collect::<Vec<_>>(),
+            );
+            // curvature variant probe
+            for (label, vals) in curvature_variants(&mesh, &g) {
+                let m = vals.iter().sum::<f32>() / vals.len() as f32;
+                let mut s = vals.clone();
+                s.sort_by(|x, y| x.partial_cmp(y).unwrap());
+                println!(
+                    "   {label}: mean={m:.4} med={:.4} p05={:.4} p95={:.4}",
+                    s[s.len() / 2],
+                    s[s.len() / 20],
+                    s[s.len() * 19 / 20]
+                );
+            }
+        }
+    }
+
+    #[allow(clippy::cast_precision_loss)]
+    fn curvature_variants(
+        mesh: &Mesh,
+        graph: &TopologyGraph,
+    ) -> Vec<(&'static str, Vec<f32>)> {
+        let normals: Vec<Vec3> = mesh
+            .triangles
+            .iter()
+            .map(|t| {
+                let raw = face_normal(t.v0, t.v1, t.v2);
+                let n = raw.norm();
+                if n > 0.0 {
+                    raw / n
+                } else {
+                    Vec3::zeros()
+                }
+            })
+            .collect();
+        let areas: Vec<f32> = mesh
+            .triangles
+            .iter()
+            .map(|t| face_normal(t.v0, t.v1, t.v2).norm() * 0.5)
+            .collect();
+        let mut edge_faces: BTreeMap<(NodeId, NodeId), Vec<usize>> = BTreeMap::new();
+        for (fi, [a, b, c]) in graph.faces.iter().enumerate() {
+            for (p, q) in [(*a, *b), (*b, *c), (*c, *a)] {
+                if p == q {
+                    continue;
+                }
+                let k = if p <= q { (p, q) } else { (q, p) };
+                edge_faces.entry(k).or_default().push(fi);
+            }
+        }
+        let mut bary: BTreeMap<NodeId, f32> = BTreeMap::new();
+        for (fi, ids) in graph.faces.iter().enumerate() {
+            for id in ids {
+                *bary.entry(*id).or_insert(0.0) += areas[fi] / 3.0;
+            }
+        }
+        // mixed Voronoi (Meyer et al. 2003)
+        let mut mixed: BTreeMap<NodeId, f32> = BTreeMap::new();
+        for ids in graph.faces.iter() {
+            let p: Vec<Vec3> = ids
+                .iter()
+                .map(|id| graph.position(*id).unwrap_or(Vec3::zeros()))
+                .collect();
+            for (vi, v) in p.iter().enumerate() {
+                let o1 = p[(vi + 1) % 3];
+                let o2 = p[(vi + 2) % 3];
+                let mut acc = 0.0f32;
+                for o in [o1, o2] {
+                    // cot of the angle AT corner o, between edges (v-o) and (other-o)
+                    let other = if o == o1 { o2 } else { o1 };
+                    let e1 = *v - o;
+                    let e2 = other - o;
+                    let n1 = e1.norm();
+                    let n2 = e2.norm();
+                    if n1 <= 0.0 || n2 <= 0.0 {
+                        continue;
+                    }
+                    let cosv = (e1.dot(&e2) / (n1 * n2)).clamp(-1.0, 1.0);
+                    let sinv = e1.cross(&e2).norm() / (n1 * n2);
+                    if sinv <= 1e-9 {
+                        continue;
+                    }
+                    acc += n1 * n1 * cosv / sinv;
+                }
+                *mixed.entry(ids[vi]).or_insert(0.0) += acc / 8.0;
+            }
+        }
+        let mut n_raw: BTreeMap<NodeId, Vec3> = BTreeMap::new();
+        let mut n_unit: BTreeMap<NodeId, Vec3> = BTreeMap::new();
+        let mut n_len: BTreeMap<NodeId, Vec3> = BTreeMap::new();
+        for ((x, y), inc) in &edge_faces {
+            if inc.len() != 2 {
+                continue;
+            }
+            let (n1, n2) = (normals[inc[0]], normals[inc[1]]);
+            let c = n1.dot(&n2).clamp(-1.0, 1.0);
+            let theta = c.acos();
+            let cr = n1.cross(&n2);
+            let sin = theta.sin();
+            let len = graph
+                .position(*x)
+                .zip(graph.position(*y))
+                .map_or(0.0, |(a, b)| (a - b).norm());
+            for id in [*x, *y] {
+                *n_raw.entry(id).or_insert_with(Vec3::zeros) += cr * theta;
+                let t = if sin > 1e-9 { cr / sin } else { cr };
+                *n_unit.entry(id).or_insert_with(Vec3::zeros) += t * theta;
+                *n_len.entry(id).or_insert_with(Vec3::zeros) += t * (theta * len);
+            }
+        }
+        let ids: Vec<NodeId> = graph.nodes.keys().copied().collect();
+        let pick = |m: &BTreeMap<NodeId, Vec3>, area: &BTreeMap<NodeId, f32>| -> Vec<f32> {
+            ids.iter()
+                .map(|id| {
+                    let a = area.get(id).copied().unwrap_or(0.0);
+                    if a <= 0.0 {
+                        return 0.0;
+                    }
+                    0.5 * m.get(id).map_or(0.0, |v| v.norm()) / a
+                })
+                .collect()
+        };
+        if let Some(first) = ids.first() {
+            println!(
+                "   [probe] v0: valence_degree={} bary={:?} mixed={:?} |Nsin|={:?} |Nunit|={:?} |Nlen|={:?}",
+                graph.nodes[first].degree,
+                bary.get(first),
+                mixed.get(first),
+                n_raw.get(first).map(Vec3::norm),
+                n_unit.get(first).map(Vec3::norm),
+                n_len.get(first).map(Vec3::norm),
+            );
+        }
+        vec![
+            ("raw/bary   ", pick(&n_raw, &bary)),
+            ("unit/bary  ", pick(&n_unit, &bary)),
+            ("len/bary   ", pick(&n_len, &bary)),
+            ("raw/mixed  ", pick(&n_raw, &mixed)),
+            ("unit/mixed ", pick(&n_unit, &mixed)),
+            ("len/mixed  ", pick(&n_len, &mixed)),
+        ]
+    }
 
     /// 顶点合并: 位置相同的顶点必须合并为同一节点
     ///

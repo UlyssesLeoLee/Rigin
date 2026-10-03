@@ -460,9 +460,10 @@ fn principal_frame(points: &[Vec3]) -> Option<(Vec3, [Vec3; 3], [f32; 3])> {
         return None;
     }
     // nalgebra 的 `Matrix::svd` 直接返回 `SVD`, 但 `SVD::v_t` 本身是
-    // `Option` —— 只有 `full_v = true` 时才被填充。缺失即视为该点集无法做
-    // PCA, 返回 `None` 而不是 panic。
-    let svd = covariance.svd(true, false);
+    // `Option` —— 只有 `compute_v = true` (即 `svd(_, true)`) 时才被填充。
+    // 这里只需要右奇异向量 (主轴) 与奇异值, 因此传 `compute_u = false`:
+    // 传 `svd(true, false)` 会让 `v_t` 恒为 `None`, PCA 恒定失败。
+    let svd = covariance.svd(false, true);
     let v_t = svd.v_t.as_ref()?;
     // `v_t` 的行即右奇异向量 = 主轴方向; SVD 的符号不确定性对支撑区间无影响
     let mut axes = [
