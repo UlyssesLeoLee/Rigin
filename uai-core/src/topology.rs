@@ -678,7 +678,7 @@ pub fn build_topology_graph(mesh: &Mesh, options: &TopologyOptions) -> Result<To
     }
 
     // 4. 离散平均曲率
-    for (id, curvature) in mean_curvature_per_node(mesh, &faces) {
+    for (id, curvature) in mean_curvature_per_node(mesh, &faces, &nodes) {
         if let Some(node) = nodes.get_mut(&id) {
             node.curvature = Some(curvature);
         }
@@ -700,7 +700,11 @@ pub fn build_topology_graph(mesh: &Mesh, options: &TopologyOptions) -> Result<To
 ///
 /// 已知局限 (PoC): 边界顶点用重心面积会低估曲率, 精确做法需 Voronoi 面积
 /// (V1+); 无关联面时返回 `0.0`。
-fn mean_curvature_per_node(mesh: &Mesh, faces: &[[NodeId; 3]]) -> BTreeMap<NodeId, f32> {
+fn mean_curvature_per_node(
+    mesh: &Mesh,
+    faces: &[[NodeId; 3]],
+    nodes: &BTreeMap<NodeId, GraphNode>,
+) -> BTreeMap<NodeId, f32> {
     let mut normals: BTreeMap<usize, Vec3> = BTreeMap::new();
     let mut areas: BTreeMap<usize, f32> = BTreeMap::new();
     for (i, tri) in mesh.triangles.iter().enumerate() {
@@ -742,10 +746,28 @@ fn mean_curvature_per_node(mesh: &Mesh, faces: &[[NodeId; 3]]) -> BTreeMap<NodeI
         };
         let cosine = n1.dot(n2).clamp(-1.0, 1.0);
         let theta = cosine.acos();
-        let contribution = n1.cross(n2) * theta;
-        for id in [a, b] {
-            let acc = curvature_vector.entry(*id).or_insert_with(Vec3::zeros);
-            *acc += contribution;
+        // 离散平均曲率的标准式 (Meyer et al. 2003) 是
+        //     H_i = 1/(2 A_i) · Σ_j  θ_ij · l_ij · t̂_ij
+        // 其中 l_ij 是边长、t̂_ij 是单位边方向。此前这里写成 `n1×n2 · θ`:
+        // 既缺了 l_ij (于是量级不再是 1/r, 且随网格分辨率漂移), 又用 n1×n2
+        // 顶替 t̂, 多带了一个 sin(θ) 因子。对半径 r 的球面, θ ≈ l/r, 所以
+        // 只有带上 l 之后 θ·l 才给出正确的 O(1/r) 量级。
+        let (Some(pa), Some(pb)) = (
+            nodes.get(a).map(|n| n.position),
+            nodes.get(b).map(|n| n.position),
+        ) else {
+            continue;
+        };
+        let delta = pa - pb;
+        let edge_len = delta.norm();
+        if !(edge_len > 0.0) {
+            continue; // 退化边 (焊接后两端重合)
+        }
+        let tangent = delta / edge_len; // 指向 a 的单位边方向
+        let weight = theta * edge_len;
+        for (id, dir) in [(*a, tangent), (*b, -tangent)] {
+            let acc = curvature_vector.entry(id).or_insert_with(Vec3::zeros);
+            *acc += weight * dir;
         }
     }
 
