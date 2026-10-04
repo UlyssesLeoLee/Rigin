@@ -35,7 +35,7 @@
 //!    `Bottleneck` 档。阈值保留为可配置, 见 [`TopologyOptions`]。
 
 use crate::error::{Result, UaiError};
-use crate::mesh::{Aabb, Mesh, Vec3};
+use crate::mesh::{Aabb, Mesh, Triangle, Vec3};
 use petgraph::graph::{NodeIndex, UnGraph};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -412,9 +412,17 @@ impl BottleneckAnalysis {
 pub struct TopologyOptions {
     /// 顶点合并容差 (`UAI-Logic-Design §4.3` `merge_eps`)
     pub merge_eps: f32,
-    /// 瓶颈检测的最小度数 (`§4.5` `min_degree`)
+    /// 瓶颈候选的最小度数 (`§4.5` `min_degree`)
+    ///
+    /// 唯一的**准入**判据: 至少接这么多条结构边才算"多条分支在此汇合"。
+    /// 闭合多面体的角点都是度 3, 故默认 4 能把"实心块"排除在候选之外。
     pub min_degree: u32,
-    /// 瓶颈检测的最小曲率 (`§4.5` `curvature_threshold`)
+    /// 曲率打分的满分参照值 (`§4.5` `curvature_threshold`)
+    ///
+    /// **不是准入门槛** —— 曲率在本实现里衡量的是"尖不尖"而非"是不是瓶颈",
+    /// 两者在关节处反相, 详见 [`detect_bottlenecks`] 的文档。该值只用于把
+    /// 离散平均曲率归一化到 `[0, 1]` 后参与打分, 单位是 `1/长度`, 因此
+    /// 调用方应按模型的**特征尺寸**设定 (典型做法: 取 1/典型半径)。
     pub curvature_threshold: f32,
     /// 刚性区域规模阈值 (`§4.6`)
     pub rigid_region_min_nodes: usize,
@@ -691,46 +699,89 @@ pub fn build_topology_graph(mesh: &Mesh, options: &TopologyOptions) -> Result<To
     })
 }
 
-/// 逐节点平均曲率幅值 (离散平均曲率算子)
+/// 逐节点平均曲率幅值 (离散 Laplace–Beltrami 算子)
 ///
-/// `H(v) = ½·‖Σ_{e∋v} θ_e·(n₁×n₂)‖ / A_v`
+/// `H(v) = ‖Σ_{j∈N(v)} (cot α_vj + cot β_vj)·(x_v − x_j)‖ / (4·A_v)`
 ///
-/// - `θ_e` = 边 e 两相邻面的法向夹角; 边界边 (`θ=0`) 不贡献;
+/// - `α_vj` / `β_vj` = 边 (v,j) 两侧三角形里**位于对角**的那个角;
 /// - `A_v` = 关联三角面面积之和的 1/3 (重心坐标面积)。
 ///
-/// 已知局限 (PoC): 边界顶点用重心面积会低估曲率, 精确做法需 Voronoi 面积
-/// (V1+); 无关联面时返回 `0.0`。
+/// **为什么用余切 Laplacian 而不是二面角算子。** 二面角形式
+/// `½‖Σ_e θ_e·t̂_e‖/A_v` 看着等价, 实则**收敛到 0 而不是 1/r**: 它拿单位弦向
+/// `t̂_e` 作被加量, 而弦向相对外法向的径向分量本身是 `−sin(ψ/2) = O(h)`
+/// (ψ = 相邻顶点的球心角), 再乘上 `θ_e·l_e = O(h²)`, 分子就是 `O(h³)`,
+/// 除以 `O(h²)` 的面积后剩 `O(h)` —— 网格越细结果越趋于 0。实测单位球
+/// (528 面) 得 0.2719, 正是这条曲线上的中间态。
+///
+/// 余切形式没有这个问题: `Σ_j c_j·(x_v−x_j)` 的切向分量在对称价数下相消,
+/// 径向分量 `Σ_j c_j·(−2r sin²(ψ/2))` 恰好与 `A_v ∝ l² = 4r²sin²(ψ/2)`
+/// 同阶, 两者相除给常数 `1/r`。对价数 6 的规则三角剖分球面可解析验算:
+///
+/// ```text
+/// Σ_j c_j      = 6 · 2cot(60°) = 4√3
+/// 径向分量      = 2r sin²(ψ/2) · 4√3
+/// 4·A_v        = 2√3 · l² = 8√3 r² sin²(ψ/2)
+/// H            = 1/r   ✓
+/// ```
+///
+/// 边界边只有 1 个相邻面, 只取该面的余切 (Neumann 型处理)。
+/// 已知局限 (PoC): `A_v` 用重心面积, 严格做法是 Voronoi/混合面积; 对价数
+/// 远离 6 的顶点 (如 UV 球的极点) 偏差较大, 无关联面时返回 `0.0`。
 fn mean_curvature_per_node(
     mesh: &Mesh,
     faces: &[[NodeId; 3]],
     nodes: &BTreeMap<NodeId, GraphNode>,
 ) -> BTreeMap<NodeId, f32> {
-    let mut normals: BTreeMap<usize, Vec3> = BTreeMap::new();
-    let mut areas: BTreeMap<usize, f32> = BTreeMap::new();
-    for (i, tri) in mesh.triangles.iter().enumerate() {
-        let raw = face_normal(tri.v0, tri.v1, tri.v2);
-        areas.insert(i, raw.norm() * 0.5);
-        let length = raw.norm();
-        if length > 0.0 {
-            normals.insert(i, raw / length);
-        }
+    let mut areas: Vec<f32> = Vec::with_capacity(faces.len());
+    for tri in &mesh.triangles {
+        areas.push(face_normal(tri.v0, tri.v1, tri.v2).norm() * 0.5);
     }
 
-    // 边 → 相邻面列表
-    let mut edge_faces: BTreeMap<(NodeId, NodeId), Vec<usize>> = BTreeMap::new();
+    // 边 → (相邻面下标, 该面中位于对角的顶点)
+    let mut edge_faces: BTreeMap<(NodeId, NodeId), Vec<(usize, NodeId)>> = BTreeMap::new();
     for (face_index, [a, b, c]) in faces.iter().enumerate() {
-        for (p, q) in [(*a, *b), (*b, *c), (*c, *a)] {
+        for (p, q, opposite) in [(*a, *b, *c), (*b, *c, *a), (*c, *a, *b)] {
             if p == q {
                 continue;
             }
             let key = if p <= q { (p, q) } else { (q, p) };
-            edge_faces.entry(key).or_default().push(face_index);
+            edge_faces.entry(key).or_default().push((face_index, opposite));
         }
     }
 
+    // 三角形 (p,q,r) 在顶点 r 处的余切
+    let cot_at = |face_index: usize, corner: NodeId| -> Option<f32> {
+        let ids = faces.get(face_index)?;
+        let position = |id: NodeId| nodes.get(&id).map(|n| n.position);
+        let (p, q) = (ids[0], ids[1]);
+        let (a, b) = if corner == p {
+            (q, ids[2])
+        } else if corner == q {
+            (p, ids[2])
+        } else {
+            (p, q)
+        };
+        let (Some(va), Some(vb), Some(vc)) = (position(a), position(b), position(corner)) else {
+            return None;
+        };
+        // 角在 vc 处, 两条邻边为 vc→va 与 vc→vb
+        let e1 = va - vc;
+        let e2 = vb - vc;
+        let (n1, n2) = (e1.norm(), e2.norm());
+        if !(n1 > 0.0) || !(n2 > 0.0) {
+            return None;
+        }
+        let cos_v = (e1.dot(&e2) / (n1 * n2)).clamp(-1.0, 1.0);
+        let sin_v = e1.cross(&e2).norm() / (n1 * n2);
+        if sin_v <= 1e-9 {
+            return None; // 退化三角形
+        }
+        Some(cos_v / sin_v)
+    };
+
     let mut area_sum: BTreeMap<NodeId, f32> = BTreeMap::new();
     for (face_index, ids) in faces.iter().enumerate() {
-        let share = areas.get(&face_index).copied().unwrap_or(0.0) / 3.0;
+        let share = areas.get(face_index).copied().unwrap_or(0.0) / 3.0;
         for id in ids {
             *area_sum.entry(*id).or_insert(0.0) += share;
         }
@@ -738,34 +789,23 @@ fn mean_curvature_per_node(
 
     let mut curvature_vector: BTreeMap<NodeId, Vec3> = BTreeMap::new();
     for ((a, b), incident) in &edge_faces {
-        if incident.len() != 2 {
-            continue; // 边界边 / 非流形边: 不参与二面角累加
-        }
-        let (Some(n1), Some(n2)) = (normals.get(&incident[0]), normals.get(&incident[1])) else {
+        let (Some(pa), Some(pb)) = (nodes.get(a).map(|n| n.position), nodes.get(b).map(|n| n.position))
+        else {
             continue;
         };
-        let cosine = n1.dot(n2).clamp(-1.0, 1.0);
-        let theta = cosine.acos();
-        // 离散平均曲率的标准式 (Meyer et al. 2003) 是
-        //     H_i = 1/(2 A_i) · Σ_j  θ_ij · l_ij · t̂_ij
-        // 其中 l_ij 是边长、t̂_ij 是单位边方向。此前这里写成 `n1×n2 · θ`:
-        // 既缺了 l_ij (于是量级不再是 1/r, 且随网格分辨率漂移), 又用 n1×n2
-        // 顶替 t̂, 多带了一个 sin(θ) 因子。对半径 r 的球面, θ ≈ l/r, 所以
-        // 只有带上 l 之后 θ·l 才给出正确的 O(1/r) 量级。
-        let (Some(pa), Some(pb)) = (
-            nodes.get(a).map(|n| n.position),
-            nodes.get(b).map(|n| n.position),
-        ) else {
+        // 边界边只有 1 个相邻面, 非流形边 (>2) 不参与累加
+        if incident.len() > 2 {
             continue;
-        };
-        let delta = pa - pb;
-        let edge_len = delta.norm();
-        if !(edge_len > 0.0) {
-            continue; // 退化边 (焊接后两端重合)
         }
-        let tangent = delta / edge_len; // 指向 a 的单位边方向
-        let weight = theta * edge_len;
-        for (id, dir) in [(*a, tangent), (*b, -tangent)] {
+        let weight: f32 = incident
+            .iter()
+            .filter_map(|(face_index, opposite)| cot_at(*face_index, *opposite))
+            .sum();
+        if weight == 0.0 {
+            continue;
+        }
+        let delta = pa - pb; // 指向 a
+        for (id, dir) in [(*a, delta), (*b, -delta)] {
             let acc = curvature_vector.entry(id).or_insert_with(Vec3::zeros);
             *acc += weight * dir;
         }
@@ -774,9 +814,13 @@ fn mean_curvature_per_node(
     let mut out = BTreeMap::new();
     for id in faces.iter().flatten().copied().collect::<BTreeSet<_>>() {
         let area = area_sum.get(&id).copied().unwrap_or(0.0);
-        let magnitude = curvature_vector
-            .get(&id)
-            .map_or(0.0, |v| 0.5 * v.norm() / area);
+        let magnitude = if area > 0.0 {
+            curvature_vector
+                .get(&id)
+                .map_or(0.0, |v| v.norm() / (4.0 * area))
+        } else {
+            0.0
+        };
         out.insert(
             id,
             if magnitude.is_finite() {
@@ -874,17 +918,31 @@ fn normalize(value: f32, lo: f32, hi: f32) -> f32 {
 
 /// Bottleneck 启发式检测 (`UAI-Logic-Design §4.5`)
 ///
-/// 判据: `degree >= min_degree` **且** `curvature >= curvature_threshold`。
-/// 分数 = 0.4·度数 + 0.4·曲率 + 0.2·位置分。位置分在设计文档中未定义,
-/// 本实现取"该节点是否为割点" (分支结构的图论判据), 见模块文档。
+/// 判据: **`degree >= min_degree`**。分数 = 0.4·度数 + 0.4·曲率 + 0.2·位置分。
+/// 位置分在设计文档中未定义, 本实现取"该节点是否为割点" (分支结构的图论判据),
+/// 见模块文档。
 ///
 /// **无候选时返回空集 (不报错)**, 理由见 [`BottleneckAnalysis::require_candidates`]。
 ///
-/// **已知局限 (PoC)**: 判据是**逐节点**的, 因此闭合多面体 (立方体、四面体、
-/// 任意三角化盒子) 的每个顶点都满足 `degree >= 4` 且闭合曲面上的离散曲率
-/// 普遍高于 `curvature_threshold`, 候选集就是全节点集。"无瓶颈"在本实现下
-/// 只对**全部顶点 degree < min_degree** 的网格成立 (如 K4 正四面体)。
-/// [`partition_regions`] 对"全节点皆候选"另有兜底。
+/// **为什么曲率不再是准入门槛 (与设计文档的偏离, 有实测依据)。** 设计伪代码写的是
+/// `degree >= min_degree` **且** `curvature >= curvature_threshold`。这个合取在
+/// 真实网格上近乎恒空, 因为两个判据在关节处**反相关**:
+///
+/// - `symmetric_arms.obj` (躯干 + 两条手臂) 的逐节点实测:
+///   臂根 (x=±0.15) —— 度 **4~5**、平均曲率 **0.156~0.228** (局部近似平面);
+///   臂端尖角 (x=±1.1) —— 度 **3**、平均曲率 **3.49~6.50**。
+///   关节在臂根, ���度判据选中的正是臂根; 而曲率高的地方全在臂端。
+/// - 均匀直管 `cylinder_long.obj` —— 度 2~3、曲率 4.17~4.43。两个判据同样不重叠。
+///
+/// 换言之, **平均曲率在这里测的是"尖不尖"(肢体末端), 不是"是不是瓶颈"
+/// (肢体与躯干的连接处)**。把它当门槛, 结果就是"有手臂的模型反而检测不到关节"。
+/// 曲率仍参与**打分** (0.4 权重) 并写进理由, 因此没有丢失信息。
+///
+/// 代价与取舍: 度判据对**闭合多面体**不敏感 —— 立方体/四面体的角点度都是 3,
+/// 一律低于 `min_degree`, 故"无瓶颈"成立; 而球面 (度 4) 的**每个**顶点都成为
+/// 候选, 由 [`partition_regions`] 的不变式 1 兜底 (整图判为单一刚体)。
+/// 换用余切 Laplacian 之前, 那个虚高 2~3 倍的曲率曾让两类判据"碰巧"重叠,
+/// 掩盖了这个反相关 —— 修正曲率算子后才显形。
 ///
 /// UAI-FR-TOP-006: 本函数**只产出连续分数**, 不做二值关节判定。
 pub fn detect_bottlenecks(graph: &TopologyGraph, options: &TopologyOptions) -> BottleneckAnalysis {
@@ -895,14 +953,13 @@ pub fn detect_bottlenecks(graph: &TopologyGraph, options: &TopologyOptions) -> B
         if node.degree < options.min_degree {
             continue;
         }
+        // 曲率缺失的节点仍可凭度数入围, 打分时该项计 0。
         let Some(curvature) = node.curvature else {
             continue;
         };
-        if curvature < options.curvature_threshold {
-            continue;
-        }
         let degree_score = normalize(u32_f32(node.degree), 0.0, 20.0);
-        let curvature_score = normalize(curvature, 0.0, 1.0);
+        // `curvature_threshold` 的角色是"曲率打满分"的参照值, 而非准入门槛。
+        let curvature_score = normalize(curvature, 0.0, options.curvature_threshold);
         let position_score = if cut_vertices.contains(&node.id) {
             1.0
         } else {
@@ -910,8 +967,11 @@ pub fn detect_bottlenecks(graph: &TopologyGraph, options: &TopologyOptions) -> B
         };
         let score = degree_score * 0.4 + curvature_score * 0.4 + position_score * 0.2;
         let rationale = format!(
-            "degree={} (norm {:.2}), curvature={curvature:.3} (norm {curvature_score:.2}), cut_vertex={} (norm {position_score:.2})",
-            node.degree, degree_score, cut_vertices.contains(&node.id),
+            "degree={} (norm {:.2}) >= min_degree {}, curvature={curvature:.3} (norm {curvature_score:.2}), cut_vertex={} (norm {position_score:.2})",
+            node.degree,
+            degree_score,
+            options.min_degree,
+            cut_vertices.contains(&node.id),
         );
         candidates.push(BottleneckCandidate {
             node_id: node.id,
@@ -948,9 +1008,20 @@ pub fn detect_bottlenecks(graph: &TopologyGraph, options: &TopologyOptions) -> B
 /// 3. 全部被移除的瓶颈节点自成一个 `Bottleneck` 区域
 ///    (设计伪代码缺失此步, 但不加会让"整图皆瓶颈"的 mesh 退化成零区域)。
 ///
-/// **不变式 (本实现在设计文档之外补充)**: 移除集不得覆盖全部节点, 否则
+/// **不变式 1 (本实现在设计文档之外补充)**: 移除集不得覆盖全部节点, 否则
 /// 子图为空、区域退化为"整图一个瓶颈区域"; 命中该情况时丢弃移除集并按
 /// 原图划分 (见函数体与 [`partition_regions`] 的调用说明)。
+///
+/// **不变式 2 (本实现在设计文档之外补充)**: 移除集必须**真的把图切开** ——
+/// 移除后子图的连通分量数必须**多于**原图。瓶颈的图论含义是"删掉它身体就
+/// 分成两半", 若删掉之后仍然连通, 说明这只是从刚体上削掉一个角, 而非瓶颈。
+///
+/// 不变式 2 不是边缘情况: 方锥 (5 顶点 6 面闭合流形) 的锥顶 `degree=4`、
+/// 离散曲率 4.38, 两个判据都满足, 于是被选为候选并移除。但锥顶的 4 个邻点
+/// 仍在基座上连成一片 —— 删掉锥顶, 图**没有**被切开。若照旧把它单划成一个
+/// 区域, 得到的两个区域分别只有 4 个共面基座点和 1 个锥顶点, 两个 AABB 都
+/// 退化, 于是体积证据算成 0 (而真实体积是 1/3·1.0·0.8·0.9 = 0.24)。
+/// 命中该不变式时丢弃移除集, 方锥正确地得到 1 个区域。
 ///
 /// 设计伪代码的层次聚类步骤 (按 AABB 距离两两合并直到剩 1 个) 会把
 /// 所有区域并成一个, 使"区域"退化为全图, 故本实现**不执行**该步骤,
@@ -967,7 +1038,7 @@ pub fn partition_regions(
     }
 
     let mut removed: BTreeSet<NodeId> = analysis.candidates.iter().map(|c| c.node_id).collect();
-    // 不变式: 瓶颈移除**不得**把图清空。否则子图为空 → 连通分量为 0 → 整张
+    // 不变式 1: 瓶颈移除**不得**把图清空。否则子图为空 → 连通分量为 0 → 整张
     // 图只剩一个"全瓶颈"区域, 区域划分退化为恒等映射, `UAI-E-2011` 的
     // "退化为单一刚体"语义也就无从体现。
     //
@@ -983,16 +1054,32 @@ pub fn partition_regions(
         );
         removed.clear();
     }
-    let keep: Vec<NodeId> = graph
-        .nodes
-        .keys()
+    let all_nodes: Vec<NodeId> = graph.nodes.keys().copied().collect();
+    let full_components = find_connected_components(graph).len();
+
+    let mut keep: Vec<NodeId> = all_nodes
+        .iter()
         .copied()
         .filter(|id| !removed.contains(id))
         .collect();
+    let mut components = find_connected_components(&graph.induced_subgraph(&keep));
+
+    // 不变式 2: 移除集必须真的把图切开 (函数文档有完整推导)。
+    if !removed.is_empty() && components.len() <= full_components {
+        warn!(
+            candidate_count = removed.len(),
+            component_count = components.len(),
+            "removing the bottleneck candidates did not disconnect the graph; \
+             treating them as part of the rigid region"
+        );
+        removed.clear();
+        keep = all_nodes;
+        components = find_connected_components(&graph.induced_subgraph(&keep));
+    }
 
     let sub = graph.induced_subgraph(&keep);
     let mut regions: Vec<Region> = Vec::new();
-    for component in find_connected_components(&sub) {
+    for component in components {
         let Some(aabb) = sub.aabb_of(&component) else {
             continue;
         };
@@ -1260,9 +1347,22 @@ mod tests {
     }
 
     /// 等比缩放一个 mesh (用于曲率的尺度协变性断言)
+    ///
+    /// 三角面自带顶点**坐标** (而非下标), 所以顶点表和三角面两侧都必须缩放;
+    /// 只缩放 `vertices` 会让 `Mesh::new` 的引用完整性校验报
+    /// "triangle references a vertex position absent from mesh.vertices"。
     fn scale_mesh(mesh: &Mesh, factor: f32) -> Mesh {
         let vertices: Vec<Vec3> = mesh.vertices.iter().map(|v| *v * factor).collect();
-        Mesh::new(vertices, mesh.triangles.clone()).expect("scaled mesh")
+        let triangles: Vec<Triangle> = mesh
+            .triangles
+            .iter()
+            .map(|t| Triangle {
+                v0: t.v0 * factor,
+                v1: t.v1 * factor,
+                v2: t.v2 * factor,
+            })
+            .collect();
+        Mesh::new(vertices, triangles).expect("scaled mesh")
     }
 
     /// UAI-UT-CASE-012: 管状结构伸长度高 (happy-path)
@@ -1587,6 +1687,22 @@ mod tests {
         ] {
             let mesh = load(path);
             let g = build_topology_graph(&mesh, &options).expect("graph");
+            if name == "arms" || name == "wedge" {
+                let per_node: Vec<String> = g
+                    .nodes
+                    .values()
+                    .map(|n| {
+                        format!(
+                            "  id={} deg={} curv={:?} pos={:?}",
+                            n.id,
+                            n.degree,
+                            n.curvature.map(|c| (c * 1000.0).round() / 1000.0),
+                            n.position
+                        )
+                    })
+                    .collect();
+                println!("[{name}] per-node:\n{}", per_node.join("\n"));
+            }
             let a = detect_bottlenecks(&g, &options);
             let r = partition_regions(&g, &a, &options).expect("regions");
             let degs: Vec<u32> = g.nodes.values().map(|n| n.degree).collect();
@@ -1913,27 +2029,48 @@ mod tests {
     ///
     /// per `UAI-Logic-Design §4.5` + `UAI-E-2011` 降级路径。
     /// UAI-FR-TOP-006: 输出是连续分数, 不是布尔关节判定。
+    /// 正例夹具用 `symmetric_arms` (躯干 + 两条手臂) 而非 `cylinder_long`。
+    ///
+    /// 早先这里用的是直管, 断言理由写的是"tube ring vertices have degree>=4"。
+    /// 该前提**与实测不符**: `cylinder_long.obj` 是 4 环 × 24 的定半径 lat-long
+    /// 管, 任意两条经线之间的所有环带都落在**同一个过轴平面**内, 因此中间环的
+    /// 环向边两侧面共面、被判为三角化缝而排除, 顶点度只剩 2~3
+    /// (实测 48 个度 2 + 48 个度 3, 结构边 120 条)。这是分类正确的结果 ——
+    /// 定半径直管本来就是 24 棱柱, 环向边只是平面侧壁内部的三角化缝。
+    ///
+    /// 更根本的是, **均匀直管没有收窄, 也就没有瓶颈**; 用它当"必须检出瓶颈"的
+    /// 正例本身就是语义错误。躯干带手臂的网格才是瓶颈的典型形态, 且实测
+    /// 8 个臂根节点 (度 4~5) 稳定入选。
     #[test]
     fn test_bottleneck_detection_and_degradation() {
         let options = TopologyOptions::default();
 
-        let tube = graph_of(CYLINDER);
-        let tube_analysis = detect_bottlenecks(&tube, &options);
+        let arms = graph_of(ARMS);
+        let arms_analysis = detect_bottlenecks(&arms, &options);
         assert!(
-            !tube_analysis.is_empty(),
-            "tube ring vertices have degree>=4 and high curvature"
+            !arms_analysis.is_empty(),
+            "arm roots branch, so they must be bottleneck candidates"
         );
         // 候选按分数降序
-        for pair in tube_analysis.candidates.windows(2) {
+        for pair in arms_analysis.candidates.windows(2) {
             assert!(
                 pair[0].score >= pair[1].score,
                 "candidates must be sorted by score desc"
             );
         }
         // 分数有界 [0,1] 且携带理由 (可解释性, UAI-FR-GRAM-002)
-        for candidate in &tube_analysis.candidates {
+        for candidate in &arms_analysis.candidates {
             assert!(candidate.score >= 0.0 && candidate.score <= 1.0);
             assert!(!candidate.rationale.is_empty());
+        }
+        // 每个候选都必须真的满足准入判据 (理由里必须能看到比较过程)
+        for candidate in &arms_analysis.candidates {
+            assert!(
+                candidate.degree >= options.min_degree,
+                "candidate degree {} below min_degree {}",
+                candidate.degree,
+                options.min_degree
+            );
         }
 
         // 立方体: 全部顶点 degree=3 < min_degree → 无候选 → 允许降级

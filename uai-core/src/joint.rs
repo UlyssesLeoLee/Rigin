@@ -566,6 +566,7 @@ mod tests {
     };
 
     const CYLINDER: &str = "../tests/fixtures/edge_cases/cylinder_long.obj";
+    const ARMS: &str = "../tests/fixtures/edge_cases/symmetric_arms.obj";
     const SPHERE: &str = "../tests/fixtures/edge_cases/unit_sphere.obj";
     const CUBE: &str = "../tests/fixtures/cube.obj";
     const WEDGE: &str = "../tests/fixtures/edge_cases/wedge.obj";
@@ -678,9 +679,14 @@ mod tests {
     // ============================================================
 
     /// 关节假设: 每个瓶颈候选产生一个带置信度与理由的假设 (UAI-FR-TOP-006)
+    ///
+    /// 夹具用 `symmetric_arms` 而非 `cylinder_long`: 均匀直管没有收窄、没有瓶颈
+    /// (且其 lat-long 侧壁共面, 环向边被正确判为三角化缝, 顶点度只剩 2~3),
+    /// 瓶颈候选集恒为空, 用它验证"候选 → 关节假设"无从谈起。躯干带手臂的网格
+    /// 才有真实关节 —— 8 个臂根节点 (度 4~5) 稳定入选。
     #[test]
     fn test_infer_joints_from_bottlenecks() {
-        let (graph, regions, evidences, candidates) = analyze(CYLINDER);
+        let (graph, regions, evidences, candidates) = analyze(ARMS);
         let options = JointOptions::default();
         let joints = infer_joints(&graph, &regions, &candidates, &evidences, &options)
             .expect("joint inference");

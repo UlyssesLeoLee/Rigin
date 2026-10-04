@@ -820,7 +820,26 @@ pub fn extract_medial_summary(graph: &TopologyGraph, node_ids: &[NodeId]) -> Opt
         .enumerate()
         .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
         .map(|(i, _)| i)?;
-    let axis = axes[best_axis];
+    // 主轴的**符号**由 SVD 任意决定, 直接用会让 `start`/`end` 随机对调
+    // (实测管状体本该是 y=-1.0 → +1.0, 却偶发地返回 +1.0 → -1.0)。
+    // D-43 要求同输入字节级同输出, 故这里定一个与数据无关的规范: 取绝对值
+    // 最大的分量, 强制其为正。
+    let mut axis = axes[best_axis];
+    if let Some((slot, _)) = axis
+        .iter()
+        .copied()
+        .enumerate()
+        .max_by(|a, b| {
+            a.1.abs()
+                .partial_cmp(&b.1.abs())
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| b.0.cmp(&a.0))
+        })
+    {
+        if axis.iter().nth(slot).copied().unwrap_or(0.0) < 0.0 {
+            axis = -axis;
+        }
+    }
 
     // 只需主轴方向上的投影范围; 端点由下面的 `mid ± half * axis` 重算,
     // 因此这里不记录具体点 (记录了也不会被用到)。
