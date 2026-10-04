@@ -18,12 +18,12 @@
 //!
 //! - **Rust 优先**: 仅 `unsafe` 由第三方 crate 内部使用
 //! - **thiserror 错误**: 库内用 `UaiError` 枚举 (ADR-005)
-//! - **同步执行**: PoC 阶段无 tokio (ADR-006); rayon 局部并行
-//! - **确定性**: BTreeMap 而非 HashMap (D-43)
+//! - **同步执行**: `PoC` 阶段无 tokio (ADR-006); rayon 局部并行
+//! - **确定性**: `BTreeMap` 而非 `HashMap` (D-43)
 //!
-//! ## PoC 退出准则
+//! ## `PoC` 退出准则
 //!
-//! AC-01 (结构证据生成) 通过即视为 PoC 阶段退出, 详见 `UAI-ST-001 §7`。
+//! AC-01 (结构证据生成) 通过即视为 `PoC` 阶段退出, 详见 `UAI-ST-001 §7`。
 
 #![warn(missing_docs)]
 #![deny(rust_2018_idioms)]

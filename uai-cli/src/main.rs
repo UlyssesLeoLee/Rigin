@@ -1,6 +1,6 @@
 //! # UAI CLI
 //!
-//! 命令行入口, PoC 阶段提供最小化的 parse / validate 子命令.
+//! 命令行入口, `PoC` 阶段提供最小化的 parse / validate 子命令.
 //!
 //! ## 用法
 //!
@@ -52,7 +52,7 @@ fn main() -> anyhow::Result<()> {
             let input = MeshInput::from_file(&path)?;
             let mut mesh = Mesh::parse(&input)?;
             let aabb = mesh.aabb();
-            println!("Mesh: {}", path);
+            println!("Mesh: {path}");
             println!("  vertices:   {}", mesh.vertex_count());
             println!("  triangles:  {}", mesh.triangle_count());
             println!(
@@ -74,7 +74,7 @@ fn main() -> anyhow::Result<()> {
             } else {
                 println!("⚠ {} warning(s):", warnings.len());
                 for w in &warnings {
-                    println!("  - {:?}", w);
+                    println!("  - {w:?}");
                 }
             }
         }
