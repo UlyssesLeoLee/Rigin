@@ -114,8 +114,8 @@
 | **结构证据生成** | `evidence` | `evidence.rs` (0 pub 项) | ❌ **absent** | 仅 2 个空测试 | **lane 3** |
 | **关节假设 / DOF** | `joint` | `joint.rs` (0 pub 项) | ❌ **absent** | 仅 1 个空测试 | **lane 3** |
 | **骨架组装** | `skeleton` | `skeleton.rs:12-21` | ⚠️ **stub** | 仅 `RigOutput` 3 字段, 无装配逻辑 | **lane 3** |
-| **4 个 Provider trait** | `providers` | `providers.rs:1-9` (0 pub 项) | ❌ **absent** | 全文件 10 行, 仅模块文档注释 | **lane 2** |
-| **4 个 Mock Provider** | `uai-mock-providers` | `src/lib.rs:1-16` (0 pub 项) | ❌ **absent** | 全文件 16 行, 仅模块文档注释 | **lane 2** |
+| **4 个 Provider trait** | `providers` | `providers.rs:1-680` (15 pub 项) | ✅ | 4 trait + `ProviderError`/`ProviderResult` + 9 值类型; 51 项 uai-core 测试全绿 | 已交付 (lane 2, `70f381f`) |
+| **4 个 Mock Provider** | `uai-mock-providers` | `src/lib.rs:1-1446` (5 pub struct) | ✅ | `MockLlmProvider`/`MockPhysicsProvider`/`InMemoryVectorProvider`/`PetgraphGraphProvider`; 42 项测试全绿 | 已交付 (lane 2, `70f381f`) |
 | n-gon (四边形面) 支持 | `mesh` | `mesh.rs:429-438` | ❌ **absent** | 夹具 `quad_face.obj` 存在但不解析 (见 §5.5) | lane 3 |
 | `rig` CLI 子命令 | `uai-cli` | — | ❌ **absent** | `d31549e` 无该子命令 | lane 3 |
 | 重复顶点检测 (规模化) | `mesh` | `mesh.rs:304-318` | ⚠️ **partial** | O(V²) 朴素实现, 见 §5.6 | 未指派 |

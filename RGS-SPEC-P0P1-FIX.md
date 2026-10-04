@@ -18,7 +18,7 @@ v0.1 / v0.2 草案里列的 P0/P1 候选，**全部通过实证验证**，本工
 | rust-toolchain.toml MSRV | 🟡 候选 | ✅ 已锁 1.98 | `Get-Content rust-toolchain.toml` → `channel = "1.98"` |
 | root Cargo.toml rust-version | 🟡 候选 | ✅ 1.98 | `Select-String "rust-version"` → `rust-version = "1.98"` |
 | 子 crate MSRV 字段 | 🟡 候选 | ✅ workspace 继承 | 4 子 crate 均 `rust-version.workspace = true` |
-| clippy 1.98 适配 | 🟡 候选 | ✅ 0 err / 0 warn | `cargo clippy --workspace --all-targets` exit=0 |
+| clippy 1.98 适配 | 🟡 候选 | ❌ **原结论已撤销** —— 2026-10-04 复测 `d31549e` 为 37（lib）/ 101（lib test）errors，见 §2.1 与 G-14 | `cargo clippy --workspace --all-targets -- -D warnings` exit=101 |
 | rustfmt 1.98 适配 | 🟡 候选 | ✅ 自动修复 7 文件后 --check 通过 | `cargo fmt --all -- --check` exit=0 |
 | 文档 cross-review 残留 | 🟡 候选 | ✅ 三轮已闭环（474d0e3 / 829f073 / 49e7cd2） | `git log --oneline` 实证 |
 | UAI-DD-DATA 交叉引用 | ✅ 已完成 | ✅ 无变化（per 49e7cd2） | git log 实证 |
@@ -85,7 +85,12 @@ cargo 1.98.0 (797e8a9bc 2026-08-05)
 
 ## §2 P0/P1 闭环实证（per cargo clippy / cargo fmt）
 
-### §2.1 clippy 1.98 实证
+### §2.1 clippy 1.98 实证 —— ❌ 原结论已撤销（2026-10-04 复测）
+
+> **本节原记载 `exit=0 / warns: 0 / errors: 0`，并据此把 P0 判为已闭环。
+> 2026-10-04 复测证明该结论不成立，现予撤销。** 详见下方复测数据与 §5 G-14。
+
+原记载（**已撤销，不得引用**）：
 
 ```
 $ cargo clippy --workspace --all-targets --message-format=short
@@ -94,7 +99,23 @@ total warns: 0
 total errors: 0
 ```
 
-`workspace.lints.clippy` 现有配置（pedantic warn + module_name_repetitions / must_use_candidate / missing_errors_doc / missing_panics_doc allow）在 1.98 默认 deny 行为下无 lint 命中。
+**2026-10-04 复测（隔离 `CARGO_TARGET_DIR`，cargo/rustc 1.98.0）：**
+
+| 测点 | 命令 | 结果 |
+|---|---|---|
+| 基线 `d31549e`（`uai-core` lib） | `cargo clippy -p uai-core --all-targets --all-features -- -D warnings` | ❌ **37 errors** |
+| 基线 `d31549e`（`uai-core` lib test） | 同上 | ❌ **101 errors** |
+| 并入 L1/L2/L4 后 `dev` (`a71a5ca`) | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | ❌ **99 errors**（`uai-core` lib test） |
+
+**结论**：CI 的 `lint` job 跑 `-D warnings`，因此**自本仓建立 CI 配置起，clippy 门禁一直是红的**，
+"✅ 已闭环"的判定不成立。原判定很可能把 `cargo build --workspace` 的 exit 0
+（本次复测同为 exit 0）误当成 clippy 结论 —— 编译通过不代表 clippy 干净。
+
+`cargo fmt --all -- --check` 与 `cargo test --workspace --no-fail-fast` 经 2026-10-04
+复测**均为 exit 0**（124 项测试 0 失败），故 §2.2 rustfmt 结论不受影响。
+
+`workspace.lints.clippy` 现有配置（pedantic warn + module_name_repetitions / must_use_candidate /
+missing_errors_doc / missing_panics_doc allow）**并非**无 lint 命中，只是原记录未实际统计。
 
 ### §2.2 rustfmt 1.98 实证
 
@@ -192,7 +213,9 @@ uai-tests/tests/integration_test.rs |  14 +++---
 | G-10 | `uai-mock-providers` 宣称 4 个 Provider，4 个均不存在 | 🔴 未闭环 | `uai-mock-providers/src/lib.rs:4-7` 以 intra-doc link 列出 `MockLlmProvider` / `MockPhysicsProvider` / `InMemoryVectorProvider` / `PetgraphGraphProvider`；全文 16 行，pub 项 0 命中；同文件 `:15` 自承"占位模块"。连带：`docs/06-mock-testing/*` Part B/Part C 以此 4 类型展开设计，该册应整体读作设计稿 | lane 2 |
 | G-11 | OBJ 解析器只接受三角面，遇 n-gon 直接报错 | 🟡 已登记 | `uai-core/src/mesh.rs:429-438`（`indices.len() != 3` → `FileReadError`）。夹具 `tests/fixtures/quad_face.obj` 已就位（1 个 4 索引面）。**刻意不写失败断言**：固化该失败会在 n-gon 实装时变成假失败，限制由 `UAI-Implementation-Status.md` §5.5 文字承载 | lane 3 |
 | G-12 | 重复顶点检测为 O(V²) 双重循环 | 🟡 维持候选 | `uai-core/src/mesh.rs:304-318`，注释自承"适用于 PoC 5K 顶点"；超过约 5K 顶点后 `Mesh::validate()` 二次方劣化 | 未指派 |
-| G-13 | 缺工程基线文件 | 🟡 维持候选 | `CHANGELOG.md` / `CONTRIBUTING.md` / `.github/workflows/release.yml` / `.github/ISSUE_TEMPLATE` 均不存在；`.github/workflows/` 下仅 `ci.yml` 一个文件 | 未指派 |
+| G-13 | 缺工程基线文件 | ✅ 已闭环 | 2026-10-04：`CHANGELOG.md` / `CONTRIBUTING.md` / `AGENTS.md` / `.github/workflows/release.yml` 均已新增（lane 1 `9704103` + `00d7262`，并入 dev） | 已交付 |
+| G-14 | **CI clippy 门禁一直为红，原"0 err / 0 warn"结论不成立** | ❌ **未闭环** | 2026-10-04 隔离 target 复测：`d31549e` 基线 `uai-core` lib 37 errors / lib test 101 errors；并入 L1/L2/L4 后 dev (`a71a5ca`) 仍 99 errors。CI `lint` job 用 `-D warnings`，故自建 CI 起即红。详见 §2.1 | **未指派** |
+| G-15 | Provider 层与 pipeline 未接线 | 🟡 维持候选 | `providers` 4 trait + 4 mock 已实装（lane 2 `70f381f`）但 `run_pipeline` 不接受任何 provider，能力层与主流程目前是两套独立代码 | 未指派 |
 
 ### §5.2 v0.5 附带发现（不单独编号）
 
@@ -226,3 +249,4 @@ uai-tests/tests/integration_test.rs |  14 +++---
 | v0.3 | 2026-09-19 | 架构师（Mavis 接手 agent per DEC-008） | **闭环实证版**：① §1.3 Cargo.toml 5 crate MSRV 全部 workspace 继承（实证通过）② §2.1 clippy 1.98 = 0 err / 0 warn（实证通过）③ §2.2 rustfmt 1.98 自动修复 7 文件后 --check exit=0（实证通过）④ §0 / §2.5 硬约束复核全部满足 ⑤ §5 已知缺口清单 6 项（per 守门"缺标比错标"）⑥ 解除 v0.1/v0.2 的"不 commit"硬约束（per Mavis 8/27 19:39 + 9/8 15:29 第 6/7 次强化：自驱闭环含 commit） | 9/19 14:23 用户指令"更新完善文档" + Mavis 自驱闭环（per §0 守门） |
 | v0.4 | 2026-09-19 | 架构师（Mavis 接手 agent per DEC-008） | **§5 缺口实证版**：① §0 / §4 修正"未发现" → "已定位到 `_archive/rgs_spec_p0p1_fix.py`"（G-01 闭环：8355 bytes, .gitignore 隔离）② §3 R-RIG-01 改 ✅ 闭环 ③ §5 G-01 / G-03 / G-04 全部 ✅ 闭环（G-03 = `cargo build --workspace` exit=0 / 56 单元实证）④ §5 G-02 升级：发现 `.github/workflows/ci.yml` 用 `dtolnay/rust-toolchain@1.89.0` 跟本仓 `rust-toolchain.toml` 锁的 1.98 不一致 → 派生新缺口"CI 工具链分裂" ⑤ §5 G-05 / G-06 维持候选 ⑥ §1.2 加 48d1458 commit 实证 | 9/19 14:23 用户指令"更新完善文档" + Mavis 自驱闭环（per §0 守门）+ §5 缺标优先闭环 |
 | v0.5 | 2026-10-02 | 架构师（Mavis 接手 agent per DEC-008）— l4 lane | **实现层缺口实证版**：① §5.1 新增 G-07~G-13 共 7 项，证据全部为 commit `d31549e` 下源码实读 + 测试实跑，逐条给 `file:line`，无一条依赖回溯叙事 ② **口径修正**：空测试数量由早期口径"13 个"更正为实测 **9 个**（G-08）③ §5.2 记 3 项附带发现（`NonFiniteCoordinate` 死分支 / 非 UTF-8 走 4003 而非 1002 / CI 1.89 定位到具体 3 行）④ 文首加"实现状态权威源"指针，新增 `docs/00-project-mgmt/UAI-Implementation-Status.md`（`UAI-STATUS-001`）作为能力状态唯一真源，与本文件 §5 按 `G-xx` 互链 ⑤ 头部状态由"🟢 已闭环 v0.3"改为"🟡 v0.5（P0/P1 已闭环；§5 新增 7 项实现层缺口）"——**P0/P1 工具链闭环结论不变，变的是缺口台账变长** ⑥ 本版未新增任何签批，4 域 Lead 仍 ⏳ 待签 | 2026-10-02 l4 lane 跨 crate 测试 + 文档诚实化任务（4 lane 并行） |
+| v0.6 | 2026-10-04 | 架构师（Mavis 接手 agent per DEC-008） | **撤销 v0.3/v0.4 的 clippy 结论 + G-13 闭环**：① §2.1 原"exit=0 / warns 0 / errors 0"**撤销**，改为复测数据表（基线 37/101，dev `a71a5ca` 99 errors），并写明 CI `lint` job 自建起即红 ② §0 对应行由 ✅ 改 ❌ ③ §5 新增 **G-14**（clippy 门禁一直为红）与 **G-15**（provider 层未接入 pipeline）④ §5 G-13 改 ✅（`CHANGELOG.md` / `CONTRIBUTING.md` / `AGENTS.md` / `release.yml` 已由 lane 1 交付）⑤ 同步修正 `UAI-Implementation-Status.md` 中 providers / mock-providers 两行 —— lane 4 写该台账时 providers 尚为 10 行空壳，lane 2 并入后原"absent / 0 pub 项"已失真，按 缺标比错标 更正为 ✅ 并附实测行数与测试数 ⑥ 复测 `cargo fmt --check` 与 `cargo test --workspace` 均 exit 0（124 项测试 0 失败），§2.2 结论不受影响 | 2026-10-04 四 lane 并行完善轮收口 + "已实现必 git log 实证" 复核 |
