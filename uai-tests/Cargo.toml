@@ -20,3 +20,9 @@ uai-mock-providers = { path = "../uai-mock-providers" }
 rstest = { workspace = true }
 mockall = { workspace = true }
 insta = { workspace = true }
+# l4: added for the MeshInput JSON serde round-trip contract test
+# (UAI-UT-CASE-030 in tests/integration_test.rs). serde_json is already declared
+# in [workspace.dependencies] of the root Cargo.toml, so this introduces NO new
+# external dependency -- it only makes the existing workspace pin visible to
+# this package. Removing it would drop CASE-030.
+serde_json = { workspace = true }

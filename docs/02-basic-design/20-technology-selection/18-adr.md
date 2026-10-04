@@ -1,6 +1,6 @@
 # §18. 决策记录 (ADR)
 
-> 📄 **来源**: `UAI-TECH-001 §18` ([返回原文](../02-basic-design/UAI-Technology-Selection.md))  
+> 📄 **来源**: `UAI-TECH-001 §18` ([返回原文](../UAI-Technology-Selection.md))  
 > 📑 **所属文档**: Universal Articulation Intelligence — 技术选型书  
 > ⬅️ 上一节: [17-risk-register](17-risk-register.md) | ➡️ 下一节: [19-cross-references](19-cross-references.md)
 

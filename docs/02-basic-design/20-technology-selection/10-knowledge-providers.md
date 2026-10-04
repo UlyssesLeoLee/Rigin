@@ -1,6 +1,6 @@
 # §10. 知识库与外部 Provider 选型
 
-> 📄 **来源**: `UAI-TECH-001 §10` ([返回原文](../02-basic-design/UAI-Technology-Selection.md))  
+> 📄 **来源**: `UAI-TECH-001 §10` ([返回原文](../UAI-Technology-Selection.md))  
 > 📑 **所属文档**: Universal Articulation Intelligence — 技术选型书  
 > ⬅️ 上一节: [09-physics-providers](09-physics-providers.md) | ➡️ 下一节: [11-http-rpc](11-http-rpc.md)
 

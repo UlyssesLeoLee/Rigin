@@ -1,6 +1,6 @@
 # §17. 风险登记 (R-TECH)
 
-> 📄 **来源**: `UAI-TECH-001 §17` ([返回原文](../02-basic-design/UAI-Technology-Selection.md))  
+> 📄 **来源**: `UAI-TECH-001 §17` ([返回原文](../UAI-Technology-Selection.md))  
 > 📑 **所属文档**: Universal Articulation Intelligence — 技术选型书  
 > ⬅️ 上一节: [16-dependency-management](16-dependency-management.md) | ➡️ 下一节: [18-adr](18-adr.md)
 

@@ -6,6 +6,22 @@
 
 **文档目的**: 为 PoC 最小闭环提供 Mock Provider（LLM/Physics/Vector/Graph）、测试资产集与集成测试规格的完整设计（需求/基本/详细三级合并为一份）。
 
+> ## ⚠️ 实现状态提示（2026-10-02 l4 审计加入）
+>
+> **本目录整册是设计稿，不是实现说明。**
+>
+> 文档中详述的 `MockLlmProvider` / `MockPhysicsProvider` / `InMemoryVectorProvider` / `PetgraphGraphProvider`
+> **在本目录描述之时全部不存在于代码中**。`uai-mock-providers/src/lib.rs` 全文 16 行，
+> 用 intra-doc link 形式列出了这 4 个名字（第 4-7 行），但 **pub 项扫描为 0**，
+> 文件第 15 行自承"占位模块，后续再实装"。对应的 `uai-core/src/providers.rs`
+> 宣称的"4 个 Provider trait"同样为 0（全文 10 行）。
+>
+> 阅读本册时请把 §Part B / §Part C 全部读作**目标设计**。
+> 能力是否真的存在，以 [实现状态台账](../00-project-mgmt/UAI-Implementation-Status.md)（`UAI-IMPL-001`）为准；
+> 缺口登记见 `RGS-SPEC-P0P1-FIX.md` §5.1 G-09 / G-10。
+>
+> 状态标记：🔴 4 个 Mock Provider = `absent`（lane 2 开发中）｜4 个 Provider trait = `absent`（lane 2 开发中）
+
 ## 章节索引
 
 | 章节引用 | 文件 | 摘要 |

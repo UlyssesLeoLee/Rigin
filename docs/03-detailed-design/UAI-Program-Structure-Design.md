@@ -3,6 +3,24 @@
 > **文档 ID**: `UAI-PROG-001` &nbsp;|&nbsp; **版本**: v0.1 (Draft)
 > **作成日**: 2026-08-20
 
+> ### ⚠️ 模块数量口径提示（2026-10-02 l4 审计加入）
+>
+> **本文件 §3 的"13 模块"是设计目标，不是实现现状。**
+> commit `d31549e` 下 `uai-core/src/lib.rs` 实际只有 **9 个 `pub mod` 声明**。
+> 逐条对账（完整表格见 [实现状态台账](../00-project-mgmt/UAI-Implementation-Status.md) §2，`UAI-IMPL-001`）：
+>
+> - **完全无代码**：`region`、`bottleneck`（本文件 §3 表中的第 4、5 号模块）
+> - **无独立文件，被折叠**：`config`（折叠在 `pipeline.rs` 的 `PipelineConfig`）、
+>   `io`（折叠在 `mesh.rs` 的 `fs::read`）
+> - **有文件但是空壳**：`evidence`、`topology`、`joint`、`skeleton`、`pipeline`、`providers`
+>
+> 另外 `uai-core/src/lib.rs:3` 自身写作"13 个模块的根命名空间"，
+> 与同文件 `:32-44` 的 9 个 `pub mod` 声明直接矛盾 —— 引用现状时请用 **9**，
+> 引用设计意图时请写"设计 13 / 实现 9"。
+>
+> ⚠️ 附带：`lib.rs:26` 的"AC-01（结构证据生成）通过即视为 PoC 阶段退出"目前**未达成**
+> （`evidence.rs` 无任何生产代码），该退出准则不得作为"PoC 可退出"的依据。
+
 **适用 IPA 过程**: ソフトウェア詳細設計 (Phase 42 プログラム構造設計)
 **IPA 章节范围**: 4.5 ソフトウェア詳細設計 §1 プログラム構造設計
 

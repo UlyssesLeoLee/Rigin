@@ -1,0 +1,53 @@
+# degenerate.obj -- exercises Mesh::validate() warning paths
+#
+# Purpose:
+#   Smallest input that makes BOTH MeshWarning variants reachable, so the
+#   cross-crate contract for Mesh::validate() can be asserted from outside
+#   uai-core (the warnings are pub, so external crates must be able to match
+#   on them -- that is the contract under test here).
+#
+# Contains:
+#   1. a zero-area (collinear) triangle  -> MeshWarning::DegenerateTriangle
+#   2. three coincident vertices         -> MeshWarning::DuplicateVertex
+#
+# Expected counts (asserted in uai-tests/tests/integration_test.rs):
+#   vertices  = 9
+#   triangles = 3
+#   Mesh::validate() warnings = 3:
+#     - DegenerateTriangle { index: 0, area: 0.0 }      (face "f 1 2 3", collinear)
+#     - DuplicateVertex    { position: (0,0,0), count: 3 }  (verts 1, 8, 9)
+#     - DuplicateVertex    { position: (0,0,0), count: 2 }  (verts 8, 9)
+#   Mesh::filter_degenerate(1e-12) -> 9 vertices, 2 triangles
+#
+# Counting rule (uai-core/src/mesh.rs Mesh::validate):
+#   DuplicateVertex.count is `matches + 1`, i.e. it counts the reporting vertex
+#   itself. Vertex 1 finds 2 later matches (8, 9) and reports count = 3.
+#   Vertex 8 finds 1 later match (9) and reports count = 2.
+#
+# Expected AABB over the whole file:
+#   min = (0,0,0)  max = (2,1,1)  volume = 2.0
+#
+# Coordinate system: Y-up, +Z forward, right-handed
+# Length unit: meters
+
+# --- Vertices (OBJ 1-indexed 1-9) ---
+# 1,2,3 are collinear along X -- they form the zero-area triangle
+v 0 0 0
+v 1 0 0
+v 2 0 0
+# 4..7 are distinct
+v 0 1 0
+v 1 1 0
+v 0 0 1
+v 1 0 1
+# 8 and 9 repeat vertex 1 exactly (distance 0 < 1e-8 duplicate threshold)
+v 0 0 0
+v 0 0 0
+
+# --- Faces ---
+# Face 0: DEGENERATE -- three collinear points, area == 0
+f 1 2 3
+# Face 1: well-formed
+f 4 5 7
+# Face 2: well-formed
+f 1 4 6

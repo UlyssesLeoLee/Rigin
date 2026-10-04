@@ -7,7 +7,22 @@
 
 > **文档 ID**: `UAI-MOCK-001` &nbsp;|&nbsp; **版本**: v0.1  
 > **文档状态**: 已合併至主干 (基本设计/详细设计阶段), 待承認  
+> **实现状态**: 🔴 **未实装（设计稿）** — 见下方提示
 > **作成日**: 2026-08-18
+
+> ### ⚠️ 实现状态提示（2026-10-02 l4 审计加入）
+>
+> **本文件是设计文档，不是已实现的规格。** 文中展开详细设计的
+> `MockLlmProvider` / `MockPhysicsProvider` / `MockVectorStore` / `ScenarioRunner`
+> 在 commit `d31549e` 下**均未存在于代码中**：
+>
+> | 文档宣称 | 代码现实 | 证据 |
+> |---|---|---|
+> | 4 个 Mock Provider | 0 个 pub 项 | `uai-mock-providers/src/lib.rs` 全文 16 行 |
+> | 4 个 Provider trait | 0 个 pub 项 | `uai-core/src/providers.rs` 全文 10 行 |
+>
+> 权威状态以 [实现状态台账](../00-project-mgmt/UAI-Implementation-Status.md)（`UAI-IMPL-001`）为准。
+> 缺口编号：`RGS-SPEC-P0P1-FIX.md` §5.1 **G-09 / G-10**（责任 lane 2）。
 
 **适用 IPA 过程**: 测试过程 (集成测试/系统测试辅助) (テストプロセス (結合テスト / システムテスト 補助))  
 **IPA 章节范围**: テストプロセス 4.7 / 4.8 (特例: 受限于范围的配套项目)  

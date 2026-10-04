@@ -1,7 +1,7 @@
 # Universal Articulation Intelligence — 技术选型书 — 拆分索引
 
 > 📄 **文档 ID**: `UAI-TECH-001` &nbsp;|&nbsp; **版本**: v0.1
-> 📁 **完整原文**: [`docs/02-basic-design/UAI-Technology-Selection.md`](../02-basic-design/UAI-Technology-Selection.md)（保留，作为单文件总览/PDF 来源）
+> 📁 **完整原文**: [`docs/02-basic-design/UAI-Technology-Selection.md`](../UAI-Technology-Selection.md)（保留，作为单文件总览/PDF 来源）
 > 📂 **本目录**: `02-basic-design/20-technology-selection/` — 按 §N / Part 拆分为独立 md 文件
 
 **文档目的**: 为 UAI 项目补充独立的、可执行的技术选型基线：核心语言（Rust 主+Python 辅）、运行时、几何/拓扑/数学库、物理 Provider、知识库 Provider、HTTP/RPC、并行、测试工具链、CI/CD、文档、依赖治理，配套 6 项 ADR。
@@ -35,5 +35,5 @@
 ## 使用说明
 
 - 每个拆分文件的头部包含元信息（来源 / 所属文档 / 上一节 / 下一节），可逐节导航。
-- 若需查阅完整上下文，请打开 [`../02-basic-design/UAI-Technology-Selection.md`](../02-basic-design/UAI-Technology-Selection.md) 原文。
+- 若需查阅完整上下文，请打开 [`docs/02-basic-design/UAI-Technology-Selection.md`](../UAI-Technology-Selection.md) 原文。
 - 跨节引用（如 §45 追踪矩阵 → §15 需求）请使用文档内文中的原始 §N 编号，新文件路径以文件名表为准。

@@ -1,6 +1,6 @@
 # §11. HTTP/RPC 与序列化 (V1+)
 
-> 📄 **来源**: `UAI-TECH-001 §11` ([返回原文](../02-basic-design/UAI-Technology-Selection.md))  
+> 📄 **来源**: `UAI-TECH-001 §11` ([返回原文](../UAI-Technology-Selection.md))  
 > 📑 **所属文档**: Universal Articulation Intelligence — 技术选型书  
 > ⬅️ 上一节: [10-knowledge-providers](10-knowledge-providers.md) | ➡️ 下一节: [12-parallelism](12-parallelism.md)
 
