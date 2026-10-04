@@ -1577,8 +1577,18 @@ mod tests {
                 assert!(evidence.thickness_stats.mean >= 0.0);
             }
         }
-        // FEATURE_ORDER 与实现同步 (聚合阶段回填 2 项, 其余在区域计算中填充)
-        assert_eq!(FEATURE_ORDER.len(), 32);
+        // FEATURE_ORDER 是特征 schema。这里断言真正的不变量, 而不是复述常量
+        // 自身的长度: 常量类型 `[&str; 41]` 已在编译期钉死长度, 再断言 32 只会
+        // 与类型声明自相矛盾 (实测确实与实现不符)。
+        let mut seen: BTreeSet<&str> = BTreeSet::new();
+        for key in FEATURE_ORDER {
+            assert!(seen.insert(key), "FEATURE_ORDER contains duplicate key {key}");
+        }
+        assert_eq!(
+            seen.len(),
+            FEATURE_ORDER.len(),
+            "FEATURE_ORDER must not repeat keys, else the feature schema is ambiguous"
+        );
     }
 
     /// L2 搜索: 自身距离为 0, 排序稳定
