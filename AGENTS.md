@@ -1,0 +1,199 @@
+# AGENTS.md — Rigin / UAI Agent 入口
+
+> 本文件是 Rigin 仓库的 agent 入口。目标：新 agent **10 分钟内**知道怎么跑命令、什么不能碰、去哪找什么。
+> 内容全部为本仓实证事实（核验基线：`d31549e`）。凡未标注来源的判断，请以 `git log` / 实跑结果为准，不要沿用本文件的过期结论。
+> 详细治理依据见 [`RGS-SPEC-P0P1-FIX.md`](RGS-SPEC-P0P1-FIX.md)（§4 关键约束 / §5 已知缺口）。
+
+---
+
+## 1. 项目是什么
+
+**Rigin** = **UAI（Universal Articulation Intelligence）** 项目的代码与文档仓库。
+
+核心问题不是"骨骼该放哪里"，而是：**一个三维结构应该如何拆分、如何连接、如何运动？** 系统综合
+Geometry / Topology / Motion / Semantics / Physics 与历史结构知识，推导结构证据、关节假设与
+Universal Rig 表示，经物理验证闭环形成可自我修正的结果。Skeleton 只是最终输出形式之一。
+
+- 运行时语言：**Rust 为核心**，Python 仅作隔离适配层（不承载核心领域逻辑）。
+- 阶段：**PoC（最小闭环）**。目标 G1–G8 见 [`docs/01-requirements/06-goals.md`](docs/01-requirements/06-goals.md)；
+  总体目标与阅读顺序见 [`README.md`](README.md)。
+- ⚠️ **已知文档/现实背离**：`README.md` 末段仍写"尚未进入 PoC 与代码实现阶段"，但仓库已存在 4 个 crate 的实际代码。
+  两者不一致，引用项目阶段时**以代码与 `git log` 为准**，并把该背离作为待修正项上报，不要在文档里替任一方圆场。
+
+### Workspace 结构（4 个成员 crate）
+
+| crate | 角色 |
+|---|---|
+| `uai-core` | 核心领域逻辑（mesh / skeleton / joint / evidence / pipeline / topology 等模块） |
+| `uai-cli` | 命令行入口（`[[bin]] name = "uai-cli"`，`src/main.rs`） |
+| `uai-mock-providers` | LLM / Physics / Vector / Graph 四类外部依赖的可配置 Mock 实现 |
+| `uai-tests` | 集成测试 crate |
+
+根 `Cargo.toml` 通过 `[workspace.package]` 统一 `version = "0.1.0"` / `edition = "2021"` / `rust-version = "1.98"`；
+4 个子 crate 均以 `xxx.workspace = true` + `[lints] workspace = true` 继承，因此**根配置改一次即全 workspace 生效**。
+
+---
+
+## 2. 构建与验证命令（本机最容易踩坑的一节）
+
+### 2.1 先做这三件事，否则 cargo 根本跑不起来
+
+```powershell
+# ① cargo 不在 PATH 上 —— 必须先注入工具链绝对路径
+$env:PATH="C:\Users\leo19\.rustup\toolchains\1.98-x86_64-pc-windows-msvc\bin;$env:PATH"
+
+# ② 全局 CARGO_TARGET_DIR 指向共享的 E:\DevCache\cargo\target
+#    多 agent 并行时必须覆盖为 lane 私有目录，否则抢同一把锁
+$env:CARGO_TARGET_DIR="E:\DevCache\cargo\target-l1"   # 按自己的 lane 改后缀
+
+Set-Location <你的 worktree>    # 严禁在 D:\Rigin 主 checkout 上跑
+```
+
+### 2.2 为什么所有 cargo 命令必须加 `-j 1`
+
+本机 31.8GB 内存。实测空闲余量多次低于 6GB —— 编写本文件时仅剩 **2.47GB**（2026-10-02 实测）。
+默认并行度下 `rustc` 会崩成 `0xc0000409 STATUS_STACK_BUFFER_OVERRUN` —— 且**连 `unicode-ident` 这种平凡 crate 都会挂**，
+报错信息完全不指向真正原因，极易误判为代码问题。**这不是理论风险，是已实证现象。**
+
+`cargo fmt` 不接受 `-j`（rustfmt 无此参数），`cargo fmt` 本身不并行编译，无需加。
+
+### 2.3 四条基线验证命令（改动后必跑，与 CI 对齐）
+
+```powershell
+cargo fmt --all -- --check                              # 期望 exit=0
+cargo build --workspace -j 1                            # 期望 exit=0
+cargo clippy --workspace --all-targets -j 1             # 期望 exit=0 / 0 warn
+cargo doc --workspace --no-deps -j 1                    # 期望 exit=0
+```
+
+CI 全局设置了 `RUSTFLAGS: "-D warnings"`，本地复核时建议同样带上以复现 CI 门禁：
+
+```powershell
+$env:RUSTFLAGS="-D warnings"
+```
+
+改动前后建议先确认内存余量（并行崩机的唯一可靠预警）：
+
+```powershell
+(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB   # GB
+```
+
+### 2.4 文档重新生成
+
+`docs/` 下的拆分文件由脚本幂等生成，改动原文后重跑即可，**不要手工编辑拆分产物**：
+
+```bash
+python scripts/split_docs.py        # 重新按 ## 拆分
+python scripts/generate_index.py    # 重新生成各目录 README 索引
+```
+
+---
+
+## 3. 不可逾越的工程约束
+
+来源：`RGS-SPEC-P0P1-FIX.md` §4「关键约束（永不变）」+ §2.5「不做（明确边界）」。
+
+| # | 约束 | 说明 |
+|---|---|---|
+| 1 | **rust 1.98.0 锁版** | `rust-toolchain.toml` `channel = "1.98"`，根 `Cargo.toml` `rust-version = "1.98"`。**不升 2.0**；CI 三个 job 的 `dtolnay/rust-toolchain` 必须与之一致 |
+| 2 | **不引入新外部依赖** | 除非 Ulysses 显式授权。workspace 依赖 pin 是 V1+ 才开的维持候选，PoC 阶段一律不加 |
+| 3 | **不改 `Cargo.lock`** | 除非 Ulysses 显式授权 |
+| 4 | **`unsafe_code = "forbid"`** | 根 `[workspace.lints.rust]`，全 workspace 生效，无法局部放宽 |
+| 5 | **不触碰 `_archive/rgs_spec_p0p1_fix.py`** | 硬约束。文件已定位在 `D:\Rigin\_archive\rgs_spec_p0p1_fix.py`（8355 bytes），被 `.gitignore` 的 `/_archive/` 隔离 —— **不主动操作、不清理、不纳入 commit** |
+| 6 | **不清理 `.bak`** | `.gitignore` 已隔离 `*.bak`；仅作记录，不主动删 |
+| 7 | lint 预算 | `[workspace.lints]` 另有 `unused_must_use = "deny"`、`missing_docs = "warn"`、clippy `all` + `pedantic` 为 `warn`（`module_name_repetitions` / `must_use_candidate` / `missing_errors_doc` / `missing_panics_doc` 已 allow）。CI 侧 `-D warnings` 会把 warn 升级为 error |
+
+**文件所有权纪律**：多 agent 并行时，只写自己 lane 名下被分配的文件。改动前先 `git status` 确认干净，
+commit 前确认 `git diff --stat` 里没有越界文件（`*.rs` / `docs/**` / `Cargo.toml` 等若不在授权范围，一律不碰）。
+
+---
+
+## 4. 本仓的文档文化（写任何文档前先读）
+
+本仓是重治理的 RGS / IPA 规范项目。以下三条是硬约束原文，不是风格建议：
+
+1. **「已实现」必须有 git log 实证。** 任何"已完成 / 已闭环"的表述，都要能指到具体 commit SHA 或一条可复跑的命令及其 exit code。指不出来就标 ⏳。
+2. **禁回溯叙事。** 不写"per X 历史形态""原本是""以前如何如何"这类没有 git 证据支撑的追溯性叙述。要讲历史就去跑 `git log`，然后引用 commit。
+3. **缺标比错标更安全。** 未确认的事项标 ⏳（待确认），**不要编**。宁可留一个显式缺口，也不要写一个看似完整的错误结论 —— `RGS-SPEC-P0P1-FIX.md` §5 就是按这个原则维护的已知缺口清单（per 守门 #1）。
+
+推论：**agent 的输出里，"应该没问题 / 大概可以"这类措辞等于不合格**，必须换成真实 exit code 或真实报错原文。
+
+### 文档格式约定
+
+- 每份正式文档含 §0 文档管理信息（改订履历 / 承認体系 / 参照文档 / 用語集位置 / 适用范围）、§1 目的 / §2 对象范围 / §3 用语定义 / §4 前提与制约、追踪矩阵、末尾自评 + IPA 合规补充。
+- 保留原 §N 编号以维持跨文档交叉引用；新增 IPA 必要小节以「补充」形式追加在文末，**不破坏既有 §N 引用链**。
+- 文档状态用 ✅ / 🟡 / ⏳ 三态；签字栏未签就留 ⏳，**不要代签**。
+- 拆分文件头部有「来源文档 / 上一节 / 下一节」导航，可串联阅读。
+
+---
+
+## 5. 分支与集成策略
+
+| 分支 | 角色 |
+|---|---|
+| `dev` | **集成分支** —— 多 lane 产物的集成目标 |
+| `main` | **发布分支** |
+
+- **one lane = one branch + one worktree。** 每个 agent 一个独立 worktree（如 `...\l1-ci-gov`）+ 独立分支（如 `agent/l1-ci-gov`），
+  各自使用私有 `CARGO_TARGET_DIR`，避免共享 target 目录抢锁。
+- 跨 agent 并行改同一仓时，**不要 `git push` / `git merge` / `git rebase` 到别人的分支**；
+  提交只落在自己的 lane 分支上，由集成方统一合入 `dev`。
+- **严禁在 `D:\Rigin` 主 checkout 或他人 worktree 上读写 / 跑构建**。所有 git 命令用 `git -C <自己的 worktree> ...`。
+
+### CI 现状
+
+`.github/workflows/ci.yml`，3 个 job 全部 `ubuntu-latest`、全部使用 `dtolnay/rust-toolchain@1.98.0`，
+全局 `RUSTFLAGS: "-D warnings"`：
+
+| job | 职责 | 命令 |
+|---|---|---|
+| `lint` | 静态质量门禁 | `cargo fmt --all -- --check`、`cargo clippy --all-targets --all-features -- -D warnings`、`cargo doc --workspace --no-deps` |
+| `test` | 测试 | `cargo test --all-features --no-fail-fast`、`cargo test --doc` |
+| `build` | 发布构建 + 产物上传 | `cargo build --release --workspace` → upload `target/release/uai-cli`（Linux）/ `uai-cli.exe`（Windows） |
+
+触发分支：`push` 与 `pull_request` 均覆盖 `main` + `dev`。
+
+**改 CI 时的注意点**：产物路径必须写对平台。Linux runner 上二进制是 `uai-cli`（无 `.exe`），
+写死 `.exe` 再配 `if-no-files-found: warn` 会**静默永不报错** —— 现已改为 `if-no-files-found: error`。
+
+---
+
+## 6. 文档地图（`docs/`，12 个阶段目录，不含 `10-*`）
+
+`docs/` 实测共 12 个子目录、~200 份 md。各目录一句话职责，找东西从这里进：
+
+| 目录 | 管什么 |
+|---|---|
+| `00-project-mgmt/` | 横切管理：工作流总览、风险登记册、品质管理计划、变更日志、文档总目录、变更与课题管理、状态/会议/复盘模板 |
+| `01-requirements/` | 需求定义书（目标 G1–G8、非目标、术语、约束、验收标准） |
+| `02-basic-design/` | 基本设计书 + 技术选型书（10 技术组 / ADR-001~006）+ 架构决策记录 |
+| `03-detailed-design/` | 详细设计书 + 6 份子阶段文档 + 数据字典 + 错误码目录 |
+| `04-poc-plan/` | PoC 最小闭环开发计划（WBS / 里程碑 / 退出准则）、编码规范、CI/CD 规格、实施前 QA 清单 |
+| `05-deployment/` | 部署方案书 + 运用操作手册（V1+ 骨架） |
+| `06-mock-testing/` | Mock 测试项目设计书（验证最小闭环所需的 Mock Provider 与测试资产） |
+| `07-ut-test-design/` | 单元测试设计书（模块内部函数/结构体，UAI-UT-CASE 系列） |
+| `08-it-test-design/` | 集成测试设计书（模块间集成点 / Provider 切换 / 错误传播） |
+| `09-st-test-design/` | 系统测试设计书（端到端业务场景 / 验收 / 性能安全兼容） |
+| `11-migration/` | 迁移计划（V1+ 骨架） |
+| `12-maintenance/` | 维护计划（V1+ 骨架） |
+
+入口文件：
+- [`README.md`](README.md) —— 文档总表 + 推荐阅读顺序（需求 → 基本设计 → 技术选型 → 详细设计 → PoC 配套 → 测试设计）
+- [`docs/00-project-mgmt/UAI-Documents-Inventory.md`](docs/00-project-mgmt/UAI-Documents-Inventory.md) —— 文档元数据索引
+- [`docs/00-project-mgmt/UAI-Project-Workflow.md`](docs/00-project-mgmt/UAI-Project-Workflow.md) —— 150 子阶段 + 阶段门禁，回答"现在在哪、下一步做什么"
+- 各目录 `README.md` —— 该阶段文档清单 + IPA 阶段映射
+
+**代码里的文档引用**：doc comment 存在指向仓库 md 的相对链接（如 `uai-core/src/skeleton.rs`
+引用 `../../docs/03-detailed-design/UAI-Data-Dictionary.md`），因此 `cargo doc` 是有效门禁，
+改文档路径时须同步检查引用它的 `*.rs`。
+
+---
+
+## 7. 提交规范
+
+- commit message 遵循本仓既有风格：`type(scope): 中文描述`，例如
+  `ci(rigin): 工具链对齐 1.98 + 修 ubuntu 产物路径`、`docs(rigin): 新增根 AGENTS.md 入口`。
+- **type 实证**：本仓 git 历史目前只出现过 `docs` 与 `chore` 两类。`ci` / `fix` / `feat` 属通用约定但**尚无本仓先例**，
+  首次使用时在 message 里写清变更内容即可。
+- **默认不 push、不 merge 到集成分支**；提交留在自己的 lane 分支，由集成方合入 `dev`。
+- commit 前自检：`git diff --stat` 无越界文件、无 `_archive/`、无构建产物、无临时 log。

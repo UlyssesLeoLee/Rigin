@@ -1,10 +1,26 @@
 name: CI
 
+# 工具链单一事实来源 = 仓库根 `rust-toolchain.toml` (channel = "1.98")。
+# 本文件**故意不硬编码** toolchain 版本: 所有 job 只 `actions/checkout`,
+# 依赖 GitHub runner 预装的 rustup 在首次 `cargo` 调用时按 `rust-toolchain.toml`
+# 自动安装对应 toolchain 及其 components (rustfmt / clippy / rust-src)。
+# 这样以后改版本只需改 `rust-toolchain.toml` 一处, CI 不可能再漂移。
+# `msrv` job 额外用 `cargo +1.98.0` 硬校验一次, 改版本时忘了同步就会立刻红。
+#
+# 下面重复的 checkout / rustup show / rust-cache 段落是刻意复制的:
+# 不用 YAML anchor, 以免依赖 Actions 对 anchor 的版本支持。
+# `shell: bash` 保证 Windows runner 上也能用 grep。
+
 on:
   pull_request:
-    branches: [main]
+    branches: [main, dev]
   push:
-    branches: [main]
+    branches: [main, dev]
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # 只取消过期的 PR run; main / dev 的 push run 一律跑完, 不误伤发布前验证
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -17,9 +33,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.89.0
-        with:
-          components: rustfmt, clippy
+      - name: Show resolved toolchain
+        run: rustup show && rustc --version && cargo --version
+      - name: Assert rustc is 1.98.x (keep in sync with rust-toolchain.toml)
+        shell: bash
+        run: |
+          rustc --version | grep -q '^rustc 1\.98\.' \
+            || { echo "::error::本仓库要求 rustc 1.98.x (见 rust-toolchain.toml), 实际: $(rustc --version)"; exit 1; }
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all -- --check
       - run: cargo clippy --all-targets --all-features -- -D warnings
@@ -29,21 +49,76 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.89.0
+      - name: Assert rustc is 1.98.x
+        shell: bash
+        run: |
+          rustc --version | grep -q '^rustc 1\.98\.' \
+            || { echo "::error::本仓库要求 rustc 1.98.x, 实际: $(rustc --version)"; exit 1; }
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --all-features --no-fail-fast
       - run: cargo test --doc
 
-  build:
-    name: Build
+  docs:
+    name: Docs
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.89.0
+      - name: Assert rustc is 1.98.x
+        shell: bash
+        run: |
+          rustc --version | grep -q '^rustc 1\.98\.' \
+            || { echo "::error::本仓库要求 rustc 1.98.x, 实际: $(rustc --version)"; exit 1; }
+      - uses: Swatinem/rust-cache@v2
+      # 故意**不加** RUSTDOCFLAGS: "-D warnings": 实测会让本仓库直接变红
+      # (uai-mock-providers/src/lib.rs:4-7 共 4 处 intra-doc link 指向尚未实装的占位类型)。
+      # 先作为非阻塞门禁, 等断链修完再收紧。
+      - run: cargo doc --no-deps --workspace
+
+  msrv:
+    name: MSRV (1.98)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned MSRV toolchain
+        run: rustup toolchain install 1.98.0 --profile minimal
+      - uses: Swatinem/rust-cache@v2
+      # 实证根 Cargo.toml 的 `rust-version = "1.98"` 真的能构建整个 workspace。
+      - run: cargo +1.98.0 build --workspace
+
+  windows:
+    name: Windows build + test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assert rustc is 1.98.x
+        shell: bash
+        run: |
+          rustc --version | grep -q '^rustc 1\.98\.' \
+            || { echo "::error::本仓库要求 rustc 1.98.x, 实际: $(rustc --version)"; exit 1; }
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --workspace
+      # uai-core 单元测试用相对路径 `../tests/fixtures/*.obj` 读 fixture, 依赖测试进程
+      # CWD = package 根目录。已在 Windows 本地实测通过 (34 + 3 = 37 tests ok)。
+      - run: cargo test --workspace --no-fail-fast
+      - run: cargo test --doc
+
+  build:
+    name: Build (linux binary)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assert rustc is 1.98.x
+        shell: bash
+        run: |
+          rustc --version | grep -q '^rustc 1\.98\.' \
+            || { echo "::error::本仓库要求 rustc 1.98.x, 实际: $(rustc --version)"; exit 1; }
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --workspace
       - uses: actions/upload-artifact@v4
         with:
-          name: uai-cli
-          path: target/release/uai-cli.exe
-          if-no-files-found: warn
+          name: uai-cli-linux-x86_64
+          # Linux 产物名**没有** .exe —— 原先上传 `uai-cli.exe` 导致该 artifact 恒为空,
+          # 又被 `if-no-files-found: warn` 静默放过。Windows 产物由 windows job 覆盖,
+          # 多平台产物见 release.yml。
+          path: target/release/uai-cli
+          if-no-files-found: error
