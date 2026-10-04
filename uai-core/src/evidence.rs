@@ -719,9 +719,21 @@ pub fn estimate_thickness(graph: &TopologyGraph, point: Vec3) -> f32 {
         positive[axis] = 1.0;
         let forward = nearest_hit(&triangles, point, positive, EPS);
         let backward = nearest_hit(&triangles, point, -positive, EPS);
-        let span = forward + backward;
-        if span.is_finite() && span < best {
-            best = span;
+        // **未命中 != 命中距离 0**。射线与表面相切 (或朝外) 时该方向直接穿出,
+        // 没有任何交点。若把"未命中"当成 0 再对三轴取最小值, 只要有**任意一轴**
+        // 完全没打到, 结果就被钉死成 0 —— 球面采样点恰好位于表面, 三个轴向里
+        // 总有相切的那一轴, 于是本函数恒返回 0。
+        //
+        // 正确口径: 只在**至少有一个方向命中**的轴上取最小跨度; 一个方向命中
+        // 就用该距离(另一方向贡献 0), 三轴都打空才返回 0。
+        match (forward, backward) {
+            (None, None) => continue,
+            (f, b) => {
+                let span = f.unwrap_or(0.0) + b.unwrap_or(0.0);
+                if span.is_finite() && span < best {
+                    best = span;
+                }
+            }
         }
     }
     if best.is_finite() {
@@ -731,8 +743,13 @@ pub fn estimate_thickness(graph: &TopologyGraph, point: Vec3) -> f32 {
     }
 }
 
-/// 从 `point` 沿 `direction` 投射, 返回最近命中距离 (未命中按 0 处理)
-fn nearest_hit(triangles: &[(Vec3, Vec3, Vec3)], point: Vec3, direction: Vec3, eps: f32) -> f32 {
+/// 从 `point` 沿 `direction` 投射, 返回最近命中距离; **未命中返回 `None`**
+fn nearest_hit(
+    triangles: &[(Vec3, Vec3, Vec3)],
+    point: Vec3,
+    direction: Vec3,
+    eps: f32,
+) -> Option<f32> {
     let mut best = f32::INFINITY;
     for (v0, v1, v2) in triangles {
         if let Some(t) = ray_triangle(point, direction, *v0, *v1, *v2, eps) {
@@ -741,11 +758,7 @@ fn nearest_hit(triangles: &[(Vec3, Vec3, Vec3)], point: Vec3, direction: Vec3, e
             }
         }
     }
-    if best.is_finite() {
-        best
-    } else {
-        0.0
-    }
+    best.is_finite().then_some(best)
 }
 
 /// 展开图中的三角面坐标
