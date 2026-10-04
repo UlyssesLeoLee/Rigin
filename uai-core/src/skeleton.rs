@@ -505,9 +505,13 @@ mod tests {
         assert_eq!(err.code(), "UAI-E-2021");
 
         // 零长度骨骼 (父子同位置) 必须被拒绝 (§9.4: length > 0)
+        //
+        // 注意: 不要动 `child_joints`。`branching_joints()` 里两个子关节都已
+        // 挂到 root 上, 把 `child_joints` 改成 `vec![JointId(1)]` 会让 joint 2
+        // "有 parent 却不在 parent 的 child 列表里", 于是**层级一致性**校验先
+        // 触发并返回 UAI-E-2021, 零长度这条分支根本走不到。
         let mut coincident = branching_joints();
         coincident[1].position = coincident[0].position;
-        coincident[0].child_joints = vec![crate::joint::JointId(1)];
         let err = build_skeleton(&coincident, SkeletonId(2)).expect_err("must fail");
         assert_eq!(err.code(), "UAI-E-2030");
     }

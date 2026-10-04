@@ -1781,20 +1781,49 @@ mod tests {
         }
     }
 
-    /// 边类型判定: 闭合网格全流形, 开口管状体必有边界边
+    /// 边类型判定: 闭合网格无边界/非流形边, 开口管状体必有边界边
     ///
     /// per `UAI-Error-Code-Catalog` `UAI-E-2003` (非流形边 = 警告不阻断)
+    ///
+    /// 注意: 闭合网格里必然存在 [`EdgeKind::Coplanar`] 边 —— 三角化把四边形面
+    /// 拆成两个三角形时引入的对角线, 二面角 ≈ 0, 是**表示产物**而非真实拓扑。
+    /// 因此"闭合 = 全 Manifold"是错误断言, 正确表述是"闭合 = 无 Boundary 且无
+    /// NonManifold"; Manifold 与 Coplanar 都合法。
     #[test]
     fn test_edge_kind_classification() {
         let closed = graph_of(WEDGE);
         assert!(
-            closed.edges.values().all(|e| e.kind == EdgeKind::Manifold),
-            "closed pyramid must be fully manifold, got {:?}",
             closed
                 .edges
                 .values()
-                .filter(|e| e.kind != EdgeKind::Manifold)
+                .all(|e| e.kind == EdgeKind::Manifold || e.kind == EdgeKind::Coplanar),
+            "closed pyramid has neither boundary nor non-manifold edges, got {:?}",
+            closed
+                .edges
+                .values()
+                .filter(|e| e.kind == EdgeKind::Boundary || e.kind == EdgeKind::NonManifold)
                 .count()
+        );
+
+        // 立方体: 12 条真实结构边 + 6 条共面缝 = 18; 角点度必须全为 3。
+        let cube = graph_of(CUBE);
+        assert_eq!(
+            cube.structural_edge_count(),
+            12,
+            "a cube has exactly 12 real structural edges"
+        );
+        assert_eq!(
+            cube.edges
+                .values()
+                .filter(|e| e.kind == EdgeKind::Coplanar)
+                .count(),
+            6,
+            "6 quad faces each contribute one coplanar triangulation seam"
+        );
+        assert!(
+            cube.nodes.values().all(|n| n.degree == 3),
+            "every cube corner has degree 3, got {:?}",
+            cube.nodes.values().map(|n| (n.id, n.degree)).collect::<Vec<_>>()
         );
 
         let tube = graph_of(CYLINDER);
