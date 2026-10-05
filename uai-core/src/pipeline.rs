@@ -13,7 +13,7 @@
 //!
 //! [`run_pipeline`] **不接收任何 Provider 参数**:
 //!
-//! - ADR-006 规定 PoC 阶段同步、无 tokio;
+//! - ADR-006 规定 `PoC` 阶段同步、无 tokio;
 //! - 4 个 Provider (LLM / 物理 / 向量 / 图) 由 `providers.rs` 定义,
 //!   接线由集成阶段完成;
 //! - 本模块只实现**纯几何路径**。原调用图中依赖 Provider 的两步在此降级:
@@ -67,7 +67,7 @@ pub struct PipelineConfig {
 
 impl Default for PipelineConfig {
     fn default() -> Self {
-        Self { seed: 0xDEADBEEF }
+        Self { seed: 0xDEAD_BEEF }
     }
 }
 
@@ -154,11 +154,11 @@ fn run_pipeline_core(
     );
 
     // 2. 拓扑构建 + 3. 区域划分 + 5. Bottleneck 检测
-    let (graph, regions, analysis) = build_topology(&mesh, &options.topology)?;
+    let (graph, regions, analysis) = build_topology(mesh, &options.topology)?;
 
     // 4. 证据提取 (Partial Result)
     let report = extract_geometry(
-        &mesh,
+        mesh,
         &graph,
         &regions,
         &analysis.candidates,
@@ -184,7 +184,7 @@ fn run_pipeline_core(
     validate_joint_hierarchy(&joints)?;
 
     // 8. 骨架组装 (skeleton_id 由输入名 + seed 确定性派生, 保证幂等 QA-20)
-    let skeleton_id = derive_skeleton_id(&mesh, config);
+    let skeleton_id = derive_skeleton_id(mesh, config);
     let mut skeleton = build_skeleton(&joints, skeleton_id)?;
 
     // 9. 物理验证跳过 + 10. 置信度计算
@@ -268,6 +268,14 @@ fn derive_skeleton_id(mesh: &Mesh, config: &PipelineConfig) -> SkeletonId {
 
 #[cfg(test)]
 mod tests {
+    // 测试里对 f32/f64 用**精确**比较是刻意的, 不是疏漏:
+    // ① 确定性断言 (D-43) 要的就是"同输入字节级同输出", 用容差反而看不出漂移;
+    // ② 图论量 (介数中心性 0、两条等价路径的中心性相等) 的正确值就是精确 0
+    //    或精确相等, 容差会把真正的错误吸收掉;
+    // ③ 跨模块同一个量的两份副本 (如 skeleton.confidence vs output.confidence)
+    //    必须是同一位模式。
+    // 只在测试作用域内关闭, lib 代码仍受 float_cmp 约束。
+    #![allow(clippy::float_cmp)]
     use super::*;
     use crate::mesh::MeshFormat;
 
@@ -278,6 +286,23 @@ mod tests {
     const SPHERE: &str = "../tests/fixtures/edge_cases/unit_sphere.obj";
     const DISCONNECTED: &str = "../tests/fixtures/edge_cases/two_disconnected_components.obj";
     const WEDGE: &str = "../tests/fixtures/edge_cases/wedge.obj";
+
+    /// 变换不变式测试的固定用例表 (平移, 缩放, 种子)。
+    ///
+    /// 固定枚举取代 proptest 随机输入: `proptest!` 不接受
+    /// `proptest!(config, |..| {..})` 这种闭包写法, 且本仓要求 D-43 确定性。
+    /// 放在模块作用域而非函数体内 —— 函数体内的 `const` 属于
+    /// `clippy::items_after_statements` 报的那种"语句之后又冒出个定义"。
+    const CASES: [(f32, f32, u64); 8] = [
+        (0.0, 1.0, 1),
+        (1.0, 2.0, 2),
+        (-1.0, 0.5, 3),
+        (2.5, 3.0, 4),
+        (-2.0, 10.0, 5),
+        (0.5, 0.1, 6),
+        (3.0, 100.0, 7),
+        (-0.5, 0.01, 8),
+    ];
 
     fn input_for(path: &str) -> MeshInput {
         MeshInput::from_file(path).unwrap_or_else(|e| panic!("{path}: {e}"))
@@ -317,7 +342,7 @@ mod tests {
                     evidence.schema_version, GEOMETRY_EVIDENCE_SCHEMA_VERSION,
                     "{path}: evidence schema_version"
                 );
-                assert!(evidence.vector.data.len() == crate::evidence::D_VEC_DIM);
+                assert_eq!(evidence.vector.data.len(), crate::evidence::D_VEC_DIM);
             }
         }
     }
@@ -434,7 +459,9 @@ mod tests {
     /// 立方体与四面体都必须端到端跑通 (基线夹具冒烟)
     #[test]
     fn test_pipeline_runs_on_baseline_fixtures() {
-        for (path, verts, tris) in [(CUBE, 8usize, 12usize), (TETRAHEDRON, 4, 4)] {
+        // 只带三角面数: 管线统计没有顶点数这一项, 往表里塞一个永远断言不到的
+        // 数字只会诱使后人以为它被检查过 (并且在 `-D warnings` 下变成 unused)。
+        for (path, tris) in [(CUBE, 12usize), (TETRAHEDRON, 4)] {
             let output = run_pipeline(&input_for(path), &PipelineConfig::default())
                 .unwrap_or_else(|e| panic!("{path}: {e}"));
 
@@ -615,18 +642,6 @@ mod tests {
     fn test_property_pipeline_invariants_under_transform() {
         // 单次 run 成本较高 (球面 ≈130 关节), 因此显式收敛用例数
         let base = std::fs::read(SPHERE).expect("sphere fixture");
-        // 固定用例表取代 proptest 随机输入: `proptest!` 不接受 `proptest!(config, |..| {..})`
-        // 这种闭包写法, 且本仓要求 D-43 确定性, 故显式枚举。
-        const CASES: [(f32, f32, u64); 8] = [
-            (0.0, 1.0, 1),
-            (1.0, 2.0, 2),
-            (-1.0, 0.5, 3),
-            (2.5, 3.0, 4),
-            (-2.0, 10.0, 5),
-            (0.5, 0.1, 6),
-            (3.0, 100.0, 7),
-            (-0.5, 0.01, 8),
-        ];
         for (offset, scale, seed) in CASES {
             let scale = if scale.is_finite() && scale.abs() > 1e-2 && scale.abs() < 1e6 {
                 scale
@@ -641,7 +656,7 @@ mod tests {
             let text = String::from_utf8(base.clone()).expect("utf-8 fixture");
             let transformed: String = text
                 .lines()
-                .map(|line| match line.trim().split_whitespace().next() {
+                .map(|line| match line.split_whitespace().next() {
                     Some("v") => {
                         let coords: Vec<f32> = line
                             .split_whitespace()
@@ -689,7 +704,7 @@ mod tests {
     #[test]
     fn test_property_pipeline_config_default_is_stable() {
         let cfg = PipelineConfig::default();
-        assert_eq!(cfg.seed, 0xDEADBEEF);
+        assert_eq!(cfg.seed, 0xDEAD_BEEF);
         let json = serde_json::to_string(&cfg).expect("serialize");
         assert!(json.contains("0xdeadbeef") || json.contains("3735928559"));
     }

@@ -295,7 +295,7 @@ pub fn compute_confidence(evidences: &[GeometryEvidence], physics_score: f32) ->
     let structural = if evidences.is_empty() {
         0.0
     } else {
-        let sum: f32 = evidences.iter().map(|e| structural_score(e)).sum();
+        let sum: f32 = evidences.iter().map(structural_score).sum();
         sum / count_f32(evidences.len())
     };
     let topology = topology_score(evidences);
@@ -321,7 +321,7 @@ pub fn structural_score(evidence: &GeometryEvidence) -> f32 {
 
 /// 骨架生成结果 (`UAI-Data-Dictionary §12.1`)
 ///
-/// 序列化: JSON (D-47), 字段名 snake_case。
+/// 序列化: JSON (D-47), 字段名 `snake_case`。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RigOutput {
     /// 生成的骨架
@@ -440,11 +440,21 @@ pub fn meta_usize(metadata: &mut BTreeMap<String, serde_json::Value>, key: &str,
 
 #[cfg(test)]
 mod tests {
+    // 测试里对 f32/f64 用**精确**比较是刻意的, 不是疏漏:
+    // ① 确定性断言 (D-43) 要的就是"同输入字节级同输出", 用容差反而看不出漂移;
+    // ② 图论量 (介数中心性 0、两条等价路径的中心性相等) 的正确值就是精确 0
+    //    或精确相等, 容差会把真正的错误吸收掉;
+    // ③ 跨模块同一个量的两份副本 (如 skeleton.confidence vs output.confidence)
+    //    必须是同一位模式。
+    // 只在测试作用域内关闭, lib 代码仍受 float_cmp 约束。
+    #![allow(clippy::float_cmp)]
     use super::*;
+    use crate::evidence::ThicknessStats;
     use crate::joint::{infer_joints, JointOptions};
     use crate::mesh::{Mesh, MeshInput};
     use crate::topology::{
-        build_topology_graph, detect_bottlenecks, partition_regions, TopologyOptions,
+        build_topology_graph, detect_bottlenecks, partition_regions, CurvatureStats,
+        TopologyOptions,
     };
 
     fn load(path: &str) -> Mesh {
@@ -522,8 +532,8 @@ mod tests {
         let joint = crate::evidence::GeometryEvidence {
             schema_version: crate::evidence::GEOMETRY_EVIDENCE_SCHEMA_VERSION,
             region_id: None,
-            curvature_stats: Default::default(),
-            thickness_stats: Default::default(),
+            curvature_stats: CurvatureStats::default(),
+            thickness_stats: ThicknessStats::default(),
             volume: 1.0,
             elongation: 0.2,
             symmetry_score: 1.0,
@@ -544,7 +554,7 @@ mod tests {
             "structural score = {structural}"
         );
 
-        let confidence = compute_confidence(&[joint.clone()], 0.5);
+        let confidence = compute_confidence(std::slice::from_ref(&joint), 0.5);
         let expected = (structural * 0.5 + 0.5 * 0.3 + 1.0 * 0.2).clamp(0.0, 1.0);
         assert!(
             (confidence.value - expected).abs() < 1e-6,

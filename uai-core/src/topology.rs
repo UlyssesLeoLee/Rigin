@@ -31,11 +31,11 @@
 //!    §8.3 只列了 `nodes` / `edges`, 但区域级几何证据 (厚度投射 / 中轴提取)
 //!    必须知道每个三角面属于哪些节点, 该字段为下游模块所必需。
 //! 4. §4.6 的区域规模阈值 (`>100` Rigid / `>10` Articulated) 面向生产级
-//!    网格, PoC 夹具 (≤ 数百顶点) 普遍小于该阈值, 故夹具区域几乎都会落进
+//!    网格, `PoC` 夹具 (≤ 数百顶点) 普遍小于该阈值, 故夹具区域几乎都会落进
 //!    `Bottleneck` 档。阈值保留为可配置, 见 [`TopologyOptions`]。
 
 use crate::error::{Result, UaiError};
-use crate::mesh::{Aabb, Mesh, Triangle, Vec3};
+use crate::mesh::{Aabb, Mesh, Vec3};
 use petgraph::graph::{NodeIndex, UnGraph};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -233,6 +233,7 @@ impl TopologyGraph {
     }
 
     /// 诱导子图 (保留 `ids` 内的节点及其相互连接的边)
+    #[must_use]
     pub fn induced_subgraph(&self, ids: &[NodeId]) -> TopologyGraph {
         let keep: BTreeSet<NodeId> = ids.iter().copied().collect();
         let nodes = self
@@ -337,7 +338,7 @@ pub struct Region {
     pub aabb: Aabb,
     /// 区域类型
     pub kind: RegionKind,
-    /// 父区域 (层次聚类填充; PoC 恒为 `None`)
+    /// 父区域 (层次聚类填充; `PoC` 恒为 `None`)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent_region: Option<RegionId>,
 }
@@ -495,7 +496,10 @@ fn count_f32(n: usize) -> f32 {
 }
 
 /// `u32` → `f32` 的显式转换 (度数字段)
-#[allow(clippy::cast_precision_loss)]
+///
+/// 先升 `f64` 再降 `f32` 是为了避开 `u32 as f32` 的精度语义歧义; 该 lint
+/// (`cast_possible_truncation`) 是逐点的, 故在此局部关闭而非放到 workspace。
+#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
 fn u32_f32(n: u32) -> f32 {
     f64::from(n) as f32
 }
@@ -563,9 +567,9 @@ pub fn build_topology_graph(mesh: &Mesh, options: &TopologyOptions) -> Result<To
     }
     for (id, (sum, count)) in &position_sum {
         if *count > 1 {
-            nodes
-                .get_mut(id)
-                .map(|n| n.position = sum / u32_f32(*count));
+            if let Some(node) = nodes.get_mut(id) {
+                node.position = sum / u32_f32(*count);
+            }
         }
     }
     if nodes.is_empty() {
@@ -616,7 +620,11 @@ pub fn build_topology_graph(mesh: &Mesh, options: &TopologyOptions) -> Result<To
         .map(|t| {
             let n = face_normal(t.v0, t.v1, t.v2);
             let len = n.norm();
-            if len > 0.0 { n / len } else { Vec3::zeros() }
+            if len > 0.0 {
+                n / len
+            } else {
+                Vec3::zeros()
+            }
         })
         .collect();
 
@@ -745,7 +753,10 @@ fn mean_curvature_per_node(
                 continue;
             }
             let key = if p <= q { (p, q) } else { (q, p) };
-            edge_faces.entry(key).or_default().push((face_index, opposite));
+            edge_faces
+                .entry(key)
+                .or_default()
+                .push((face_index, opposite));
         }
     }
 
@@ -789,8 +800,10 @@ fn mean_curvature_per_node(
 
     let mut curvature_vector: BTreeMap<NodeId, Vec3> = BTreeMap::new();
     for ((a, b), incident) in &edge_faces {
-        let (Some(pa), Some(pb)) = (nodes.get(a).map(|n| n.position), nodes.get(b).map(|n| n.position))
-        else {
+        let (Some(pa), Some(pb)) = (
+            nodes.get(a).map(|n| n.position),
+            nodes.get(b).map(|n| n.position),
+        ) else {
             continue;
         };
         // 边界边只有 1 个相邻面, 非流形边 (>2) 不参与累加
@@ -865,8 +878,8 @@ pub fn find_connected_components(graph: &TopologyGraph) -> Vec<Vec<NodeId>> {
         .collect();
 
     // 外层按 NodeId 升序取种子, 保证分量的发现顺序确定。
-    for start in graph.nodes.keys().copied() {
-        let Some(&start_index) = index_of.get(&start) else {
+    for start in graph.nodes.keys() {
+        let Some(&start_index) = index_of.get(start) else {
             continue;
         };
         if visited.contains(&start_index) {
@@ -953,7 +966,8 @@ pub fn detect_bottlenecks(graph: &TopologyGraph, options: &TopologyOptions) -> B
         if node.degree < options.min_degree {
             continue;
         }
-        // 曲率缺失的节点仍可凭度数入围, 打分时该项计 0。
+        // 曲率只在打分时用到, 但缺曲率的节点一律不入选: 它必然没有任何关联面,
+        // 也就不是网格上的真实顶点, 把它当候选只会凭空造出一个关节。
         let Some(curvature) = node.curvature else {
             continue;
         };
@@ -1172,8 +1186,8 @@ pub fn betweenness_centrality(graph: &TopologyGraph) -> BTreeMap<NodeId, f32> {
             stack.push(v);
             let d = distance[&v];
             for w in adjacency.neighbors(v) {
-                if !distance.contains_key(&w) {
-                    distance.insert(w, d + 1);
+                if let std::collections::btree_map::Entry::Vacant(e) = distance.entry(w) {
+                    e.insert(d + 1);
                     queue.push_back(w);
                 }
                 if distance[&w] == d + 1 {
@@ -1228,8 +1242,8 @@ pub fn bfs_distances(graph: &TopologyGraph, start: NodeId) -> BTreeMap<NodeId, u
     while let Some(current) = queue.pop_front() {
         let d = dist.get(&current).copied().unwrap_or(0);
         for neighbor in graph.neighbors(current) {
-            if !dist.contains_key(&neighbor) {
-                dist.insert(neighbor, d + 1);
+            if let std::collections::btree_map::Entry::Vacant(e) = dist.entry(neighbor) {
+                e.insert(d + 1);
                 queue.push_back(neighbor);
             }
         }
@@ -1239,8 +1253,16 @@ pub fn bfs_distances(graph: &TopologyGraph, start: NodeId) -> BTreeMap<NodeId, u
 
 #[cfg(test)]
 mod tests {
+    // 测试里对 f32/f64 用**精确**比较是刻意的, 不是疏漏:
+    // ① 确定性断言 (D-43) 要的就是"同输入字节级同输出", 用容差反而看不出漂移;
+    // ② 图论量 (介数中心性 0、两条等价路径的中心性相等) 的正确值就是精确 0
+    //    或精确相等, 容差会把真正的错误吸收掉;
+    // ③ 跨模块同一个量的两份副本 (如 skeleton.confidence vs output.confidence)
+    //    必须是同一位模式。
+    // 只在测试作用域内关闭, lib 代码仍受 float_cmp 约束。
+    #![allow(clippy::float_cmp)]
     use super::*;
-    use crate::mesh::MeshInput;
+    use crate::mesh::{MeshInput, Triangle};
     use rstest::rstest;
     use std::collections::BTreeSet as Set;
 
@@ -1283,7 +1305,7 @@ mod tests {
 
     /// UAI-UT-CASE-011: 球面曲率估计稳定 (happy-path)
     ///
-    /// per UAI-UT-CASE-011 §MOD-002 (前置: unit_sphere 单元测试资产)
+    /// per UAI-UT-CASE-011 §MOD-002 (前置: `unit_sphere` 单元测试资产)
     /// 期望 (设计): `curvature_stats.mean ≈ 1/r`, 容差 ±0.05, std/max 非 NaN。
     /// 单位球 r=1 → 平均曲率幅值应为 1.0。
     #[test]
@@ -1367,7 +1389,7 @@ mod tests {
 
     /// UAI-UT-CASE-012: 管状结构伸长度高 (happy-path)
     ///
-    /// per UAI-UT-CASE-012 §MOD-002 (前置: edge_cases/cylinder_long.obj)
+    /// per UAI-UT-CASE-012 §MOD-002 (前置: `edge_cases/cylinder_long.obj`)
     /// 期望 (设计): `elongation > 0.7`。
     #[test]
     fn test_case_012_elongation_cylinder_high() {
@@ -1390,7 +1412,7 @@ mod tests {
 
     /// UAI-UT-CASE-013: 球体伸长度低 (happy-path)
     ///
-    /// per UAI-UT-CASE-013 §MOD-002 (前置: unit_sphere.obj)
+    /// per UAI-UT-CASE-013 §MOD-002 (前置: `unit_sphere.obj`)
     /// 期望 (设计): `elongation < 0.3`。
     #[test]
     fn test_case_013_elongation_sphere_low() {
@@ -1475,7 +1497,7 @@ mod tests {
 
     /// UAI-UT-CASE-015: 镜像对称部件对称性分数高 (happy-path)
     ///
-    /// per UAI-UT-CASE-015 §MOD-002 (前置: edge_cases/symmetric_arms.obj)
+    /// per UAI-UT-CASE-015 §MOD-002 (前置: `edge_cases/symmetric_arms.obj`)
     /// 期望 (设计): `symmetry_score > 0.8` 且标识 `SYMMETRIC_WITH` 关系。
     #[test]
     fn test_case_015_symmetry_mirror_high() {
@@ -1515,7 +1537,7 @@ mod tests {
 
     /// UAI-UT-CASE-016: 空间关系 + 测地距离计算 (happy-path)
     ///
-    /// per UAI-UT-CASE-016 §MOD-002 (前置: edge_cases/two_disconnected_components.obj)
+    /// per UAI-UT-CASE-016 §MOD-002 (前置: `edge_cases/two_disconnected_components.obj`)
     /// 期望 (设计): `geodesic_adjacency` 反映真实邻接; 跨组件 region
     /// 距离 = `+inf` 或 sentinel。
     #[test]
@@ -1671,205 +1693,6 @@ mod tests {
     // 拓扑构建自身的不变量测试 (非 CASE 编号, 支撑 CASE-011~016)
     // ============================================================
 
-    /// TEMP DIAGNOSTIC — remove before commit
-    #[test]
-    fn zz_diag() {
-        let options = TopologyOptions::default();
-        for (name, path) in [
-            ("sphere", SPHERE),
-            ("cube", CUBE),
-            ("tetra", "../tests/fixtures/tetrahedron.obj"),
-            ("wedge", WEDGE),
-            ("two_boxes", "../tests/fixtures/two_boxes.obj"),
-            ("disconnected", DISCONNECTED),
-            ("cylinder", CYLINDER),
-            ("arms", ARMS),
-        ] {
-            let mesh = load(path);
-            let g = build_topology_graph(&mesh, &options).expect("graph");
-            if name == "arms" || name == "wedge" {
-                let per_node: Vec<String> = g
-                    .nodes
-                    .values()
-                    .map(|n| {
-                        format!(
-                            "  id={} deg={} curv={:?} pos={:?}",
-                            n.id,
-                            n.degree,
-                            n.curvature.map(|c| (c * 1000.0).round() / 1000.0),
-                            n.position
-                        )
-                    })
-                    .collect();
-                println!("[{name}] per-node:\n{}", per_node.join("\n"));
-            }
-            let a = detect_bottlenecks(&g, &options);
-            let r = partition_regions(&g, &a, &options).expect("regions");
-            let degs: Vec<u32> = g.nodes.values().map(|n| n.degree).collect();
-            let curv: Vec<f32> = g.nodes.values().filter_map(|n| n.curvature).collect();
-            let sorted = {
-                let mut v = curv.clone();
-                v.sort_by(|x, y| x.partial_cmp(y).unwrap());
-                v
-            };
-            println!(
-                "{name}: V={} E={} F={} comps={} deg[min={:?} max={:?}] curv[min={:?} med={:?} max={:?} n={}] cand={} regions={:?} sizes={:?} kinds={:?}",
-                g.node_count(),
-                g.edge_count(),
-                g.faces.len(),
-                find_connected_components(&g).len(),
-                degs.iter().min(),
-                degs.iter().max(),
-                sorted.first(),
-                sorted.get(sorted.len() / 2),
-                sorted.last(),
-                curv.len(),
-                a.candidates.len(),
-                r.len(),
-                r.iter().map(|x| x.node_count()).collect::<Vec<_>>(),
-                r.iter().map(|x| x.kind).collect::<Vec<_>>(),
-            );
-            // curvature variant probe
-            for (label, vals) in curvature_variants(&mesh, &g) {
-                let m = vals.iter().sum::<f32>() / vals.len() as f32;
-                let mut s = vals.clone();
-                s.sort_by(|x, y| x.partial_cmp(y).unwrap());
-                println!(
-                    "   {label}: mean={m:.4} med={:.4} p05={:.4} p95={:.4}",
-                    s[s.len() / 2],
-                    s[s.len() / 20],
-                    s[s.len() * 19 / 20]
-                );
-            }
-        }
-    }
-
-    #[allow(clippy::cast_precision_loss)]
-    fn curvature_variants(
-        mesh: &Mesh,
-        graph: &TopologyGraph,
-    ) -> Vec<(&'static str, Vec<f32>)> {
-        let normals: Vec<Vec3> = mesh
-            .triangles
-            .iter()
-            .map(|t| {
-                let raw = face_normal(t.v0, t.v1, t.v2);
-                let n = raw.norm();
-                if n > 0.0 {
-                    raw / n
-                } else {
-                    Vec3::zeros()
-                }
-            })
-            .collect();
-        let areas: Vec<f32> = mesh
-            .triangles
-            .iter()
-            .map(|t| face_normal(t.v0, t.v1, t.v2).norm() * 0.5)
-            .collect();
-        let mut edge_faces: BTreeMap<(NodeId, NodeId), Vec<usize>> = BTreeMap::new();
-        for (fi, [a, b, c]) in graph.faces.iter().enumerate() {
-            for (p, q) in [(*a, *b), (*b, *c), (*c, *a)] {
-                if p == q {
-                    continue;
-                }
-                let k = if p <= q { (p, q) } else { (q, p) };
-                edge_faces.entry(k).or_default().push(fi);
-            }
-        }
-        let mut bary: BTreeMap<NodeId, f32> = BTreeMap::new();
-        for (fi, ids) in graph.faces.iter().enumerate() {
-            for id in ids {
-                *bary.entry(*id).or_insert(0.0) += areas[fi] / 3.0;
-            }
-        }
-        // mixed Voronoi (Meyer et al. 2003)
-        let mut mixed: BTreeMap<NodeId, f32> = BTreeMap::new();
-        for ids in graph.faces.iter() {
-            let p: Vec<Vec3> = ids
-                .iter()
-                .map(|id| graph.position(*id).unwrap_or(Vec3::zeros()))
-                .collect();
-            for (vi, v) in p.iter().enumerate() {
-                let o1 = p[(vi + 1) % 3];
-                let o2 = p[(vi + 2) % 3];
-                let mut acc = 0.0f32;
-                for o in [o1, o2] {
-                    // cot of the angle AT corner o, between edges (v-o) and (other-o)
-                    let other = if o == o1 { o2 } else { o1 };
-                    let e1 = *v - o;
-                    let e2 = other - o;
-                    let n1 = e1.norm();
-                    let n2 = e2.norm();
-                    if n1 <= 0.0 || n2 <= 0.0 {
-                        continue;
-                    }
-                    let cosv = (e1.dot(&e2) / (n1 * n2)).clamp(-1.0, 1.0);
-                    let sinv = e1.cross(&e2).norm() / (n1 * n2);
-                    if sinv <= 1e-9 {
-                        continue;
-                    }
-                    acc += n1 * n1 * cosv / sinv;
-                }
-                *mixed.entry(ids[vi]).or_insert(0.0) += acc / 8.0;
-            }
-        }
-        let mut n_raw: BTreeMap<NodeId, Vec3> = BTreeMap::new();
-        let mut n_unit: BTreeMap<NodeId, Vec3> = BTreeMap::new();
-        let mut n_len: BTreeMap<NodeId, Vec3> = BTreeMap::new();
-        for ((x, y), inc) in &edge_faces {
-            if inc.len() != 2 {
-                continue;
-            }
-            let (n1, n2) = (normals[inc[0]], normals[inc[1]]);
-            let c = n1.dot(&n2).clamp(-1.0, 1.0);
-            let theta = c.acos();
-            let cr = n1.cross(&n2);
-            let sin = theta.sin();
-            let len = graph
-                .position(*x)
-                .zip(graph.position(*y))
-                .map_or(0.0, |(a, b)| (a - b).norm());
-            for id in [*x, *y] {
-                *n_raw.entry(id).or_insert_with(Vec3::zeros) += cr * theta;
-                let t = if sin > 1e-9 { cr / sin } else { cr };
-                *n_unit.entry(id).or_insert_with(Vec3::zeros) += t * theta;
-                *n_len.entry(id).or_insert_with(Vec3::zeros) += t * (theta * len);
-            }
-        }
-        let ids: Vec<NodeId> = graph.nodes.keys().copied().collect();
-        let pick = |m: &BTreeMap<NodeId, Vec3>, area: &BTreeMap<NodeId, f32>| -> Vec<f32> {
-            ids.iter()
-                .map(|id| {
-                    let a = area.get(id).copied().unwrap_or(0.0);
-                    if a <= 0.0 {
-                        return 0.0;
-                    }
-                    0.5 * m.get(id).map_or(0.0, |v| v.norm()) / a
-                })
-                .collect()
-        };
-        if let Some(first) = ids.first() {
-            println!(
-                "   [probe] v0: valence_degree={} bary={:?} mixed={:?} |Nsin|={:?} |Nunit|={:?} |Nlen|={:?}",
-                graph.nodes[first].degree,
-                bary.get(first),
-                mixed.get(first),
-                n_raw.get(first).map(Vec3::norm),
-                n_unit.get(first).map(Vec3::norm),
-                n_len.get(first).map(Vec3::norm),
-            );
-        }
-        vec![
-            ("raw/bary   ", pick(&n_raw, &bary)),
-            ("unit/bary  ", pick(&n_unit, &bary)),
-            ("len/bary   ", pick(&n_len, &bary)),
-            ("raw/mixed  ", pick(&n_raw, &mixed)),
-            ("unit/mixed ", pick(&n_unit, &mixed)),
-            ("len/mixed  ", pick(&n_len, &mixed)),
-        ]
-    }
-
     /// 顶点合并: 位置相同的顶点必须合并为同一节点
     ///
     /// per `UAI-Logic-Design §4.3` 步骤 1。若合并失效, 拓扑图会退化成
@@ -1926,7 +1749,7 @@ mod tests {
     /// 注意: 闭合网格里必然存在 [`EdgeKind::Coplanar`] 边 —— 三角化把四边形面
     /// 拆成两个三角形时引入的对角线, 二面角 ≈ 0, 是**表示产物**而非真实拓扑。
     /// 因此"闭合 = 全 Manifold"是错误断言, 正确表述是"闭合 = 无 Boundary 且无
-    /// NonManifold"; Manifold 与 Coplanar 都合法。
+    /// `NonManifold`"; Manifold 与 Coplanar 都合法。
     #[test]
     fn test_edge_kind_classification() {
         let closed = graph_of(WEDGE);
@@ -1961,7 +1784,10 @@ mod tests {
         assert!(
             cube.nodes.values().all(|n| n.degree == 3),
             "every cube corner has degree 3, got {:?}",
-            cube.nodes.values().map(|n| (n.id, n.degree)).collect::<Vec<_>>()
+            cube.nodes
+                .values()
+                .map(|n| (n.id, n.degree))
+                .collect::<Vec<_>>()
         );
 
         let tube = graph_of(CYLINDER);
@@ -2232,41 +2058,6 @@ mod tests {
             find_connected_components(&graph),
             "component decomposition must be deterministic"
         );
-    }
-
-    /// TEMP-DIAGNOSTIC (to be deleted)
-    #[test]
-    fn temp_diag_cube() {
-        for (label, path) in [
-            ("cube", CUBE),
-            ("two_boxes", "../tests/fixtures/two_boxes.obj"),
-            ("sphere", SPHERE),
-            ("cylinder", CYLINDER),
-        ] {
-            let graph = graph_of(path);
-            let mut degrees: Vec<(u32, u32)> = graph
-                .nodes
-                .values()
-                .map(|n| (n.degree, graph.neighbors(n.id).len() as u32))
-                .collect();
-            degrees.sort_unstable();
-            println!(
-                "[DIAG] {label}: nodes={} edges={} faces={} components={} cycle_rank={} articulations={:?}",
-                graph.node_count(),
-                graph.edge_count(),
-                graph.faces.len(),
-                find_connected_components(&graph).len(),
-                graph.cycle_rank(),
-                graph.articulation_points()
-            );
-            println!("[DIAG] {label}: degree_histogram(declared,neighbors)={degrees:?}");
-            let analysis = detect_bottlenecks(&graph, &TopologyOptions::default());
-            println!(
-                "[DIAG] {label}: candidates={} curvature_stats={:?}",
-                analysis.len(),
-                graph.curvature_stats()
-            );
-        }
     }
 
     /// 单个闭合立方体必须只产出 1 个连通分量 (多分量用例的对照组)

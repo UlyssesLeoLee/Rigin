@@ -15,7 +15,7 @@
 //! `UAI-Logic-Design §4.10` 的 `infer_joints` 签名含 `LlmProvider`, 本模块
 //! **刻意不接收 Provider 参数**:
 //!
-//! - ADR-006 规定 PoC 阶段同步、无 tokio; Provider 层 (LLM / 物理 / 向量 / 图)
+//! - ADR-006 规定 `PoC` 阶段同步、无 tokio; Provider 层 (LLM / 物理 / 向量 / 图)
 //!   由 `providers.rs` 提供, 在集成阶段由调用方接线;
 //! - 本模块产出的是**关节假设** (`Joint`), 每个假设自带 `confidence` 与
 //!   `rationale`, 供上游与物理/运动证据联合判定。
@@ -74,7 +74,7 @@ pub struct JointAxis {
 }
 
 impl JointAxis {
-    /// 默认角度范围 `[-π/2, π/2]` (`UAI-Logic-Design §4.11` 步骤 4 的 PoC 简化)
+    /// 默认角度范围 `[-π/2, π/2]` (`UAI-Logic-Design §4.11` 步骤 4 的 `PoC` 简化)
     pub fn with_axis(axis: Vec3) -> Self {
         let half_pi = std::f32::consts::FRAC_PI_2;
         Self {
@@ -147,7 +147,7 @@ pub struct Joint {
 }
 
 impl Joint {
-    /// 新建关节假设 (rest_transform = 平移到 `position` 的单位变换)
+    /// 新建关节假设 (`rest_transform` = 平移到 `position` 的单位变换)
     pub fn new(id: JointId, name: String, position: Vec3, axis: JointAxis) -> Self {
         let mut rest = crate::mesh::Mat4::identity();
         rest[(0, 3)] = position.x;
@@ -265,8 +265,7 @@ pub fn infer_joints(
             .map(|r| r.id);
         let evidence_score = region_id
             .and_then(|id| evidences.get(&id))
-            .map(|e| 1.0 - e.elongation)
-            .unwrap_or(0.5);
+            .map_or(0.5, |e| 1.0 - e.elongation);
         let confidence = (candidate.score * 0.6 + evidence_score * 0.4).clamp(0.0, 1.0);
         let axis = infer_axis(node, graph);
         let mut joint = Joint::new(
@@ -311,10 +310,10 @@ pub fn infer_joints(
                     .unwrap_or(std::cmp::Ordering::Equal)
             })
             .cloned();
-        let axis = root_node
-            .as_ref()
-            .map(|n| infer_axis(n, &mesh))
-            .unwrap_or_else(|| JointAxis::with_axis(Vec3::new(1.0, 0.0, 0.0)));
+        let axis = root_node.as_ref().map_or_else(
+            || JointAxis::with_axis(Vec3::new(1.0, 0.0, 0.0)),
+            |n| infer_axis(n, &mesh),
+        );
         let mut root = Joint::new(JointId(0), "root".to_string(), center, axis);
         root.confidence = options.degraded_confidence;
         root.rationale =
@@ -335,8 +334,7 @@ pub fn infer_joints(
                 .partial_cmp(&(b.position - mesh_center).norm())
                 .unwrap_or(std::cmp::Ordering::Equal)
         })
-        .map(|j| j.id)
-        .unwrap_or(JointId(0));
+        .map_or(JointId(0), |j| j.id);
     assign_parents(&mut joints, root);
     debug!(joint_count = joints.len(), %root, "joint hypotheses generated");
     Ok(joints)
@@ -534,10 +532,7 @@ pub fn validate_joint_hierarchy(joints: &[Joint]) -> Result<()> {
     }
     for joint in joints {
         if let Some(parent) = joint.parent_joint {
-            if !declared
-                .get(&parent)
-                .map_or(false, |c| c.contains(&joint.id))
-            {
+            if !declared.get(&parent).is_some_and(|c| c.contains(&joint.id)) {
                 return Err(UaiError::JointHierarchyCycle {
                     details: format!(
                         "joint {} claims parent {parent} but is not in its child_joints",
@@ -558,6 +553,14 @@ fn index_u32(n: usize) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    // 测试里对 f32/f64 用**精确**比较是刻意的, 不是疏漏:
+    // ① 确定性断言 (D-43) 要的就是"同输入字节级同输出", 用容差反而看不出漂移;
+    // ② 图论量 (介数中心性 0、两条等价路径的中心性相等) 的正确值就是精确 0
+    //    或精确相等, 容差会把真正的错误吸收掉;
+    // ③ 跨模块同一个量的两份副本 (如 skeleton.confidence vs output.confidence)
+    //    必须是同一位模式。
+    // 只在测试作用域内关闭, lib 代码仍受 float_cmp 约束。
+    #![allow(clippy::float_cmp)]
     use super::*;
     use crate::evidence::{extract_geometry, extract_medial_summary, GeometryOptions};
     use crate::mesh::{Mesh, MeshInput};
@@ -608,7 +611,7 @@ mod tests {
 
     /// UAI-UT-CASE-017: 中轴提取对管状结构有效 (happy-path)
     ///
-    /// per UAI-UT-CASE-017 §MOD-002 (前置: edge_cases/cylinder_long.obj)
+    /// per UAI-UT-CASE-017 §MOD-002 (前置: `edge_cases/cylinder_long.obj`)
     /// 期望 (设计): `medial_summary` 含 axis 起点/终点 + 半径;
     /// 与 cylinder 几何中心吻合 (容差 ±5%)。
     #[test]
@@ -645,32 +648,37 @@ mod tests {
         );
         assert!(summary.sample_count > 3);
 
-        // 反例: 立方体没有单一中轴 (主轴长度 = 对角线, 半径 = 对角线/2 量级),
-        // 与管状体拉开明显差距 —— 若中轴实现恒返回管状结果, 这条会失败。
+        // 反例: 立方体没有中轴直线 —— 三向支撑区间全为 1.0, 无主导轴。
+        // 断言"必须拒绝出轴", 比"半径别像 0.12"强得多: 后者只要半径碰巧
+        // 不等于 0.12 就能通过, 哪怕函数给了一条纯属虚构的主轴。
         let (cube, _, _, _) = analyze(CUBE);
-        let cube_summary =
-            extract_medial_summary(&cube, &cube.nodes.keys().copied().collect::<Vec<_>>())
-                .expect("cube medial summary");
+        let cube_ids: Vec<NodeId> = cube.nodes.keys().copied().collect();
         assert!(
-            (cube_summary.radius - 0.12).abs() > 0.05,
-            "cube medial radius {} must not mimic a 0.12 tube",
-            cube_summary.radius
+            extract_medial_summary(&cube, &cube_ids).is_none(),
+            "a cube is isotropic and has no medial axis line; inventing one is a defect"
         );
 
-        // 球体: 中轴长度 = 直径 2.0 (与管状体相同长度, 但半径不同)
+        // 球体同理: 中轴在数学上是一个点, 不是一条线。早先这里断言
+        // "length≈2.0 且 radius≈1.0" —— 这两个期望**互相矛盾**: 面的点到一条
+        // 过球心的直线的平均距离必然小于球半径 (实测 0.8285, 独立手算一致),
+        // 而取到 1.0 只可能来自"轴退化成球心"这一另一种语义。
+        // 与其挑一个数字迁就, 不如把"无中轴"显式建模。
         let (sphere, _, _, _) = analyze(SPHERE);
-        let sphere_summary =
-            extract_medial_summary(&sphere, &sphere.nodes.keys().copied().collect::<Vec<_>>())
-                .expect("sphere medial summary");
+        let sphere_ids: Vec<NodeId> = sphere.nodes.keys().copied().collect();
         assert!(
-            (sphere_summary.length() - 2.0).abs() < 0.1,
-            "sphere medial axis length {} should be ~diameter 2.0",
-            sphere_summary.length()
+            extract_medial_summary(&sphere, &sphere_ids).is_none(),
+            "a sphere's medial axis is a point, not a line; the line extractor must decline"
         );
+        // 强对照: 同一套代码对管状体必须**能**出轴, 否则上面的 None 可能是
+        // 函数整体坏了而不是判据起作用。
+        let (tube2, _, _, _) = analyze(CYLINDER);
+        let tube2_ids: Vec<NodeId> = tube2.nodes.keys().copied().collect();
+        let tube_summary = extract_medial_summary(&tube2, &tube2_ids)
+            .expect("the very same call must still succeed on a tube");
         assert!(
-            (sphere_summary.radius - 1.0).abs() < 0.05,
-            "sphere medial radius {} should be ~1.0",
-            sphere_summary.radius
+            (tube_summary.radius - 0.12).abs() <= 0.12 * 0.05,
+            "tube medial radius {} must be within 5% of 0.12",
+            tube_summary.radius
         );
     }
 

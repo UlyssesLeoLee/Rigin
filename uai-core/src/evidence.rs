@@ -49,6 +49,14 @@ pub const GEOMETRY_EVIDENCE_SCHEMA_VERSION: u32 = 1;
 /// 证据向量维度 (`UAI-Data-Dictionary §10.1` `D_VEC_DIM`)
 pub const D_VEC_DIM: usize = 128;
 
+/// 中轴主轴的**主导性**门槛: 最长支撑区间 / 中位支撑区间 必须大于该值,
+/// 否则点云被视为各向同性、[`extract_medial_summary`] 返回 `None`。
+///
+/// 取 2.0 与 [`analyze_elongation`] 的定义对齐 (伸长度 = 1 − min/max): 2:1 的
+/// 主次区间比对应伸长度 0.5, 即"人眼已能明确辨认为杆状"。详见
+/// [`extract_medial_summary`] 的文档。
+pub const MEDIAL_AXIS_DOMINANCE_RATIO: f32 = 2.0;
+
 // ============================================================
 // 证据 ID 与向量 (UAI-Data-Dictionary §10.1)
 // ============================================================
@@ -222,8 +230,7 @@ impl SpatialRelation {
             Self::AdjacentTo {
                 geodesic_distance, ..
             } => *geodesic_distance,
-            Self::DisconnectedFrom { .. } => None,
-            Self::SymmetricWith { .. } => None,
+            Self::DisconnectedFrom { .. } | Self::SymmetricWith { .. } => None,
         }
     }
 
@@ -411,7 +418,7 @@ fn count_f32(n: usize) -> f32 {
 ///
 /// `f32` 没有 `From<u32>` 实现, 故必须显式转换; 先升到 `f64` 再降到 `f32`
 /// 以避免 32 位无符号整数直接转换时的精度语义歧义。
-#[allow(clippy::cast_precision_loss)]
+#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
 fn u32_f32(n: u32) -> f32 {
     f64::from(n) as f32
 }
@@ -440,10 +447,25 @@ pub fn centroid(points: &[Vec3]) -> Vec3 {
 /// 特征值按 `svd.singular_values` 的**降序**与 `v_t` 行一一对应 (nalgebra 的
 /// SVD 保证 `singular_values` 降序)。仅在 `points.len() >= 3` 且协方差矩阵
 /// 全部有限时返回 `Some`。
+///
+/// **先按坐标字典序排序再累加 (D-43)。** 协方差是浮点逐项累加, 求和顺序
+/// 改变会带来 `1e-8` 量级的差异; 而近似共线的点云 (一主两小) 里两个小特征值
+/// 近乎简并, 对应主轴的条件数极差, 上述差异足以把它转出一个可见的角度差。
+/// 于是特征值本身仍然一致 (谱对扰动稳健), 但**沿简并轴的支撑区间会变** ——
+/// 实测同一批点正序/逆序的 `extent[0]` 就对不上。排序把"任意输入排列"映射
+/// 到唯一的累加顺序, 于是结果逐位可复现, 而不是"误差在容差内"。
 fn principal_frame(points: &[Vec3]) -> Option<(Vec3, [Vec3; 3], [f32; 3])> {
     if points.len() < 3 {
         return None;
     }
+    let mut sorted = points.to_vec();
+    // `partial_cmp` 遇 NaN 返回 None; 用 `total_cmp` 保证全序且不 panic。
+    sorted.sort_by(|a, b| {
+        a.x.total_cmp(&b.x)
+            .then_with(|| a.y.total_cmp(&b.y))
+            .then_with(|| a.z.total_cmp(&b.z))
+    });
+    let points = sorted.as_slice();
     let mean = centroid(points);
     let mut covariance = Matrix3::zeros();
     for p in points {
@@ -601,11 +623,22 @@ pub fn analyze_elongation(points: &[Vec3]) -> f32 {
 /// 对称性分析 (`ElongationSymmetryAnalyzer`, CASE-015)
 ///
 /// 对每个候选镜像平面 `x[axis] = offset` (offset ∈ {0, 质心分量}) 计算
-/// **离线点中有多少能在容差内找到镜像点**, 取最大值。
+/// 离线点中能在容差内找到镜像点的比例; 但**只有当全部离线点都匹配上时该平面
+/// 才被采纳**, 否则记 0 分。
 ///
-/// 关键判据: **落在平面上的点不计入分子也不计入分母**。否则任何"底面共面"
-/// 的多面体 (如底面在 y=0 的棱锥) 都会因为 4 个底面点自我映射而拿到 0.8
-/// 的假高分, 而它在人看来明显不对称。
+/// **判据一: 落在平面上的点不计入分子也不计入分母。** 否则任何"底面共面"的
+/// 多面体 (如底面在 y=0 的棱锥) 都会因为 4 个底面点自我映射而拿到假高分。
+///
+/// **判据二 (必须全匹配, 不接受"部分对称")。** 只按比例计分会制造**产品级假
+/// 阳性**: `wedge.obj` 是矩形底 + 偏心锥顶 (锥顶 x=0.2、z=-0.15 都不落在对称
+/// 面上, 人眼一看就不对称), 但它的矩形底关于 x=0 严格对称, 于是比例计分给出
+/// 4/5 = **0.8**。而 [`symmetric_relations`] 的默认阈值正是 0.8、判定条件是
+/// `score < threshold` 才拒绝 —— 0.8 不小于 0.8, 于是一个明显不对称的物体
+/// **会**被输出 `SymmetricWith` 关系, 并据此生成错误的镜像骨架。
+///
+/// 镜像对称是物体的**整体性质**: 把不点对称的物体沿某平面翻过来, 得到的不是
+/// 它自己, 也就无法据此派生出一套合理的手脚。因此一个平面要么把整个离线点集
+/// 映满自身 (采纳, 满分), 要么什么都不算 (0 分)。
 ///
 /// 已知局限 (PoC): 只检测 3 个坐标轴法向的镜像平面, 不做任意平面搜索;
 /// 倾斜对称体在本实现下得分为 0。设计文档未给出平面检测算法。
@@ -639,8 +672,10 @@ pub fn analyze_symmetry(points: &[Vec3], tolerance: f32) -> SymmetryAnalysis {
             if off_plane == 0 {
                 continue; // 全部点都在平面上: 无信息
             }
+            // 判据二: 比例计分会让"只差一个点"的不对称体拿到接近满分, 故此处
+            // 要求全匹配。保留比例计算是为了让 `off_plane` 仍参与可读的理由输出。
             let score = count_f32(matched) / count_f32(off_plane);
-            if score > best.score {
+            if score > best.score && matched == off_plane {
                 best = SymmetryAnalysis {
                     score,
                     mirror: Some(MirrorPlane {
@@ -656,7 +691,7 @@ pub fn analyze_symmetry(points: &[Vec3], tolerance: f32) -> SymmetryAnalysis {
 
 /// 镜像对称关系 (`SYMMETRIC_WITH`, CASE-015)
 ///
-/// 整个点集与其自身镜像对称时返回一条自反关系 (self_region == other_region),
+/// 整个点集与其自身镜像对称时返回一条自反关系 (`self_region` == `other_region`),
 /// 用于表达"该区域与镜像副本对称"。
 pub fn symmetric_relations(points: &[Vec3], threshold: f32) -> Vec<SpatialRelation> {
     let analysis = analyze_symmetry(points, 1e-4);
@@ -725,14 +760,15 @@ pub fn estimate_thickness(graph: &TopologyGraph, point: Vec3) -> f32 {
         // 总有相切的那一轴, 于是本函数恒返回 0。
         //
         // 正确口径: 只在**至少有一个方向命中**的轴上取最小跨度; 一个方向命中
-        // 就用该距离(另一方向贡献 0), 三轴都打空才返回 0。
-        match (forward, backward) {
-            (None, None) => continue,
-            (f, b) => {
-                let span = f.unwrap_or(0.0) + b.unwrap_or(0.0);
-                if span.is_finite() && span < best {
-                    best = span;
-                }
+        // 就用该距离(另一方向贡献 0), 三轴都打空才跳过这一轴。
+        //
+        // 这里不用 `match (None, None) => continue` —— 那样写语义对, 但
+        // `needless_continue` 会报 (continue 是循环体最后一句)。改成正向条件
+        // 既避免 lint, 表达也和注释一致: "打空就不参与, 而不是参与并贡献 0"。
+        if forward.is_some() || backward.is_some() {
+            let span = forward.unwrap_or(0.0) + backward.unwrap_or(0.0);
+            if span.is_finite() && span < best {
+                best = span;
             }
         }
     }
@@ -802,6 +838,26 @@ pub fn mesh_volume(triangles: &[(Vec3, Vec3, Vec3)]) -> f32 {
 ///
 /// 算法: PCA 求主轴 → 投影求两端支撑点 → 各节点到主轴直线的平均距离作半径。
 ///
+/// **各向同性的点云会被拒绝 (返回 `None`)。** 本实现只建模**一根直线**,
+/// 所以它只对"杆状"点云成立。球体的中轴在数学上是一个**点**, 不是一条线; 若照样
+/// 取一条过球心的直径, PCA 会因为三个方向的支撑区间完全相等而**任意**挑一条
+/// (实测单位球的三个区间都是 2.0), 于是:
+/// - 半径变成"面点到任意直径的平均距离"。对单位球这个值是 **0.8285**
+///   (实测, 独立手算 `mean(sqrt(y²+z²))` 同样是 0.82853884), 与球的真实半径
+///   1.0 没有任何关系;
+/// - 长度则恒等于直径 2.0, 看起来"很对", 实则同样是任意的。
+///
+/// 两个数字单独看都像合理输出, 合起来自相矛盾 (线的半径不可能等于球的半径),
+/// 却足以让下游据此生成一条**纯属虚构**的骨架主轴。故此处在无主导轴时明确
+/// 返回 `None`, 由调用方按"无中轴"处理 —— 证据聚合侧已经是
+/// `map_or(0.0, ..)`, 不会因此 panic。
+///
+/// 判定用支撑区间的**主导性**: 最长区间必须超过中位区间 2 倍
+/// ([`MEDIAL_AXIS_DOMINANCE_RATIO`])。这与 [`analyze_elongation`] 的定义对齐 ——
+/// 该处的伸长度是 `1 − min/max`, 2:1 的主次区间比对应伸长度 0.5, 即"明显可辨
+/// 的杆状"。实测: 直管 2.0/0.24 = 8.3 ✓, 带手臂 2.2/0.24 = 9.2 ✓,
+/// 立方体 1.0 ✗, 单位球 2.0/2.0 = 1.0 ✗, 方锥 ≈1.1 ✗。
+///
 /// 已知局限 (PoC): 只求单根主轴, 不做真正的距离变换 / 骨架图提取;
 /// 弯曲管状体的中轴会被 PCA 近似成直线。
 pub fn extract_medial_summary(graph: &TopologyGraph, node_ids: &[NodeId]) -> Option<MedialSummary> {
@@ -814,6 +870,19 @@ pub fn extract_medial_summary(graph: &TopologyGraph, node_ids: &[NodeId]) -> Opt
     }
     let (mean, axes, _) = principal_frame(&points)?;
     let extents = principal_extents(&points, &axes);
+    // `extents[i]` 与 `axes[i]` 同序 (第 i 个主成分), 因此取轴必须用**原始**下标,
+    // 排序只作用于下面这份副本。
+    let mut ranked = extents;
+    ranked.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
+    let (longest, median) = (ranked[0], ranked[1]);
+    // 写成 `!(a > b)` 而非 `a <= b` 是**故意的**: 若某个投影是 NaN, 前者为真
+    // (视为"无主导轴" → 拒绝出轴), 后者为假 (会误判为有主导轴并编造一条轴)。
+    // 保守方向必须是"不给结果", 所以保留取反写法。
+    #[allow(clippy::neg_cmp_op_on_partial_ord)]
+    if !(longest > median * MEDIAL_AXIS_DOMINANCE_RATIO) {
+        // 各向同性 → 没有中轴直线可言, 拒绝编造 (见函数文档)。
+        return None;
+    }
     // 取最大支撑区间所在的主轴
     let best_axis = extents
         .iter()
@@ -824,29 +893,24 @@ pub fn extract_medial_summary(graph: &TopologyGraph, node_ids: &[NodeId]) -> Opt
     // (实测管状体本该是 y=-1.0 → +1.0, 却偶发地返回 +1.0 → -1.0)。
     // D-43 要求同输入字节级同输出, 故这里定一个与数据无关的规范: 取绝对值
     // 最大的分量, 强制其为正。
-    let mut axis = axes[best_axis];
-    if let Some((slot, _)) = axis
-        .iter()
-        .copied()
-        .enumerate()
-        .max_by(|a, b| {
-            a.1.abs()
-                .partial_cmp(&b.1.abs())
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| b.0.cmp(&a.0))
-        })
-    {
-        if axis.iter().nth(slot).copied().unwrap_or(0.0) < 0.0 {
-            axis = -axis;
+    let mut canonical = axes[best_axis];
+    if let Some((slot, _)) = canonical.iter().copied().enumerate().max_by(|a, b| {
+        a.1.abs()
+            .partial_cmp(&b.1.abs())
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| b.0.cmp(&a.0))
+    }) {
+        if canonical.iter().nth(slot).copied().unwrap_or(0.0) < 0.0 {
+            canonical = -canonical;
         }
     }
 
-    // 只需主轴方向上的投影范围; 端点由下面的 `mid ± half * axis` 重算,
+    // 只需主轴方向上的投影范围; 端点由下面的 `mid ± half * canonical` 重算,
     // 因此这里不记录具体点 (记录了也不会被用到)。
     let mut start = f32::INFINITY;
     let mut end = f32::NEG_INFINITY;
     for p in &points {
-        let projection = p.dot(&axis);
+        let projection = p.dot(&canonical);
         start = start.min(projection);
         end = end.max(projection);
     }
@@ -854,16 +918,16 @@ pub fn extract_medial_summary(graph: &TopologyGraph, node_ids: &[NodeId]) -> Opt
         return None;
     }
     // 中点 = 沿主轴的质心投影, 保证主轴居中
-    let mid = mean + axis * (start + end) * 0.5;
+    let mid = mean + canonical * (start + end) * 0.5;
     let half = (end - start) * 0.5;
-    let start = mid - axis * half;
-    let end = mid + axis * half;
+    let start = mid - canonical * half;
+    let end = mid + canonical * half;
 
     let radius = points
         .iter()
         .map(|p| {
             let d = *p - mid;
-            (d - axis * d.dot(&axis)).norm()
+            (d - canonical * d.dot(&canonical)).norm()
         })
         .sum::<f32>()
         / count_f32(points.len());
@@ -871,7 +935,7 @@ pub fn extract_medial_summary(graph: &TopologyGraph, node_ids: &[NodeId]) -> Opt
     Some(MedialSummary {
         start,
         end,
-        axis,
+        axis: canonical,
         radius: if radius.is_finite() { radius } else { 0.0 },
         sample_count: points.len(),
     })
@@ -1049,7 +1113,7 @@ pub fn extract_geometry(
     }
 
     // 瓶颈分数: 取区域内瓶颈候选的最高分 (§4.5 + UAI-FR-TOP-006)
-    for (region_id, evidence) in evidences.iter_mut() {
+    for (region_id, evidence) in &mut evidences {
         if evidence.evidence_incomplete {
             continue;
         }
@@ -1104,7 +1168,7 @@ fn incomplete_evidence(region: &Region, graph: &TopologyGraph) -> GeometryEviden
         bottleneck_score: 0.0,
         evidence_incomplete: true,
         features: BTreeMap::new(),
-        vector: Vector::new(Vec::new(), EvidenceId(region.id.0 as u64)),
+        vector: Vector::new(Vec::new(), EvidenceId(u64::from(region.id.0))),
     };
     evidence
         .features
@@ -1217,7 +1281,7 @@ fn evidence_for_region(
     let geodesic_adjacency: Vec<RegionId> = relations
         .iter()
         .filter(|r| r.self_id() == region.id && r.is_adjacent())
-        .map(|r| r.other())
+        .map(SpatialRelation::other)
         .collect();
     let component_id = region
         .node_ids
@@ -1321,7 +1385,7 @@ fn evidence_for_region(
         bottleneck_score: 0.0, // 聚合阶段回填
         evidence_incomplete: false,
         features,
-        vector: Vector::new(Vec::new(), EvidenceId(region.id.0 as u64)),
+        vector: Vector::new(Vec::new(), EvidenceId(u64::from(region.id.0))),
     };
     evidence.vector = build_vector(&evidence);
     Ok(evidence)
@@ -1369,6 +1433,14 @@ fn percentile(sorted: &[f32], q: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    // 测试里对 f32/f64 用**精确**比较是刻意的, 不是疏漏:
+    // ① 确定性断言 (D-43) 要的就是"同输入字节级同输出", 用容差反而看不出漂移;
+    // ② 图论量 (介数中心性 0、两条等价路径的中心性相等) 的正确值就是精确 0
+    //    或精确相等, 容差会把真正的错误吸收掉;
+    // ③ 跨模块同一个量的两份副本 (如 skeleton.confidence vs output.confidence)
+    //    必须是同一位模式。
+    // 只在测试作用域内关闭, lib 代码仍受 float_cmp 约束。
+    #![allow(clippy::float_cmp)]
     use super::*;
     use crate::mesh::{Mesh, MeshInput};
     use crate::topology::{
@@ -1453,8 +1525,11 @@ mod tests {
             !report.evidences[&healthy].evidence_incomplete,
             "healthy region must not be degraded"
         );
-        assert!(report.evidences[&healthy].elongation > 0.0);
         assert!(report.evidences[&healthy].volume > 0.0);
+        // 这里**不能**断言 `elongation > 0.0`: 夹具是 `two_disconnected_components`,
+        // 每个 region 都是一个正方体, 而正方体各向同性, 伸长度**理应**为 0。
+        // 早先的写法把"各向同性"当成了"证据缺失", 是断言本身的错。
+        // "健康"的可观测证据是 (4) 的逐位相等, 不是伸长度非零。
 
         // (3) 全部区域都有条目 (失败区域也有降级条目, 不是缺席)
         assert_eq!(report.evidences.len(), regions.len());
@@ -1471,11 +1546,18 @@ mod tests {
         .expect("clean run");
         assert!(clean.failures.is_empty());
         assert!(!clean.has_incomplete());
+        // 失败隔离必须是**逐位**隔离: 健康区域的整条证据在注入前后完全相同。
+        // 这比任何单字段的"非零/有限"断言都强 —— 只要降级逻辑多写了一个字段、
+        // 或者顺序处理 Regions 时串了号, 立刻失败。
+        assert_eq!(
+            report.evidences[&healthy], clean.evidences[&healthy],
+            "injecting a failure into region {victim} must not perturb region {healthy}"
+        );
     }
 
-    /// UAI-UT-CASE-020: GeometryEvidence schema_version 一致 (contract)
+    /// UAI-UT-CASE-020: `GeometryEvidence` `schema_version` 一致 (contract)
     ///
-    /// per UAI-UT-CASE-020 §MOD-002 (期望: 所有 evidence.schema_version
+    /// per UAI-UT-CASE-020 §MOD-002 (期望: 所有 `evidence.schema_version`
     /// 相同且等于当前 lib 常量)
     #[test]
     fn test_case_020_schema_version_consistent() {
@@ -1614,7 +1696,10 @@ mod tests {
         // 与类型声明自相矛盾 (实测确实与实现不符)。
         let mut seen: BTreeSet<&str> = BTreeSet::new();
         for key in FEATURE_ORDER {
-            assert!(seen.insert(key), "FEATURE_ORDER contains duplicate key {key}");
+            assert!(
+                seen.insert(key),
+                "FEATURE_ORDER contains duplicate key {key}"
+            );
         }
         assert_eq!(
             seen.len(),
@@ -1716,6 +1801,16 @@ mod tests {
     }
 
     /// 性质: 顶点合并容差内的重复顶点必须被合并, 容差外必须保留
+    ///
+    /// 夹具说明: 网格声明 4 个顶点, 其中**只有 a/b 这一对**的距离由 `delta`
+    /// 控制, `c`/`d` 被推到 `base+8` 之外。
+    ///
+    /// 早先这里把第三个顶点写死成 `(1, 1, 1)`, 带来两个问题:
+    /// 第二个三角面引用的 `(0.5, 1.0, 1.0)` 压根没在顶点表里声明
+    /// (`Mesh::new` 放行, `build_topology_graph` 才报引用完整性错误);
+    /// 而 `base = 1.0` 时 `a` 与该顶点**位置完全相同**, 无论 delta 多大都必然
+    /// 被合并, 与"容差外必须保留"的期望直接冲突。改成随 base 平移的 c/d 后,
+    /// 合并与否完全由 delta 决定, 并可断言**精确**节点数而非只判 `< 3`。
     #[test]
     fn test_property_vertex_merge_tolerance() {
         for (base, delta) in [
@@ -1728,20 +1823,30 @@ mod tests {
             let delta = delta.abs();
             let a = Vec3::new(base, base, base);
             let b = Vec3::new(base + delta, base, base);
+            let c = Vec3::new(base + 8.0, base, base);
+            let d = Vec3::new(base, base + 8.0, base);
             let mesh = Mesh::new(
-                vec![a, b, Vec3::new(1.0, 1.0, 1.0)],
+                vec![a, b, c, d],
                 vec![
-                    crate::mesh::Triangle::new(a, b, Vec3::new(1.0, 1.0, 1.0)),
-                    crate::mesh::Triangle::new(b, a, Vec3::new(0.5, 1.0, 1.0)),
+                    crate::mesh::Triangle::new(a, b, c),
+                    crate::mesh::Triangle::new(a, c, d),
+                    crate::mesh::Triangle::new(a, d, b),
+                    crate::mesh::Triangle::new(b, c, d),
                 ],
             )
             .expect("mesh");
             let graph = build_topology_graph(&mesh, &TopologyOptions::default()).expect("graph");
-            // 两个顶点要么被合并 (delta < eps), 要么保留为 2 个不同节点
-            let merged = graph.node_count() < 3;
-            assert!(
-                merged == (delta < DEFAULT_MERGE_EPS),
-                "merge decision wrong: delta={delta}, merged={merged}, nodes={}",
+            let should_merge = delta < DEFAULT_MERGE_EPS;
+            assert_eq!(
+                should_merge,
+                graph.node_count() == 3,
+                "merge decision wrong: delta={delta}, nodes={}",
+                graph.node_count()
+            );
+            assert_eq!(
+                graph.node_count(),
+                if should_merge { 3 } else { 4 },
+                "merging must affect only the a/b pair (delta={delta}), got {} nodes",
                 graph.node_count()
             );
         }
