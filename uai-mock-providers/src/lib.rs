@@ -1,6 +1,6 @@
 //! # UAI Mock Providers
 //!
-//! 4 类外部 Provider 的 Mock 实现 (PoC 阶段):
+//! 4 类外部 Provider 的 Mock 实现 (`PoC` 阶段):
 //! - [`MockLlmProvider`] — LLM 推理 (YAML 驱动)
 //! - [`MockPhysicsProvider`] — 物理验证 (位姿检查)
 //! - [`InMemoryVectorProvider`] — 向量检索 (brute-force L2)

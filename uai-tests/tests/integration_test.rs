@@ -1,6 +1,6 @@
-//! # 跨 crate 集成测试 (PoC stub)
+//! # 跨 crate 集成测试 (`PoC` stub)
 //!
-//! PoC 阶段仅验证 uai-core + uai-mock-providers 的最小协作.
+//! `PoC` 阶段仅验证 uai-core + uai-mock-providers 的最小协作.
 use uai_core::{Mesh, MeshInput};
 
 #[test]
@@ -20,7 +20,7 @@ fn test_parse_cube_via_public_api() {
 /// UAI-UT-CASE-001 跨模块 smoke: 公开 API 路径解析 OBJ
 ///
 /// per UAI-UT-001 §MOD-001 CASE-001 (happy-path)
-/// 跨 crate 等价: uai_tests → uai_core::Mesh::parse
+/// 跨 crate 等价: `uai_tests` → `uai_core::Mesh::parse`
 #[test]
 fn test_case_001_cross_crate_obj_parse() {
     let input =
@@ -32,11 +32,11 @@ fn test_case_001_cross_crate_obj_parse() {
     assert_eq!(mesh.name.as_deref(), Some("cube"));
 }
 
-/// UAI-UT-CASE-005 跨模块 smoke: validate() 返回退化警告
+/// UAI-UT-CASE-005 跨模块 smoke: `validate()` 返回退化警告
 ///
 /// per UAI-UT-001 §MOD-001 CASE-005 (edge)
-/// 跨 crate 等价: 构造含退化 triangle 的 mesh, 通过 uai_core::Mesh::validate
-/// 验证 MeshWarning::DegenerateTriangle 警告可被外部 crate 消费
+/// 跨 crate 等价: 构造含退化 triangle 的 mesh, 通过 `uai_core::Mesh::validate`
+/// 验证 `MeshWarning::DegenerateTriangle` 警告可被外部 crate 消费
 #[test]
 fn test_case_005_cross_crate_degenerate_warning() {
     use uai_core::mesh::{MeshWarning, Triangle, Vec3};
@@ -54,7 +54,6 @@ fn test_case_005_cross_crate_degenerate_warning() {
         .any(|w| matches!(w, MeshWarning::DegenerateTriangle { .. }));
     assert!(
         has_degenerate,
-        "expected DegenerateTriangle warning, got {:?}",
-        warnings
+        "expected DegenerateTriangle warning, got {warnings:?}"
     );
 }

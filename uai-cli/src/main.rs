@@ -71,7 +71,7 @@ enum Commands {
         /// 以 JSON 输出完整产物 (默认人读摘要)
         #[arg(long)]
         json: bool,
-        /// 随机种子 (只影响 skeleton_id; 默认 0xDEADBEEF, 见 D-26)
+        /// 随机种子 (只影响 `skeleton_id`; 默认 0xDEADBEEF, 见 D-26)
         #[arg(long, value_name = "N")]
         seed: Option<u64>,
     },
@@ -91,7 +91,7 @@ fn main() -> anyhow::Result<()> {
             let input = MeshInput::from_file(&path)?;
             let mut mesh = Mesh::parse(&input)?;
             let aabb = mesh.aabb();
-            println!("Mesh: {}", path);
+            println!("Mesh: {path}");
             println!("  vertices:   {}", mesh.vertex_count());
             println!("  triangles:  {}", mesh.triangle_count());
             println!(
@@ -113,7 +113,7 @@ fn main() -> anyhow::Result<()> {
             } else {
                 println!("⚠ {} warning(s):", warnings.len());
                 for w in &warnings {
-                    println!("  - {:?}", w);
+                    println!("  - {w:?}");
                 }
             }
         }
@@ -143,7 +143,7 @@ fn print_rig_summary(path: &str, output: &uai_core::skeleton::RigOutput) {
     let stats = output.stats();
     let skeleton = &output.skeleton;
 
-    println!("Rig: {}", path);
+    println!("Rig: {path}");
     println!("  skeleton id:  {}", skeleton.id);
     println!("  regions:      {}", stats.region_count);
     println!("  bones:        {}", stats.bone_count);
@@ -161,7 +161,9 @@ fn print_rig_summary(path: &str, output: &uai_core::skeleton::RigOutput) {
         );
     }
 
-    if !skeleton.bones.is_empty() {
+    if skeleton.bones.is_empty() {
+        println!("  bone tree:    (empty: mesh inferred as a single rigid region)");
+    } else {
         println!("  bone tree:");
         for bone in &skeleton.bones {
             println!(
@@ -169,7 +171,5 @@ fn print_rig_summary(path: &str, output: &uai_core::skeleton::RigOutput) {
                 bone.name, bone.tail_joint, bone.length
             );
         }
-    } else {
-        println!("  bone tree:    (empty: mesh inferred as a single rigid region)");
     }
 }
