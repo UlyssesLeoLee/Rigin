@@ -219,7 +219,7 @@ uai-tests/tests/integration_test.rs |  14 +++---
 | G-12 | 重复顶点检测为 O(V²) 双重循环 | 🟡 维持候选 | `uai-core/src/mesh.rs:304-318`，注释自承"适用于 PoC 5K 顶点"；超过约 5K 顶点后 `Mesh::validate()` 二次方劣化 | 未指派 |
 | G-13 | 缺工程基线文件 | ✅ 已闭环 | 2026-10-04：`CHANGELOG.md` / `CONTRIBUTING.md` / `AGENTS.md` / `.github/workflows/release.yml` 均已新增（lane 1 `9704103` + `00d7262`，并入 dev） | 已交付 |
 | G-14 | **CI clippy 门禁一直为红，原"0 err / 0 warn"结论不成立** | ✅ **已闭环** | 2026-10-04：基线 `d31549e` 实测 37（lib）/ 101（lib test）errors，dev (`a71a5ca`) 99 errors；`81ec164` 清零后 `cargo clippy --workspace --all-targets --all-features -- -D warnings` **exit 0**。CI `lint` job 首次真正转绿 | 已交付 |
-| G-15 | Provider 层与 pipeline 未接线 | 🟡 **当前唯一实现层缺口** | `providers` 4 trait + 4 mock 已实装（lane 2 `70f381f`），真实管线也已实装（lane 3 `3261eb7`），但 `run_pipeline` 仍不接受任何 provider —— 能力层与主流程**仍是两套互不相通的代码路径** | 未指派 |
+| G-15 | Provider 层与 pipeline 未接线 | 🟡 **部分闭环** | 2026-10-05 `df2dfba`（dev）：`ProviderBundle` 接入 `run_pipeline_core`，**2/4 个 trait 已接**（`LlmProvider` → 步骤 6 交叉核对、`PhysicsProvider` → 步骤 9 逐关节校验）。`VectorProvider` / `GraphProvider` **刻意不接**，故不记闭环。详见 §5.5 | 主 session（G-15 收口） |
 
 ### §5.2 v0.5 附带发现（不单独编号）
 
@@ -254,6 +254,37 @@ uai-tests/tests/integration_test.rs |  14 +++---
 | 两处测试夹具**按现状不可能通过** | ① `test_property_vertex_merge_tolerance` 第二个三角面引用 `[0.5,1.0,1.0]`，该位置从未在顶点表声明；第三个顶点写死 `(1,1,1)`，在 `base=1.0` 时与 `a` 撞位 ② `test_case_019` 断言健康区域 `elongation > 0.0`，而夹具是 `two_disconnected_components`，每个区域都是正方体，各向同性，伸长度**理应**为 0 | 两处均按"修正测试 + 改为更强断言"处理：① 夹具重建成 4 顶点并断言**精确**节点数；② 换成"注入故障的健康区域证据与无注入跑出的**逐位相等**"，比任何单字段非零检查都强 |
 | `scale_mesh` 缩放了顶点表但没缩放三角面坐标 | `topology.rs` 测试辅助函数。三角面自带顶点**坐标**而非下标，只缩 `vertices` 会触发 `Mesh::new` 的引用完整性校验 | 潜伏缺陷：它前面的断言一直先失败，这条路径从未被执行到 |
 
+### §5.5 v0.9 G-15 接线细节（部分闭环，不记闭环的理由逐条给出）
+
+> 2026-10-05 `df2dfba`（dev）。以下每条都有对应的实跑测试，不是设计意图陈述。
+
+| 决策 | 证据 / 理由 |
+|---|---|
+| 走**新增可选入口**（`run_pipeline_with_providers` 等 3 个），不改 `run_pipeline` 行为 | `ProviderBundle::none()` 与老入口是**同一条** `run_pipeline_core` 代码路径。既有 185 项测试一行未改仍全绿。`test_g15_empty_bundle_matches_legacy_entry` 对 4 个夹具逐个比对序列化字符串 |
+| 降级标记由**固定数组改为按实际发生的事实生成** | 未接任何 provider 时结果仍是**精确**的 `["PhysicsSkipped", "LlmSeamPending"]`（含顺序）。`test_g15_no_provider_degraded_flags_are_exact` 锁精确值——既有测试只断言"长度 == 2 且两项都 contains"，那抓不到两项被对调 |
+| LLM 假设**记入产物并与几何关节交叉核对，但不替换关节** | `UAI-FR-TOP-006` 要求假设与证据分离。`test_g15_llm_cannot_rewrite_the_skeleton` 让 LLM 报一个坐标为 `1e6` 的虚构关节，断言整份 `skeleton.joints` 逐字段不变，同时断言 `llm_proposal_count == 1`（排除"根本没调用 provider"的假绿） |
+| 交叉核对容差取包围盒对角线的 **1%** | 与网格尺度成比例 ⇒ 缩放不变。`test_g15_agreement_tolerance_is_scale_invariant` 把网格放大 50 倍后判定不变；同一条测试的另一半把假设平移 100 倍对角线，`llm_agreed_count` 必须从全数掉到 0 |
+| 物理校验失败**如实上报，不静默丢弃关节** | 丢关节会让父子层级出现悬挂指针，比留一个"已标记越界"的关节更难排查。`test_g15_rejected_joints_are_reported_not_dropped` 断言 joint_count 与 bone_count **均不变**，同时拒绝计数 == 关节总数，且 `skeleton.validate()` 仍通过 |
+| `physics_checked_count` 只统计**真正跑完校验**的条数 | 中途 provider 故障时若图省事预填 `joints.len()`，"未送校验"会被记成"通过"。`test_g15_physics_failure_reports_actual_checked_count` 断言它等于 0（stub 在第一个关节就失败） |
+| provider 故障**不冒泡**为整条管线失败 | 几何路径本就完整，为一个不可用的外部服务丢掉它不划算。降级标记改为 `LlmProviderFailed` / `PhysicsProviderFailed`，并把 `ProviderError` 的 Display 原文（带 `UAI-E-3001/3003` 错误码）写进 metadata |
+| `VectorProvider` **不接** | 向量检索需要嵌入模型，本仓没有。拿 `FEATURE_ORDER` 的 128 维特征向量冒充嵌入是编造——按"缺标比错标"记为开放，不写一个假的通过 |
+| `GraphProvider` **不接** | 库内已用 petgraph 持有真实拓扑图；外部图 provider 的用途（跨资产检索）尚无需求场景 |
+| 拒绝 thread_local + 裸指针传 provider | 需要解引用，撞 `#![forbid(unsafe_code)]`。改为给私有 `run_pipeline_core` 加 `providers` 参数 |
+| `Mesh::aabb()` 取 `&mut self`（懒缓存），而管线主体持 `&Mesh` | 新增只读 `Mesh::bounds()`（不写缓存，O(V)），`aabb()` 改为委托它。这是行为保持的重构，不引入新语义 |
+
+**门禁（含变异检验）**：`fmt 0` / `clippy 0 (-D warnings)` / `doc 0 (RUSTDOCFLAGS=-D warnings)` / `test 199 passed 0 failed` / `doctest 1 passed`。
+
+绿的测试本身不算证据，故做两次变异检验：
+
+1. 把降级标记的 push 顺序对调为 LLM 在前 → `test_g15_no_provider_degraded_flags_are_exact` **变红**，并如实报出 `["LlmSeamPending", "PhysicsSkipped"]`。同一变异下 `test_g15_empty_bundle_matches_legacy_entry` **仍绿**——因为新旧入口共用 `run_pipeline_core`，改动同时落在两侧，该测试结构上就看不到 core 的变化。它的文档已改写为如实陈述"能证明什么 / 不能证明什么"，不再过度声明。
+2. 把 `checked` 预填为 `joints.len()` → `test_g15_physics_failure_reports_actual_checked_count` **变红**（`left: 1, right: 0`）。
+
+### §5.6 v0.9 附带发现（不单独编号）
+
+| 发现 | 证据 | 说明 |
+|---|---|---|
+| `.github/workflows/ci.yml` 的 Docs job **故意不加** `RUSTDOCFLAGS: -D warnings`，并留了"等断链修完再收紧"的注释 | 该注释列举的两类断链里，`uai-mock-providers/src/lib.rs:4-7` 的 4 处**早已修复**（注释已过时），另一类 5 处仍在：`pipeline.rs` ×2 指向私有项 `derive_skeleton_id`、`skeleton.rs` ×3 的 `[0,1]` 被当 intra-doc link 解析失败 | 5 处已修，`RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace` 现 exit 0，遂按该注释的原意把 Docs job **收紧为阻塞门禁**。这属于"全面完善"范围内：公开 API 文档里的断链对使用者是实打实的缺陷 |
+
 ---
 
 ## §6 签字栏
@@ -280,3 +311,4 @@ uai-tests/tests/integration_test.rs |  14 +++---
 | v0.6 | 2026-10-04 | 架构师（Mavis 接手 agent per DEC-008） | **撤销 v0.3/v0.4 的 clippy 结论 + G-13 闭环**：① §2.1 原"exit=0 / warns 0 / errors 0"**撤销**，改为复测数据表（基线 37/101，dev `a71a5ca` 99 errors），并写明 CI `lint` job 自建起即红 ② §0 对应行由 ✅ 改 ❌ ③ §5 新增 **G-14**（clippy 门禁一直为红）与 **G-15**（provider 层未接入 pipeline）④ §5 G-13 改 ✅（`CHANGELOG.md` / `CONTRIBUTING.md` / `AGENTS.md` / `release.yml` 已由 lane 1 交付）⑤ 同步修正 `UAI-Implementation-Status.md` 中 providers / mock-providers 两行 —— lane 4 写该台账时 providers 尚为 10 行空壳，lane 2 并入后原"absent / 0 pub 项"已失真，按 缺标比错标 更正为 ✅ 并附实测行数与测试数 ⑥ 复测 `cargo fmt --check` 与 `cargo test --workspace` 均 exit 0（124 项测试 0 失败），§2.2 结论不受影响 | 2026-10-04 四 lane 并行完善轮收口 + "已实现必 git log 实证" 复核 |
 | v0.7 | 2026-10-04 | 架构师（Mavis 接手 agent per DEC-008） | **G-14 闭环：clippy 门禁首次真正转绿**：① `81ec164` 先 `cargo clippy --fix` 应用 9 个文件的机器可修复项，再手工修余下 8 处（`0xDEADBEEF` 分隔符 ×2、`evidence.rs`/`joint.rs` 与 `lib.rs` 重复的 `dead_code` 属性、intra-doc 反引号不配对、`Some(_)`/`None` 同体分支、整型→f32 局部 allow、`_warning_placeholder` 改为真实断言）② **未放宽 workspace lint 配置**，整型→f32 用局部 `#[allow]` 并写明理由 ③ §2.1 复测表补 `dev + 81ec164` 一行（✅ exit 0 / 0 errors），§0 对应行恢复 ✅ 但注明"先前结论已撤销并重建" ④ §5 G-14 由 ❌ 改 ✅ ⑤ 四门禁同时复测：build / fmt / clippy / test **全 exit 0**，124 项测试 0 失败 —— **CI 四道门禁首次全部为绿** | 2026-10-04 G-14 收口 |
 | v0.8 | 2026-10-05 | 架构师（Mavis 接手 agent per DEC-008）—— lane 3 | **几何正确性版**：lane 3 真实 5 阶段管线并入 dev（`3261eb7`）。① §5 G-07/G-08/G-09/G-10 全部 ✅ 闭环（pipeline 实装 / 9 个空壳换真实断言 / providers 4 trait / mock-providers 4 mock）② §5 G-15 升级为**当前唯一实现层缺口**：provider 层与 pipeline 仍是两套互不相通的代码路径 ③ **新增 §5.3（G-16~G-21）**——6 项"功能在但算错了"的几何缺陷，全部由实跑验收测试暴露而非读文档发现：曲率算子收敛到 0 而非 1/r（三个解析基准现全部命中）、区域划分把没切开的移除集单划成区域（方锥体积 0 → 0.24）、度数与曲率判据在关节处反相关、PCA 不满足 D-43 顺序无关、`analyze_symmetry` 对不对称物体打 0.8（产品级假阳性）、`extract_medial_summary` 为球/立方体编造中轴 ④ **新增 §5.4** 附带发现：定半径 lat-long 直管在拓扑上是多面棱柱（环向边非结构边，故早期"度≥4"断言前提不成立）、UV 球纬向四边形严格共面（240 条共面缝是**正确判定**）、两处测试夹具按现状不可能通过、`scale_mesh` 潜伏缺陷。**全部修复均未调参掩盖，且每项都配了解析基准或独立手算对照** | 2026-10-05 lane 3 几何验收测试实跑 9 项失败 → 逐项定位根因 |
+| v0.9 | 2026-10-05 | 架构师（Mavis 接手 agent per DEC-008）—— 主 session | **G-15 部分闭环 + 文档门禁收紧**：① `df2dfba` 把 `ProviderBundle` 接入 `run_pipeline_core`，**2/4 个 trait 实接**（`LlmProvider` → 步骤 6 交叉核对、`PhysicsProvider` → 步骤 9 逐关节校验）；`VectorProvider` / `GraphProvider` 逐条给出**不接**的理由，故 G-15 记 **🟡 部分闭环**而非闭环 ② §5 G-15 行由"当前唯一实现层缺口"改写 ③ **新增 §5.5**（11 条接线决策 + 逐条对应测试名）与 **§5.6**（CI Docs job 的断链遗留）④ 修 5 处既有 intra-doc 断链，并把 `.github/workflows/ci.yml` 的 Docs job 按其自身注释的原意**收紧**为 `RUSTDOCFLAGS: -D warnings` 阻塞门禁 ⑤ 新增测试 14 项（uai-core 10 + uai-tests 4），**199 passed / 0 failed** ⑥ 两次**变异检验**证明新门禁有鉴别力，并据此发现 `test_g15_empty_bundle_matches_legacy_entry` 的结构性盲区——它的文档已改写为如实陈述边界，不再过度声明"逐字节相同" | 2026-10-05 G-15 收口 + Mavis 自驱闭环（per §0 守门） |

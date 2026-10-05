@@ -1,7 +1,7 @@
 # Universal Articulation Intelligence — 实现状态台账 (Implementation Status Ledger)
 
-> **文档 ID**: `UAI-IMPL-001` &nbsp;|&nbsp; **版本**: v0.1
-> **作成日**: 2026-10-02
+> **文档 ID**: `UAI-IMPL-001` &nbsp;|&nbsp; **版本**: v0.2
+> **作成日**: 2026-10-02（v0.2 改订 2026-10-05）
 
 **适用 IPA 过程**: プロジェクトマネジメントプロセス (Phase 1-10, 横切)
 **IPA 章节范围**: 4.1 プロジェクトマネジメント
@@ -24,6 +24,7 @@
 | 版本 | 日期 | 变更 | 作成者 |
 |---|---|---|---|
 | v0.1 | 2026-10-02 | 初版发布。基线 commit `d31549e`（main）。首轮审计建立模块实测清单、能力状态矩阵、6 项虚高声明记录 | Mavis (l4) |
+| v0.2 | 2026-10-05 | **新增 §5.12**：Provider 接线 G-15 记为**部分闭环**（2/4 个 trait 实接，`VectorProvider` / `GraphProvider` 逐条给出不接的理由），附 199 项测试与 2 次变异检验的实测数据；连带记录 5 处 intra-doc 断链修复与 CI Docs job 收紧为 `-D warnings`。§0.3 代码基线由 `d31549e` 更新为 `df2dfba`（dev） | 架构师（Mavis 接手 agent per DEC-008） |
 
 ### 0.2 承認
 
@@ -37,7 +38,7 @@
 
 - **上游**: `UAI-PROG-001` (プログラム構造設計, 13 模块设计清单)、`UAI-BD-001` (基本設計)
 - **同级**: `RGS-SPEC-P0P1-FIX.md` §5 (已知缺口台账)、`UAI-UT-001` (単体テスト設計)
-- **代码基线**: `d31549e`
+- **代码基线**: `d31549e`（初版审计时点）→ 现为 dev `df2dfba`（§5.12 Provider 接线）
 
 ---
 
@@ -269,6 +270,36 @@
 
 > **不要**把"UV 球面的 240 条共面缝是 bug"写进任何修复计划 —— 纬向四边形**严格共面**
 > （`P(φ,λ)` 在 yz 平面的投影与 λ 无关），那是**正确判定**。
+
+### 5.12 Provider 接线 🟡 部分闭环（2026-10-05, dev `df2dfba`）
+
+> `RGS-SPEC-P0P1-FIX.md` G-15。**刻意记为"部分闭环"而非闭环**——缺标比错标。
+
+- **宣称（接线前）**: `providers.rs` 4 个 trait + `uai-mock-providers` 4 个 mock 均已实装，
+  但 `run_pipeline` 不接受任何 provider，能力层与主流程是两套互不相通的代码路径。
+- **现状**: `ProviderBundle` 已接入 `run_pipeline_core`，**2/4 个 trait 实接**：
+
+  | trait | 接入位置 | 行为 |
+  |---|---|---|
+  | `LlmProvider` | 步骤 6 | 假设**记入产物**并与几何关节交叉核对（容差 = 包围盒对角线的 1%，缩放不变）。**不替换关节**——`UAI-FR-TOP-006` 要求假设与证据分离 |
+  | `PhysicsProvider` | 步骤 9 | 逐关节姿态校验（原先整步跳过）。失败**如实上报**（计数 + 降级标记），**不静默丢弃关节**——丢弃会让父子层级出现悬挂指针 |
+  | `VectorProvider` | ❌ 未接 | 需要嵌入模型，本仓没有。拿 `FEATURE_ORDER` 的 128 维特征冒充嵌入是编造 |
+  | `GraphProvider` | ❌ 未接 | 库内已用 petgraph 持有真实拓扑图，外部图 provider 尚无需求场景 |
+
+- **降级标记**由固定数组改为**按实际发生的事实生成**。未接任何 provider 时结果仍是精确的
+  `["PhysicsSkipped", "LlmSeamPending"]`（含顺序），既有调用方与既有测试一行未改。
+- **实测**（dev `df2dfba`）: `fmt 0` / `clippy 0 (-D warnings)` / `doc 0 (RUSTDOCFLAGS=-D warnings)` /
+  `test 199 passed 0 failed` / `doctest 1 passed`。
+- **新测试 14 项**: `uai-core` 10 项（`test_g15_*`）+ `uai-tests` 4 项（`CASE-215..218`，用
+  `uai-mock-providers` 的**真实** mock 跑通跨 crate 接线）。
+- **变异检验 2 次**（绿测本身不算证据）: ① 对调降级标记 push 顺序 → 精确值断言变红并报出
+  `["LlmSeamPending", "PhysicsSkipped"]`；同一变异下"空集合 == 老入口"那条测试**仍绿**，
+  因两者共用 `run_pipeline_core`，改动同时落在两侧——该测试**结构上看不到** core 的变化，
+  其文档已改写为如实陈述边界 ② 预填 `checked = joints.len()` → 记账断言变红（`left: 1, right: 0`）。
+- **连带修复**: 5 处既有 intra-doc 断链（`pipeline.rs` ×2 指向私有 `derive_skeleton_id`、
+  `skeleton.rs` ×3 的 `[0,1]` 被当 intra-doc link 解析失败）。`.github/workflows/ci.yml` 的
+  Docs job 按其自身注释的原意**收紧**为 `RUSTDOCFLAGS: -D warnings` 阻塞门禁（该注释列举的
+  `uai-mock-providers` 4 处断链早已修复，注释已过时）。
 
 ---
 
