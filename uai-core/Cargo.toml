@@ -29,8 +29,7 @@ tracing-subscriber = { workspace = true }
 
 [dev-dependencies]
 # Testing
-rstest = { workspace = true }
-mockall = { workspace = true }
+# - proptest: CASE-014 性质测试 (厚度非负且有界) + 管道不变式性质测试
 proptest = { workspace = true }
-insta = { workspace = true }
-criterion = { workspace = true }
+# - rstest:   topology.rs CASE-011~016 的夹具参数化用例
+rstest = { workspace = true }

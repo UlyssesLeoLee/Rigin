@@ -1,8 +1,8 @@
 //! # Observability (日志/追踪初始化)
 //!
-//! 详见 [`UAI-LOG-001 §7`].
+//! 详见 [`UAI-LOG-001` §7]。
 //!
-//! [`UAI-LOG-001 §7`]: ../../docs/03-detailed-design/UAI-Log-Design.md
+//! [`UAI-LOG-001` §7]: ../../docs/03-detailed-design/UAI-Log-Design.md
 
 use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 

@@ -61,3 +61,19 @@ module_name_repetitions = "allow"
 must_use_candidate = "allow"
 missing_errors_doc = "allow"
 missing_panics_doc = "allow"
+# `!(a > b)` 是 NaN 安全的守卫写法, 在几何代码里是刻意的: 值非法 (NaN) 时
+# 取反为真 → 走"跳过/拒绝"分支; 而 `a <= b` 在 NaN 时为假 → 会误放行。
+# 把保守方向搞反才是真 bug, 所以这个 lint 与本仓的健壮性约定直接冲突。
+neg_cmp_op_on_partial_ord = "allow"
+# 几何类型就是 `Vector3<f32>` (D-43 要求字节级可复现输出, 不用 f64), 因此
+# 整数下标/计数 → f32 的精度损失在本仓不是缺陷类别。真正的 f64→f32 截断
+# (cast_possible_truncation) 仍然逐点显式 allow, 不在这里一并放开。
+cast_precision_loss = "allow"
+# 管线阶段刻意写成"从上到下、每步一句注释"的直线流程 (构建图 → 算曲率 →
+# 检瓶颈 → 划区域 → 聚合证据)。按行数硬切会把算法叙事打散到几个函数里,
+# 而这些阶段的边界本来就由数据结构而非行数划定。
+too_many_lines = "allow"
+# `evidence_for_region` 的 8 个参数分别是 mesh / graph / region / 候选集 /
+# 选项 / 逐项几何量 / 逐项统计量 / 边界计数, 已是同一语义组; 为凑到 7 个而
+# 造一个 Params 结构体只会把调用点的可读性换成一个间接层。
+too_many_arguments = "allow"

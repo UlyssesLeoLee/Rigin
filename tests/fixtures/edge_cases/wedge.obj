@@ -1,0 +1,16 @@
+# Synthetic asymmetric pyramid (rectangular base + off-centre apex),
+# Used as the non-symmetric low-elongation control for UAI-UT-CASE-013:
+#   elongation ~ 0.2 (< 0.3, compact) while symmetry_score ~ 0.0 (asymmetric).
+# Closed, consistently outward-oriented manifold. True volume = 1/3*1.0*0.8*0.9 = 0.24.
+# Expected: 5 vertices, 6 triangles
+v -0.500000 0.000000 -0.400000
+v 0.500000 0.000000 -0.400000
+v 0.500000 0.000000 0.400000
+v -0.500000 0.000000 0.400000
+v 0.200000 0.900000 -0.150000
+f 1 3 2
+f 1 4 3
+f 1 2 5
+f 2 3 5
+f 3 4 5
+f 4 1 5
