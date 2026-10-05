@@ -278,12 +278,18 @@ impl Mesh {
         self.triangles.len()
     }
 
-    /// 计算并缓存 AABB
-    #[instrument(skip(self), fields(vertex_count = self.vertices.len()))]
-    pub fn aabb(&mut self) -> Aabb {
-        if let Some(cached) = self.aabb {
-            return cached;
-        }
+    /// 只读 AABB —— **不写缓存**, 每次调用都重新扫一遍顶点
+    ///
+    /// [`Mesh::aabb`] 需要 `&mut self` (懒缓存), 因此只持有 `&Mesh` 的调用方
+    /// (如 `pipeline::run_pipeline_core` 的步骤 6/9, 要把包围盒交给
+    /// `LlmProvider` / `PhysicsProvider`) 拿不到包围盒。本方法是那条只读路径。
+    ///
+    /// 代价是每次 O(V)。对一个包围盒而言这与 [`Mesh::aabb`] 首次计算同阶, 且
+    /// 管线里只在接了 provider 时才调用, 不进入纯几何热路径。
+    ///
+    /// **顶点非空由构造保证** ([`Mesh::new`] 对空顶点列表返回 `UAI-E-1002`),
+    /// 因此返回值恒有限, 不会产出 `±inf` 包围盒。
+    pub fn bounds(&self) -> Aabb {
         let mut min = Vec3::new(f32::INFINITY, f32::INFINITY, f32::INFINITY);
         let mut max = Vec3::new(f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
         for v in &self.vertices {
@@ -292,7 +298,16 @@ impl Mesh {
                 max[i] = max[i].max(v[i]);
             }
         }
-        let aabb = Aabb::new(min, max);
+        Aabb::new(min, max)
+    }
+
+    /// 计算并缓存 AABB
+    #[instrument(skip(self), fields(vertex_count = self.vertices.len()))]
+    pub fn aabb(&mut self) -> Aabb {
+        if let Some(cached) = self.aabb {
+            return cached;
+        }
+        let aabb = self.bounds();
         debug!(?aabb, "computed AABB");
         self.aabb = Some(aabb);
         aabb

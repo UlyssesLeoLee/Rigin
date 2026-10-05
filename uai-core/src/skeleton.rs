@@ -105,7 +105,7 @@ impl Default for Confidence {
 }
 
 impl Confidence {
-    /// 构造并把分项钳制到 [0,1]
+    /// 构造并把分项钳制到 \[0,1\]
     pub fn new(value: f32, source_breakdown: BTreeMap<String, f32>) -> Self {
         Self {
             value: value.clamp(0.0, 1.0),
@@ -287,7 +287,7 @@ fn topology_score(evidences: &[GeometryEvidence]) -> f32 {
 
 /// 置信度计算 (`UAI-Logic-Design §4.14`, 权重 D-21)
 ///
-/// `value = 0.5·structural + 0.3·physics + 0.2·topology`, 结果钳制到 [0,1]。
+/// `value = 0.5·structural + 0.3·physics + 0.2·topology`, 结果钳制到 \[0,1\]。
 ///
 /// `physics` 项在纯几何路径恒为 0.5 (`validation.passed` 的 else 分支),
 /// 对应 `UAI-Detailed-Design §3.4` 的 `validation_skipped` 降级语义。
@@ -310,7 +310,7 @@ pub fn compute_confidence(evidences: &[GeometryEvidence], physics_score: f32) ->
 
 /// 单条证据的结构分: 关节倾向的证据强度
 ///
-/// `0.5·bottleneck_score + 0.5·(1 − elongation)`, 均为 [0,1] 量纲。
+/// `0.5·bottleneck_score + 0.5·(1 − elongation)`, 均为 \[0,1\] 量纲。
 pub fn structural_score(evidence: &GeometryEvidence) -> f32 {
     (evidence.bottleneck_score * 0.5 + (1.0 - evidence.elongation) * 0.5).clamp(0.0, 1.0)
 }

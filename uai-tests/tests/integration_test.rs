@@ -15,11 +15,14 @@
 //! 本文件新增的跨 crate 用例使用 **`UAI-UT-CASE-2xx`** 段, 避免与设计注册表冲突。
 //! 文件头部保留的 3 条既有用例 (CASE-001 / CASE-005 / cube 解析) 编号不变。
 //!
-//! ## 范围限制 (不要在此写 lane 2/3 的新 API 测试)
+//! ## 范围
 //!
-//! 本文件**只针对 `d31549e` 已存在的公开 API** 编写。Lane 2 (providers) 与
-//! Lane 3 (pipeline / topology / evidence / joint / skeleton) 正在并发新建这些 API,
-//! 在其合入前写测试会导致本分支无法编译。新 API 的集成测试属于**合入后的下一轮**。
+//! 本文件验证 `uai-core` 对**外部 crate** 实际暴露的 API 与错误契约。原先此处
+//! 写着"只针对 `d31549e` 已存在的公开 API, lane 2/3 的新 API 测试属合入后下一轮"
+//! —— **该限制已失效**: lane 2 (`providers`) 与 lane 3 (pipeline / topology /
+//! evidence / joint / skeleton) 的 API 已合入 dev, 因此 `CASE-215..218` 现在
+//! 直接对 `ProviderBundle` 接线与 `uai-mock-providers` 的真实 mock 写契约。
+//! 保留本段是为了让后来者知道这个范围曾经是临时的。
 //!
 //! ## 反模式: 不固化当前缺陷
 //!
@@ -571,4 +574,203 @@ fn case_214_run_pipeline_produces_valid_rig_output() {
         serde_json::to_string(&again).expect("serialize"),
         "D-43: serialised output must be byte-identical across runs"
     );
+}
+
+// ============================================================
+// G-15: Provider 接线 —— 跨 crate 契约
+//
+// 上面 uai-core 内部的 stub 证明了逻辑分支; 这里换成 **uai-mock-providers
+// 提供的真实实现**, 覆盖库内 stub 碰不到的一层: 公开 re-export 是否可用、
+// 真实 provider 的 `name()` / `model_id` 是否如实落进 metadata、以及接线
+// 之后 D-43 确定性是否仍然成立。
+// ============================================================
+
+/// 从骨架关节位置生成一段 LLM fixture YAML (假设精确落在已知关节上)
+fn llm_fixture_yaml_at_joints(output: &uai_core::RigOutput) -> String {
+    use std::fmt::Write as _;
+
+    let mut yaml =
+        String::from("- name: anchors\n  model_id: integration-fixture-v1\n  proposals:\n");
+    for (i, joint) in output.skeleton.joints.values().enumerate() {
+        write!(
+            yaml,
+            "    - label: anchor_{i}\n      position: [{:.9}, {:.9}, {:.9}]\n      confidence: 0.9\n      rationale: cross-crate fixture\n",
+            joint.position.x, joint.position.y, joint.position.z
+        )
+        .expect("writing into a String cannot fail");
+    }
+    yaml
+}
+
+/// UAI-UT-CASE-215: 真实 `MockLlmProvider` 的假设被记录并与几何关节交叉核对
+#[test]
+fn case_215_real_mock_llm_is_wired_and_cross_checked() {
+    use uai_core::{run_pipeline_with_providers, ProviderBundle};
+    use uai_mock_providers::MockLlmProvider;
+
+    let input = fixture_input("edge_cases/wedge.obj");
+    let config = PipelineConfig::default();
+
+    // 先跑纯几何路径取真实关节位置, 再让 mock 照着这些位置发假设 ——
+    // "是否吻合" 因此是已知答案, 不需要反推容差。
+    let baseline = run_pipeline(&input, &config).expect("baseline run");
+    let joint_count = baseline.joint_count();
+    assert!(joint_count > 0, "wedge.obj must yield at least one joint");
+
+    let llm = MockLlmProvider::from_yaml(&llm_fixture_yaml_at_joints(&baseline))
+        .expect("fixture YAML must be accepted by the real mock");
+    assert_eq!(llm.fixture_count(), 1, "mock must be in fixture mode");
+
+    let output = run_pipeline_with_providers(&input, &config, &ProviderBundle::with_llm(&llm))
+        .expect("provider-backed run must succeed");
+
+    // 假设条数与吻合条数都等于关节总数 (假设就落在关节上)
+    assert_eq!(
+        output.metadata["llm_proposal_count"].as_u64(),
+        Some(joint_count as u64),
+        "every injected hypothesis must be recorded"
+    );
+    assert_eq!(
+        output.metadata["llm_agreed_count"].as_u64(),
+        Some(joint_count as u64),
+        "a hypothesis placed exactly on a joint must be counted as agreeing"
+    );
+    // 真实 provider 的名字与模型标识必须如实落进产物
+    assert_eq!(
+        output.metadata["llm_provider"].as_str(),
+        Some(MockLlmProvider::NAME),
+        "metadata must carry the real provider name, not a placeholder"
+    );
+    assert_eq!(
+        output.metadata["llm_model_id"].as_str(),
+        Some("integration-fixture-v1"),
+        "metadata must carry the model id returned by the provider"
+    );
+    // UAI-FR-TOP-006: 假设是假设, 不得改写骨架
+    assert_eq!(
+        baseline.skeleton.joints, output.skeleton.joints,
+        "LLM hypotheses must not alter the geometric skeleton"
+    );
+    // 交叉核对本身是纯读操作, 不得留下降级标记
+    assert!(
+        !output.degraded_flags().contains(&"LlmSeamPending"),
+        "seam is wired, got {:?}",
+        output.degraded_flags()
+    );
+}
+
+/// UAI-UT-CASE-216: 真实 `MockPhysicsProvider` 清掉跳过标记并如实记账
+#[test]
+fn case_216_real_mock_physics_clears_skip_flag() {
+    use uai_core::{run_pipeline_with_providers, ProviderBundle};
+    use uai_mock_providers::MockPhysicsProvider;
+
+    let input = fixture_input("edge_cases/wedge.obj");
+    let config = PipelineConfig::default();
+    let baseline = run_pipeline(&input, &config).expect("baseline run");
+    let joint_count = baseline.joint_count();
+
+    let physics = MockPhysicsProvider::new();
+    let output =
+        run_pipeline_with_providers(&input, &config, &ProviderBundle::with_physics(&physics))
+            .expect("provider-backed run must succeed");
+
+    assert_eq!(
+        output.metadata["physics_checked_count"].as_u64(),
+        Some(joint_count as u64),
+        "every joint must have been submitted to the physics provider"
+    );
+    assert_eq!(
+        output.metadata["physics_provider"].as_str(),
+        Some(MockPhysicsProvider::NAME),
+        "metadata must carry the real provider name"
+    );
+    let flags = output.degraded_flags();
+    assert!(
+        !flags.contains(&"PhysicsSkipped"),
+        "physics actually ran, so the skip marker must be gone, got {flags:?}"
+    );
+    assert!(
+        flags.contains(&"LlmSeamPending"),
+        "no LLM was supplied, so the seam marker must still be reported, got {flags:?}"
+    );
+
+    // 关节位置来自网格顶点或区域质心, 按定义落在网格包围盒内 (边界算在内),
+    // 旋转是单位四元数, 因此真实 mock 不应拒绝任何关节。这条断言的推理依据
+    // 写在注释里 —— 若将来 `infer_joints` 引入包围盒外的锚点, 它会红, 那
+    // 说明锚点逻辑变了, 需要重新评估而不是放宽断言。
+    assert_eq!(
+        output.metadata["physics_rejected_count"].as_u64(),
+        Some(0),
+        "joints are mesh vertices / region centroids, hence inside the world AABB"
+    );
+    // 物理校验是只读的
+    assert_eq!(baseline.skeleton.joints, output.skeleton.joints);
+    assert_eq!(baseline.evidence, output.evidence);
+}
+
+/// UAI-UT-CASE-217: 接入**真实** provider 后 D-43 确定性仍成立
+#[test]
+fn case_217_provider_backed_runs_are_deterministic() {
+    use uai_core::{run_pipeline_with_providers, ProviderBundle};
+    use uai_mock_providers::{MockLlmProvider, MockPhysicsProvider};
+
+    let input = fixture_input("edge_cases/cylinder_long.obj");
+    let config = PipelineConfig::default();
+    let llm = MockLlmProvider::from_yaml(
+        "- name: one\n  model_id: determinism-v1\n  proposals:\n    - label: c\n      position: [0.0, 0.0, 0.0]\n      confidence: 0.5\n      rationale: r\n",
+    )
+    .expect("fixture YAML");
+    let physics = MockPhysicsProvider::new();
+    let bundle = ProviderBundle::new(&llm, &physics);
+
+    let first = run_pipeline_with_providers(&input, &config, &bundle).expect("first run");
+    let second = run_pipeline_with_providers(&input, &config, &bundle).expect("second run");
+
+    // 整份 `RigOutput` 直接比较 —— provider 接进来之后, 任何壁钟时间、
+    // 无种子 RNG 或非 BTreeMap 迭代顺序都会让这个比较立刻失败。
+    assert_eq!(
+        first, second,
+        "D-43: provider-backed runs must be byte-identical across runs"
+    );
+    assert_eq!(
+        serde_json::to_string(&first).expect("serialize"),
+        serde_json::to_string(&second).expect("serialize"),
+        "D-43: serialised provider-backed output must be byte-identical"
+    );
+    // 不得把任何壁钟/耗时字段混进 metadata
+    for key in first.metadata.keys() {
+        assert!(
+            !key.contains("elapsed") && !key.contains("duration"),
+            "provider metadata must not carry a wall-clock field, got {key:?}"
+        );
+    }
+}
+
+/// UAI-UT-CASE-218: 空 `ProviderBundle` 走老路径 (公开 re-export 可用性)
+#[test]
+fn case_218_empty_provider_bundle_takes_the_legacy_path() {
+    use uai_core::{run_pipeline_with_providers, ProviderBundle};
+
+    let config = PipelineConfig::default();
+    for name in [
+        "cube.obj",
+        "edge_cases/wedge.obj",
+        "edge_cases/unit_sphere.obj",
+    ] {
+        let input = fixture_input(name);
+        let legacy = run_pipeline(&input, &config).expect("legacy entry");
+        let empty = run_pipeline_with_providers(&input, &config, &ProviderBundle::none())
+            .expect("empty bundle entry");
+        assert_eq!(
+            serde_json::to_string(&legacy).expect("serialize"),
+            serde_json::to_string(&empty).expect("serialize"),
+            "{name}: an empty ProviderBundle must produce the same output as the legacy entry"
+        );
+        assert_eq!(
+            empty.degraded_flags(),
+            vec!["PhysicsSkipped", "LlmSeamPending"],
+            "{name}: with no provider the degradation markers must stay exactly as before"
+        );
+    }
 }

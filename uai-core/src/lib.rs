@@ -43,8 +43,11 @@ pub mod joint;
 pub use error::{ErrorCategory, UaiError};
 pub use mesh::{Aabb, Mesh, MeshFormat, MeshInput, MeshSource, Triangle, Vec3};
 pub use pipeline::{
-    run_pipeline, run_pipeline_on_mesh, run_pipeline_with_options, GeometryOptionsBundle,
-    PipelineConfig,
+    run_pipeline, run_pipeline_on_mesh, run_pipeline_on_mesh_with_providers,
+    run_pipeline_with_options, run_pipeline_with_options_and_providers,
+    run_pipeline_with_providers, GeometryOptionsBundle, PipelineConfig, ProviderBundle,
+    DEGRADED_LLM_PROVIDER_FAILED, DEGRADED_LLM_SEAM_PENDING, DEGRADED_PHYSICS_PROVIDER_FAILED,
+    DEGRADED_PHYSICS_REJECTED,
 };
 pub use skeleton::{RigOutput, RigStats, Skeleton};
 pub use topology::{Region, RegionId, TopologyGraph, TopologyOptions};
