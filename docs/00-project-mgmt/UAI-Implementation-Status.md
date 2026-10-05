@@ -136,40 +136,51 @@
 
 ## 5. 虚高声明清单 (本轮审计发现)
 
-以下 6 项是"文档/注释宣称 ⇒ 代码现实"不一致的具体记录。每条均可按给出的 `file:line` 复核。
+> **2026-10-05 更新**：§5.1~§5.4 已全部闭环（lane 2 / lane 3 实装并并入 dev），
+> 各自保留了"曾经是空壳"的记录而非直接删除，以便后人区分"从来没实现过"与
+> "曾经没有、现在有了"。§5.5~§5.10 仍为开放项。新增 §5.11 记录几何正确性契约。
 
-### 5.1 Pipeline 未实装
+### 5.1 Pipeline 未实装 ✅ 已闭环（2026-10-05, dev `3261eb7`）
 
-- **宣称**: `pipeline.rs:1-3` "实际编排逻辑在路径 C 启动后实装";
+- **宣称（当时）**: `pipeline.rs:1-3` "实际编排逻辑在路径 C 启动后实装";
   `pipeline.rs:3` 同时把 `run_pipeline` 定位为 stub (这部分措辞是诚实的)。
-- **现实**: `pipeline.rs:25-32` 无条件 `Err(UaiError::EmptyMesh { .. })`, 不读 `input` 不读 `config`。
+- **现实（当时）**: `pipeline.rs:25-32` 无条件 `Err(UaiError::EmptyMesh { .. })`, 不读 `input` 不读 `config`。
+- **闭环证据**: lane 3 实装 5 阶段管线（建图 → 离散曲率 → 瓶颈检测 → 区域划分 → 证据聚合）
+  并新增 `uai-cli rig` 子命令。端到端实证：`rig cube.obj` → regions=1 bones=7 joints=8
+  triangles=12 confidence=0.7300 format=uai-rig-0.1。
 - **登记为**: `RGS-SPEC-P0P1-FIX.md` G-07
 
-### 5.2 9 个空测试 (非文档常称的 13 个)
+### 5.2 9 个空测试 ✅ 已闭环（2026-10-04/05）
 
-- **现实**: `uai-core` 共 34 个 `#[test]`, 其中 **9 个没有任何断言**:
+- **现实（当时）**: `uai-core` 共 34 个 `#[test]`, 其中 **9 个没有任何断言**:
   - `topology.rs` 6 个 — `test_case_011`~`test_case_016` (CASE-011 函数体只有注释, 其余 5 个为 `{}`)
   - `evidence.rs` 2 个 — `test_case_019`, `test_case_020`
   - `joint.rs` 1 个 — `test_case_017`
 - **修正**: 早期审计口径称"13 个空测试", **实测为 9 个**。以本节数字为准。
 - **危害**: 这些测试恒为绿, 对回归零保护, 却让覆盖率报告虚高。
+- **闭环证据**: lane 4 补 14 条跨 crate 测试（`a71a5ca`）；lane 3 把 9 个空壳全部替换为
+  真实断言（`3261eb7`）。其中 2 处是**测试期望本身错了**（见 §5.11），按"修正测试 +
+  改为更强断言"处理，未预先弱化。
 - **登记为**: `RGS-SPEC-P0P1-FIX.md` G-08
 
-### 5.3 `providers.rs` 无任何 trait
+### 5.3 `providers.rs` 无任何 trait ✅ 已闭环（2026-10-04, dev `eca016d`）
 
-- **宣称**: `uai-core/src/lib.rs:13` "4 Provider trait 定义 (Phase 51-58)";
+- **宣称（当时）**: `uai-core/src/lib.rs:13` "4 Provider trait 定义 (Phase 51-58)";
   `providers.rs:3` "4 个外部 Provider 的 trait 定义"。
-- **现实**: `providers.rs` 全文 10 行, **0 个 `pub fn` / `pub struct` / `pub enum` / `pub trait`**,
+- **现实（当时）**: `providers.rs` 全文 10 行, **0 个 `pub fn` / `pub struct` / `pub enum` / `pub trait`**,
   仅有模块级文档注释 + `#![allow(dead_code)]`。
+- **闭环证据**: lane 2 `70f381f` 实装 4 个 trait + 4 个可用 mock；现 489 行 / 15 个 pub 项。
 - **登记为**: `RGS-SPEC-P0P1-FIX.md` G-09
 
-### 5.4 `uai-mock-providers` 声明 4 个不存在的 Provider
+### 5.4 `uai-mock-providers` 声明 4 个不存在的 Provider ✅ 已闭环（2026-10-04, dev `eca016d`）
 
-- **宣称**: `uai-mock-providers/src/lib.rs:4-7` 用 intra-doc link 形式列出
+- **宣称（当时）**: `uai-mock-providers/src/lib.rs:4-7` 用 intra-doc link 形式列出
   `MockLlmProvider` / `MockPhysicsProvider` / `InMemoryVectorProvider` / `PetgraphGraphProvider`。
-- **现实**: 全文 16 行, **0 个 pub 项**; 第 15 行注释自承"占位模块, 后续再实装"。
+- **现实（当时）**: 全文 16 行, **0 个 pub 项**; 第 15 行注释自承"占位模块, 后续再实装"。
 - **连带**: `docs/06-mock-testing/*` 整册 (Part B/Part C) 以这 4 个类型为对象展开详细设计,
   该册当前应整体读作**设计稿**, 不是实现说明。
+- **闭环证据**: lane 2 `70f381f` 实装 4 个 mock；现 1220 行 / 4 个 pub struct。
+  连带说明：`docs/06-mock-testing/*` 的设计稿身份**不变**，mock 落地不等于该册转正。
 - **登记为**: `RGS-SPEC-P0P1-FIX.md` G-10
 
 ### 5.5 OBJ 解析器拒绝 n-gon
@@ -226,6 +237,38 @@
   `--all-targets` 会连带 lint 路径依赖, 因此**只要 `uai-core` 红, workspace 门禁就红**,
   与本 lane 的测试代码无关。
 - **归属**: `uai-core` 测试模块清理**不在 l4 范围内**（其他 lane 拥有该目录）, 登记待指派。
+  **已于 2026-10-04 闭环**: G-14, `81ec164` 把 clippy 99 → 0（`clippy --fix` 9 文件 + 8 处手工修,
+  未放宽 workspace lint）；2026-10-05 lane 3 合并时对新增代码再清一轮
+  （`27863dc`, 含 4 条**带理由的** workspace 级 pedantic allow：
+  `neg_cmp_op_on_partial_ord` / `cast_precision_loss` / `too_many_lines` / `too_many_arguments`）。
+
+### 5.11 附带发现: 6 项"功能在但算错了"的几何缺陷 (2026-10-05)
+
+> 与 §5.1~§5.4 的"空壳"相反, 这 6 项**代码存在、测试当时是绿的、但数值是错的**,
+> 是最危险的一类: 错误一路传到产物里而无人察觉。全部由 lane 3 **实跑**验收测试
+> 暴露（9 项失败），而非读设计文档发现。**全部修复均未调参掩盖**。
+
+| # | 缺陷 | 错到什么程度 | 修复 |
+|---|---|---|---|
+| 1 | 离散平均曲率算子 | 收敛到 **0** 而非 `1/r`（弦向径向分量 `O(h)` × `θ·l` 的 `O(h²)` = `O(h³)` 分子 / `O(h²)` 面积）。单位球实测 **0.2719** | 换余切 Laplacian。**三个独立解析基准全部命中**：球 1.0069（期望 1.0）/ 圆柱 4.1665（期望 `1/2r`=4.1667）/ 正四面体 1.5985（期望 ≈1.6） |
+| 2 | `partition_regions` 区域划分 | 把"**没有真正切开图**"的移除集单划成一个区域 → 方锥体积算成 **0**（真值 0.24） | 新增不变式 2：移除集必须使连通分量数**多于**原图才算瓶颈 |
+| 3 | 瓶颈准入判据 | 度数与曲率两个判据在关节处**反相关**，合取近乎恒空 | 准入改为仅度数；曲率保留 0.4 打分权重。逐夹具复核：立方体 0 / 均匀直管 0 / 带手臂 8 |
+| 4 | `principal_components` | **不满足 D-43 顺序无关**（协方差浮点累加 + 简并谱放大置换扰动） | 先按坐标字典序排序再累加，结果逐位可复现 |
+| 5 | `analyze_symmetry` | 对明显不对称的方锥打 **0.8**；而 `symmetric_relations` 阈值正是 0.8 且 `score < threshold` 才拒 → **产品级假阳性**，会生成错误的镜像骨架 | 平面须把**全部**离线点映满自身才被采纳 |
+| 6 | `extract_medial_summary` | 为球体/立方体**编造中轴**（各向同性 → PCA 任意挑一条直径），半径 0.8285 与真实值 1.0 无关 | 无主导轴时返回 `None`（`MEDIAL_AXIS_DOMINANCE_RATIO = 2.0`） |
+
+**连带的测试侧更正**（均为"测试期望本身错了"，按"修正测试 + 改为更强断言"处理）：
+
+- `test_property_vertex_merge_tolerance` 的夹具**按现状不可能通过** —— 第二个三角面
+  引用了从未声明的顶点位置，且第三个顶点写死 `(1,1,1)` 在 `base=1.0` 时与被测顶点撞位。
+- `test_case_019` 断言健康区域 `elongation > 0.0`，而夹具是 `two_disconnected_components`，
+  每个区域都是正方体、各向同性，伸长度**理应**为 0。已换成"注入故障的健康区域证据与
+  无注入跑出的**逐位相等**"，比任何单字段非零检查都强。
+- 早期"tube ring vertices have degree>=4"的前提**与实测不符**：定半径 lat-long 直管在拓扑上
+  是多面棱柱，环向边属共面缝而非结构边（实测度 2~3）；且均匀直管没有收窄，本就没有瓶颈。
+
+> **不要**把"UV 球面的 240 条共面缝是 bug"写进任何修复计划 —— 纬向四边形**严格共面**
+> （`P(φ,λ)` 在 yz 平面的投影与 λ 无关），那是**正确判定**。
 
 ---
 

@@ -211,15 +211,15 @@ uai-tests/tests/integration_test.rs |  14 +++---
 
 | # | 缺口 | 状态 | 证据 / 触发条件 | 责任 lane |
 |---|---|---|---|---|
-| G-07 | 核心 pipeline 未实装：`run_pipeline` 无条件返回 `EmptyMesh`，不读 `input` 也不读 `config` | 🔴 未闭环 | `uai-core/src/pipeline.rs:25-32`（硬编码 `Err`）；`uai-core/src/pipeline.rs:3` 自述"实际编排逻辑在路径 C 启动后实装"；跨 crate 断言见 `uai-tests/tests/integration_test.rs` `UAI-UT-CASE-214` | lane 3 |
-| G-08 | 9 个 `#[test]` 函数体为空（或仅注释），恒为绿且零断言覆盖，却拉高覆盖率 | 🔴 未闭环 | `topology.rs` 6 个（`test_case_011`~`016`，其中 011 函数体仅注释、012-016 为 `{}`）+ `evidence.rs` 2 个（`test_case_019` / `test_case_020`）+ `joint.rs` 1 个（`test_case_017`）。**口径修正**：早期审计称"13 个"，逐函数实读后为 **9 个**；`uai-core` 全部 `#[test]` 共 34 个 | lane 3 |
-| G-09 | `providers.rs` 宣称"4 个 Provider trait 定义"，实际 0 个 pub 项 | 🔴 未闭环 | `uai-core/src/providers.rs` 全文 10 行，`pub (fn\|struct\|enum\|trait)` 扫描 0 命中，仅模块文档注释 + `#![allow(dead_code)]`；宣称方 `uai-core/src/lib.rs:13` | lane 2 |
-| G-10 | `uai-mock-providers` 宣称 4 个 Provider，4 个均不存在 | 🔴 未闭环 | `uai-mock-providers/src/lib.rs:4-7` 以 intra-doc link 列出 `MockLlmProvider` / `MockPhysicsProvider` / `InMemoryVectorProvider` / `PetgraphGraphProvider`；全文 16 行，pub 项 0 命中；同文件 `:15` 自承"占位模块"。连带：`docs/06-mock-testing/*` Part B/Part C 以此 4 类型展开设计，该册应整体读作设计稿 | lane 2 |
+| G-07 | 核心 pipeline 未实装：`run_pipeline` 无条件返回 `EmptyMesh`，不读 `input` 也不读 `config` | ✅ **已闭环** | 2026-10-05：lane 3 实装 5 阶段管线（建图 → 离散曲率 → 瓶颈检测 → 区域划分 → 证据聚合）并入 dev `3261eb7`；`uai-cli rig` 端到端实证 `rig cube.obj` → regions=1 bones=7 joints=8 triangles=12 confidence=0.7300 format=uai-rig-0.1 | 已交付 |
+| G-08 | 9 个 `#[test]` 函数体为空（或仅注释），恒为绿且零断言覆盖，却拉高覆盖率 | ✅ **已闭环** | 2026-10-05：lane 4 `a71a5ca`（14 条跨 crate 测试）+ lane 3（9 个空壳全部替换为真实断言，含 2 处"测试期望本身错了"的修正）。**口径**: 早期审计称"13 个"，逐函数实读后为 9 个 | 已交付 |
+| G-09 | `providers.rs` 宣称"4 个 Provider trait 定义"，实际 0 个 pub 项 | ✅ **已闭环** | 2026-10-04：lane 2 `70f381f` 实装 4 个 trait + 4 个可用 mock，并入 dev `eca016d`；现 `providers.rs` 489 行 / 15 个 pub 项 | 已交付 |
+| G-10 | `uai-mock-providers` 宣称 4 个 Provider，4 个均不存在 | ✅ **已闭环** | 2026-10-04：lane 2 `70f381f` 实装 4 个 mock，并入 dev `eca016d`；现 `uai-mock-providers/src/lib.rs` 1220 行 / 4 个 pub struct | 已交付 |
 | G-11 | OBJ 解析器只接受三角面，遇 n-gon 直接报错 | 🟡 已登记 | `uai-core/src/mesh.rs:429-438`（`indices.len() != 3` → `FileReadError`）。夹具 `tests/fixtures/quad_face.obj` 已就位（1 个 4 索引面）。**刻意不写失败断言**：固化该失败会在 n-gon 实装时变成假失败，限制由 `UAI-Implementation-Status.md` §5.5 文字承载 | lane 3 |
 | G-12 | 重复顶点检测为 O(V²) 双重循环 | 🟡 维持候选 | `uai-core/src/mesh.rs:304-318`，注释自承"适用于 PoC 5K 顶点"；超过约 5K 顶点后 `Mesh::validate()` 二次方劣化 | 未指派 |
 | G-13 | 缺工程基线文件 | ✅ 已闭环 | 2026-10-04：`CHANGELOG.md` / `CONTRIBUTING.md` / `AGENTS.md` / `.github/workflows/release.yml` 均已新增（lane 1 `9704103` + `00d7262`，并入 dev） | 已交付 |
 | G-14 | **CI clippy 门禁一直为红，原"0 err / 0 warn"结论不成立** | ✅ **已闭环** | 2026-10-04：基线 `d31549e` 实测 37（lib）/ 101（lib test）errors，dev (`a71a5ca`) 99 errors；`81ec164` 清零后 `cargo clippy --workspace --all-targets --all-features -- -D warnings` **exit 0**。CI `lint` job 首次真正转绿 | 已交付 |
-| G-15 | Provider 层与 pipeline 未接线 | 🟡 维持候选 | `providers` 4 trait + 4 mock 已实装（lane 2 `70f381f`）但 `run_pipeline` 不接受任何 provider，能力层与主流程目前是两套独立代码 | 未指派 |
+| G-15 | Provider 层与 pipeline 未接线 | 🟡 **当前唯一实现层缺口** | `providers` 4 trait + 4 mock 已实装（lane 2 `70f381f`），真实管线也已实装（lane 3 `3261eb7`），但 `run_pipeline` 仍不接受任何 provider —— 能力层与主流程**仍是两套互不相通的代码路径** | 未指派 |
 
 ### §5.2 v0.5 附带发现（不单独编号）
 
@@ -229,6 +229,30 @@ uai-tests/tests/integration_test.rs |  14 +++---
 | 非 UTF-8 OBJ 字节走 `UAI-E-4003`/`Io` 而非 `UAI-E-1002`/`Parse` | `mesh.rs:378-381`（`from_utf8` 失败即 `FileReadError`）vs `:235-239`（空几何才 `EmptyMesh`） | 与直觉相反，已由 `UAI-UT-CASE-211` 固化，避免后续误判 |
 | CI 1.89 vs 本仓 1.98（= G-02） | `.github/workflows/ci.yml:20`（lint）/ `:32`（test）/ `:42`（build）**三个 job 全部** pin `dtolnay/rust-toolchain@1.89.0`；`rust-toolchain.toml` `channel = "1.98"`；根 `Cargo.toml:14` `rust-version = "1.98"` | G-02 的证据由"文本不一致"升级为"逐行定位到 3 个 job"。**实跑复现由 lane 1 在其 PR 中提供**，本版不代跑 1.89 |
 | **`--all-targets` 下的 clippy 门禁在基线即为红** | `cargo clippy --workspace --all-targets --all-features -- -D warnings` → `could not compile uai-core (lib) due to 37 previous errors` / `(lib test) due to 101 previous errors`，exit=101。命中 `doc_markdown` / `unreadable_literal` / `uninlined_format_args` / `match_same_arms` / `cast_precision_loss` 等，绝大多数落在 `uai-core` 测试模块内 | **本版未修复**：l4 无权改 `uai-core/`。`--all-targets` 连带 lint 路径依赖，故 `uai-core` 红则 workspace 门禁必红。既有 `uai-tests/tests/integration_test.rs` 自身 6 处 clippy 违规已由 l4 本轮修正。详见 `UAI-Implementation-Status.md` §5.10 |
+
+### §5.3 v0.8 新增缺口（几何正确性，lane 3 实测发现）
+
+> 以下 6 项**不是"缺功能"，而是"功能在但算错了"**——全部由 2026-10-05 实跑
+> lane 3 的验收测试暴露，而非读设计文档发现。每项都给出了可复核的解析基准值。
+> 这类缺口最危险：测试当时是绿的（或干脆是空壳），错误一路带到产物里。
+
+| # | 缺口 | 状态 | 证据 / 解析基准 | 责任 lane |
+|---|---|---|---|---|
+| G-16 | **离散平均曲率算子收敛到 0 而非 1/r**。原实现用三维弦向作 `t̂` 并乘 `θ·l`，而弦向相对外法向的径向分量本身是 `−sin(ψ/2) = O(h)`，再乘 `O(h²)` 的 `θ·l` 得 `O(h³)` 分子，除 `O(h²)` 面积后剩 `O(h)` → 网格越细越趋于 0。实测单位球（528 面）得 **0.2719**，正是该衰减曲线的中段 | ✅ **已闭环** | 改为余切 Laplacian `H=‖Σ(cotα+cotβ)(x_v−x_j)‖/(4A_v)`，对价数 6 规则三角剖分可解析验得 `1/r`。**三个独立解析基准全部命中**：单位球 r=1 → 期望 1.0 / 实测 **1.0069**；圆柱 r=0.12 平均曲率 `1/2r` → 期望 4.1667 / 实测 **4.1665**；正四面体 → 期望 ≈1.6 / 实测 **1.5985** | lane 3 |
+| G-17 | **`partition_regions` 会把"没有真正切开图"的移除集单划成一个区域**。方锥（5 顶点 6 面闭合流形）锥顶度 4、曲率达标而被选为候选并移除，但其 4 个邻点仍在基座上连成一片——图并未被切开。照旧单划后得到规模 4 与 1 的两个区域，两个 AABB 都退化，体积证据算成 **0**（真值 `1/3·1.0·0.8·0.9 = 0.24`） | ✅ **已闭环** | 新增不变式 2：移除集必须使连通分量数**多于**原图才算瓶颈，否则并回刚体 | lane 3 |
+| G-18 | **瓶颈的度数判据与曲率判据在关节处反相关**，合取近乎恒空。`symmetric_arms` 实测：臂根（x=±0.15）度 **4~5**、曲率 **0.156~0.228**；臂端尖角（x=±1.1）度 **3**、曲率 **3.49~6.50**。关节在臂根，而高曲率全在臂端——**平均曲率在此测的是"尖不尖"（肢体末端），不是"是不是瓶颈"（肢体与躯干的连接处）** | ✅ **已闭环** | 准入改为仅度数；曲率保留 0.4 打分权重并写进理由，`curvature_threshold` 语义由"门槛"改为"打分满分参照"（字段文档已改）。逐夹具复核：立方体 0、两盒子 0、均匀直管 0（无收窄即无瓶颈）、带手臂 8、球面全选→由不变式 1 兜底 | lane 3 |
+| G-19 | **PCA 不满足 D-43 顺序无关**。协方差是浮点逐项累加，求和顺序变化带来 `1e-8` 扰动；近共线点云的两个小特征值近乎简并，对应主轴条件数极差，扰动足以转出可见角度差。特征值本身稳健（谱对扰动不敏感），**沿简并轴的支撑区间不稳健** | ✅ **已闭环** | `principal_frame` 先按坐标字典序排序再累加，把任意输入排列映射到唯一求和顺序，结果逐位可复现（而非"误差在容差内"） | lane 3 |
+| G-20 | **`analyze_symmetry` 给明显不对称的物体打 0.8**。方锥是矩形底 + 偏心锥顶（锥顶 x=0.2、z=-0.15 均不在对称面上），但矩形底关于 x=0 严格对称，比例计分得 4/5 = 0.8。**这是产品级假阳性**：`symmetric_relations` 阈值正是 0.8 且判定为 `score < threshold` 才拒绝，0.8 不小于 0.8，于是会对不对称物体输出 `SymmetricWith` 关系并据此生成镜像骨架 | ✅ **已闭环** | 镜像对称是整体性质：平面只有在把**全部**离线点映满自身时才被采纳，否则记 0 分 | lane 3 |
+| G-21 | **`extract_medial_summary` 会为球体/立方体编造中轴**。两者各向同性，三向支撑区间全相等，PCA 任意挑一条直径；半径退化为"面点到任意过心直线的平均距离"（单位球实测 **0.8285**，独立手算 `mean(sqrt(y²+z²))` 同样得 0.82853884），长度则恒等于直径 2.0。两个数字单独看都合理，合起来自相矛盾（线的半径不可能等于球的半径），却足以让下游生成一条**纯属虚构**的骨架主轴 | ✅ **已闭环** | 新增 `MEDIAL_AXIS_DOMINANCE_RATIO = 2.0`（与 `analyze_elongation` 对齐：2:1 主次区间比 ↔ 伸长度 0.5）。实测直管 8.3 ✓ / 带手臂 9.2 ✓ / 立方体 1.0 ✗ / 单位球 1.0 ✗ / 方锥 ≈1.1 ✗。调用方原本就是 `map_or(0.0, ..)`，无需改动 | lane 3 |
+
+### §5.4 v0.8 附带发现（不单独编号）
+
+| 发现 | 证据 | 说明 |
+|---|---|---|
+| 定半径 lat-long 直管在拓扑上是**多面棱柱**，环向边不是结构边 | `cylinder_long.obj` = 4 环 × 24，y = ±1 / ±1/3，半径恒 0.12，4 环 240 边。任意两条经线之间的所有环带落在**同一个过轴平面**内，故中间环的环向边两侧面共面、被判为三角化缝排除；实测 48 个顶点度 2 + 48 个度 3，结构边 120 条，度数和 `48×2+48×3 = 240` 与边数吻合 | 早期测试断言"tube ring vertices have degree>=4"**与实测不符**。分类本身正确，错的是断言的前提；且均匀直管没有收窄，本就没有瓶颈。相关断言已改用 `symmetric_arms` 作正例，理由写进注释 |
+| UV 球面（lat-long）的纬向四边形**严格共面** | `unit_sphere.obj` 266 顶点 / 792 边，其中 240 条为共面缝（10 段 × 24 对角线）。`P(φ,λ)` 在 yz 平面的投影与 λ 无关，故四角必然共面 | **共面缝判定在此是正确的**，不是误判。别把它当 bug 修 |
+| 两处测试夹具**按现状不可能通过** | ① `test_property_vertex_merge_tolerance` 第二个三角面引用 `[0.5,1.0,1.0]`，该位置从未在顶点表声明；第三个顶点写死 `(1,1,1)`，在 `base=1.0` 时与 `a` 撞位 ② `test_case_019` 断言健康区域 `elongation > 0.0`，而夹具是 `two_disconnected_components`，每个区域都是正方体，各向同性，伸长度**理应**为 0 | 两处均按"修正测试 + 改为更强断言"处理：① 夹具重建成 4 顶点并断言**精确**节点数；② 换成"注入故障的健康区域证据与无注入跑出的**逐位相等**"，比任何单字段非零检查都强 |
+| `scale_mesh` 缩放了顶点表但没缩放三角面坐标 | `topology.rs` 测试辅助函数。三角面自带顶点**坐标**而非下标，只缩 `vertices` 会触发 `Mesh::new` 的引用完整性校验 | 潜伏缺陷：它前面的断言一直先失败，这条路径从未被执行到 |
 
 ---
 
@@ -255,3 +279,4 @@ uai-tests/tests/integration_test.rs |  14 +++---
 | v0.5 | 2026-10-02 | 架构师（Mavis 接手 agent per DEC-008）— l4 lane | **实现层缺口实证版**：① §5.1 新增 G-07~G-13 共 7 项，证据全部为 commit `d31549e` 下源码实读 + 测试实跑，逐条给 `file:line`，无一条依赖回溯叙事 ② **口径修正**：空测试数量由早期口径"13 个"更正为实测 **9 个**（G-08）③ §5.2 记 3 项附带发现（`NonFiniteCoordinate` 死分支 / 非 UTF-8 走 4003 而非 1002 / CI 1.89 定位到具体 3 行）④ 文首加"实现状态权威源"指针，新增 `docs/00-project-mgmt/UAI-Implementation-Status.md`（`UAI-STATUS-001`）作为能力状态唯一真源，与本文件 §5 按 `G-xx` 互链 ⑤ 头部状态由"🟢 已闭环 v0.3"改为"🟡 v0.5（P0/P1 已闭环；§5 新增 7 项实现层缺口）"——**P0/P1 工具链闭环结论不变，变的是缺口台账变长** ⑥ 本版未新增任何签批，4 域 Lead 仍 ⏳ 待签 | 2026-10-02 l4 lane 跨 crate 测试 + 文档诚实化任务（4 lane 并行） |
 | v0.6 | 2026-10-04 | 架构师（Mavis 接手 agent per DEC-008） | **撤销 v0.3/v0.4 的 clippy 结论 + G-13 闭环**：① §2.1 原"exit=0 / warns 0 / errors 0"**撤销**，改为复测数据表（基线 37/101，dev `a71a5ca` 99 errors），并写明 CI `lint` job 自建起即红 ② §0 对应行由 ✅ 改 ❌ ③ §5 新增 **G-14**（clippy 门禁一直为红）与 **G-15**（provider 层未接入 pipeline）④ §5 G-13 改 ✅（`CHANGELOG.md` / `CONTRIBUTING.md` / `AGENTS.md` / `release.yml` 已由 lane 1 交付）⑤ 同步修正 `UAI-Implementation-Status.md` 中 providers / mock-providers 两行 —— lane 4 写该台账时 providers 尚为 10 行空壳，lane 2 并入后原"absent / 0 pub 项"已失真，按 缺标比错标 更正为 ✅ 并附实测行数与测试数 ⑥ 复测 `cargo fmt --check` 与 `cargo test --workspace` 均 exit 0（124 项测试 0 失败），§2.2 结论不受影响 | 2026-10-04 四 lane 并行完善轮收口 + "已实现必 git log 实证" 复核 |
 | v0.7 | 2026-10-04 | 架构师（Mavis 接手 agent per DEC-008） | **G-14 闭环：clippy 门禁首次真正转绿**：① `81ec164` 先 `cargo clippy --fix` 应用 9 个文件的机器可修复项，再手工修余下 8 处（`0xDEADBEEF` 分隔符 ×2、`evidence.rs`/`joint.rs` 与 `lib.rs` 重复的 `dead_code` 属性、intra-doc 反引号不配对、`Some(_)`/`None` 同体分支、整型→f32 局部 allow、`_warning_placeholder` 改为真实断言）② **未放宽 workspace lint 配置**，整型→f32 用局部 `#[allow]` 并写明理由 ③ §2.1 复测表补 `dev + 81ec164` 一行（✅ exit 0 / 0 errors），§0 对应行恢复 ✅ 但注明"先前结论已撤销并重建" ④ §5 G-14 由 ❌ 改 ✅ ⑤ 四门禁同时复测：build / fmt / clippy / test **全 exit 0**，124 项测试 0 失败 —— **CI 四道门禁首次全部为绿** | 2026-10-04 G-14 收口 |
+| v0.8 | 2026-10-05 | 架构师（Mavis 接手 agent per DEC-008）—— lane 3 | **几何正确性版**：lane 3 真实 5 阶段管线并入 dev（`3261eb7`）。① §5 G-07/G-08/G-09/G-10 全部 ✅ 闭环（pipeline 实装 / 9 个空壳换真实断言 / providers 4 trait / mock-providers 4 mock）② §5 G-15 升级为**当前唯一实现层缺口**：provider 层与 pipeline 仍是两套互不相通的代码路径 ③ **新增 §5.3（G-16~G-21）**——6 项"功能在但算错了"的几何缺陷，全部由实跑验收测试暴露而非读文档发现：曲率算子收敛到 0 而非 1/r（三个解析基准现全部命中）、区域划分把没切开的移除集单划成区域（方锥体积 0 → 0.24）、度数与曲率判据在关节处反相关、PCA 不满足 D-43 顺序无关、`analyze_symmetry` 对不对称物体打 0.8（产品级假阳性）、`extract_medial_summary` 为球/立方体编造中轴 ④ **新增 §5.4** 附带发现：定半径 lat-long 直管在拓扑上是多面棱柱（环向边非结构边，故早期"度≥4"断言前提不成立）、UV 球纬向四边形严格共面（240 条共面缝是**正确判定**）、两处测试夹具按现状不可能通过、`scale_mesh` 潜伏缺陷。**全部修复均未调参掩盖，且每项都配了解析基准或独立手算对照** | 2026-10-05 lane 3 几何验收测试实跑 9 项失败 → 逐项定位根因 |
