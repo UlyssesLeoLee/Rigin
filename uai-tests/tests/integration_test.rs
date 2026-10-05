@@ -28,6 +28,7 @@
 //! `UAI-UT-CASE-202` 的"文件内容"断言 + `docs/00-project-mgmt/UAI-Implementation-Status.md`
 //! 的文字记录来表达。
 use uai_core::{
+    evidence::GEOMETRY_EVIDENCE_SCHEMA_VERSION,
     mesh::{Aabb, MeshWarning, Vec3},
     run_pipeline, ErrorCategory, Mesh, MeshFormat, MeshInput, MeshSource, PipelineConfig, UaiError,
 };
@@ -492,17 +493,21 @@ fn case_213_from_extension_case_insensitive(
     );
 }
 
-/// UAI-UT-CASE-214: `run_pipeline` 当前返回 `UAI-E-1002` (V1 stub)
+/// UAI-UT-CASE-214: `run_pipeline` 端到端产出合法 `RigOutput` (happy-path)
 ///
-/// **这是 V1 桩函数的现状断言, 不是期望行为。**
-/// `uai-core/src/pipeline.rs` 当前无条件返回
-/// `UaiError::EmptyMesh { reason: "pipeline not yet implemented (PoC stub)" }`。
-/// lane 3 实装真实编排后本用例会失败, 届时删除本用例并改写为 happy-path 断言。
+/// **本用例已于 2026-10-05 翻转** (原为"断言 stub 返回 `UAI-E-1002`")。翻转
+/// 不是因为断言难以维持, 而是因为它固化的是一个**已消失**的实现: lane 3 已把
+/// 5 阶段真实管线合入 dev (`3261eb7`), `run_pipeline` 不再无条件返回
+/// `EmptyMesh`。把用例留在 stub 断言上, 等于让测试替"未实现"背书。
 ///
-/// TODO(l4-r2): 合入 lane 2/3 后, 本用例翻转为 "`run_pipeline` 返回 `Ok(RigOutput)`"
-/// 断言; 同时 CASE-201 之外可新增 region 数量 / `RigStats` 断言。
+/// 断言分三层, 由弱到强:
+/// 1. `Ok(RigOutput)` + 统计量自洽 (三角面数 = 夹具实际值, 区域数 = 1);
+/// 2. 产物内部不变式 (`skeleton.validate()` 通过, schema / format 版本号固定);
+/// 3. **D-43 确定性**: 同输入两次运行必须**逐字节相同**。这是比任何单字段
+///    数值断言都强的性质 —— 只要管线里混进 wall-clock、无种子 RNG 或
+///    `HashMap` 迭代顺序, 立刻失败。
 #[test]
-fn case_214_run_pipeline_is_a_v1_stub() {
+fn case_214_run_pipeline_produces_valid_rig_output() {
     let input = fixture_input("cube.obj");
     let config = PipelineConfig::default();
     assert_eq!(
@@ -510,16 +515,60 @@ fn case_214_run_pipeline_is_a_v1_stub() {
         "PipelineConfig::default() seed is a documented contract (D-26)"
     );
 
-    match run_pipeline(&input, &config) {
-        Err(err) => {
-            assert_eq!(err.code(), "UAI-E-1002", "stub error code");
-            assert_eq!(err.category(), ErrorCategory::Parse, "stub error category");
-            assert!(
-                matches!(err, UaiError::EmptyMesh { .. }),
-                "stub must return EmptyMesh, got {err:?}"
-            );
-        }
-        // 用 `Ok(_)` 而非 `unwrap_err()`: 避免要求 `RigOutput: Debug`
-        Ok(_) => panic!("run_pipeline is expected to be a stub until lane 3 lands (TODO(l4-r2))"),
-    }
+    let output = run_pipeline(&input, &config).expect("run_pipeline must succeed on cube.obj");
+
+    // (1) 统计量与夹具事实一致
+    let stats = output.stats();
+    assert_eq!(
+        stats.total_triangles, 12,
+        "cube.obj is a 6-quad fan = 12 triangles"
+    );
+    assert_eq!(stats.region_count, 1, "a single closed cube is one region");
+    assert!(
+        stats.joint_count >= 1,
+        "the skeleton must always have at least a root joint, got {}",
+        stats.joint_count
+    );
+
+    // (2) 产物内部不变式 + 版本号契约
+    assert!(
+        output.skeleton.validate().is_ok(),
+        "emitted skeleton must satisfy its own invariants: {:?}",
+        output.skeleton.validate()
+    );
+    assert_eq!(
+        stats.region_count,
+        output.evidence.len(),
+        "one evidence per region"
+    );
+    assert_eq!(
+        output.skeleton.joint_count(),
+        stats.joint_count,
+        "skeleton and stats must agree on the joint count"
+    );
+    assert_eq!(
+        output.skeleton.bone_count(),
+        stats.bone_count,
+        "skeleton and stats must agree on the bone count"
+    );
+    assert_eq!(
+        output.metadata["schema_version"],
+        serde_json::json!(GEOMETRY_EVIDENCE_SCHEMA_VERSION),
+        "metadata schema_version must match the lib constant"
+    );
+
+    // (3) D-43: 同输入必须逐字节可复现。
+    // `RigOutput` derive 了 `PartialEq`, 故整份产物直接比较 —— 这比逐字段
+    // 断言都强: 只要管线里混进壁钟时间、无种子 RNG、或 BTreeMap 以外的
+    // 迭代顺序, 整个比较立刻失败, 不需要为每种新污染单独补断言。
+    let again = run_pipeline(&input, &config).expect("second run must also succeed");
+    assert_eq!(
+        output, again,
+        "D-43: two runs on identical input must produce an identical RigOutput"
+    );
+    assert_eq!(
+        serde_json::to_string(&output).expect("serialize"),
+        serde_json::to_string(&again).expect("serialize"),
+        "D-43: serialised output must be byte-identical across runs"
+    );
 }
