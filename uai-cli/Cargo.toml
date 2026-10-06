@@ -16,8 +16,8 @@ name = "uai-cli"
 path = "src/main.rs"
 
 [dependencies]
-uai-core = { path = "../uai-core" }
-uai-mock-providers = { path = "../uai-mock-providers" }
+uai-core = { path = "../uai-core", version = "0.1.0" }
+uai-mock-providers = { path = "../uai-mock-providers", version = "0.1.0" }
 
 clap = { workspace = true }
 anyhow = { workspace = true }

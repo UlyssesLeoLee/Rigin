@@ -39,12 +39,24 @@ jobs:
       - run: cargo test --doc
       - run: cargo doc --no-deps --workspace
 
-  # 打包校验。实测结论 (cargo package --offline, 2026-10-02):
-  #   uai-core            -> OK (14 files, 84.4KiB)
-  #   uai-mock-providers  -> FAIL: path 依赖 `uai-core` 未写 version
-  #   uai-cli             -> FAIL: 同上
-  #   uai-tests           -> `publish = false`, 不可发布
-  # 因此 matrix 里只有 uai-core。等上面三个 crate 的 manifest 修好后, 把它们加回 matrix 即可。
+  # 打包校验。**全部 4 个 crate 现已可打包** —— 三个下游 crate 的 inter-member
+  # path 依赖已补上 `version = "0.1.0"` (发布时 cargo 会剥掉 `path`, 改用
+  # crates.io 版本, 因此 `version` 是必需的)。
+  #
+  # 实测 (cargo package --workspace --offline --no-verify, 2026-10-06):
+  #   uai-core            -> OK (14 files, 395.6KiB)
+  #   uai-mock-providers  -> OK (5 files, 76.5KiB)     [此前 FAIL]
+  #   uai-cli             -> OK (5 files, 25.7KiB)     [此前 FAIL]
+  #   uai-tests           -> OK (5 files, 64.0KiB)     `publish = false`, 不进入 publish
+  #
+  # 注意: 单跑 `cargo package -p uai-mock-providers --offline` 仍会失败, 报
+  # "no matching package named `uai-core` found / location searched: crates.io index"
+  # —— 那是 `--offline` 拿不到**尚未发布**的 `uai-core` 所致, 不是 manifest 缺陷。
+  # 必须整 workspace 一起打包, 让 cargo 在成员之间本地解析 path 依赖。
+  #
+  # 发布顺序仍有约束: crates.io 上 `uai-core` 必须先于其余 crate 存在,
+  # 故 matrix 里仍只列 uai-core。要发布下游 crate 时按 uai-core -> 其余 的顺序
+  # 分两轮跑, 而不是把它们并进同一个 matrix。
   publish-dry-run:
     name: cargo publish --dry-run
     runs-on: ubuntu-latest
