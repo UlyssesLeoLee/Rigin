@@ -32,7 +32,7 @@
 //! 的文字记录来表达。
 use uai_core::{
     evidence::GEOMETRY_EVIDENCE_SCHEMA_VERSION,
-    mesh::{Aabb, MeshWarning, Vec3},
+    mesh::{Aabb, CoordSystem, LengthUnit, MeshWarning, Vec3},
     run_pipeline, ErrorCategory, Mesh, MeshFormat, MeshInput, MeshSource, PipelineConfig, UaiError,
 };
 
@@ -143,11 +143,13 @@ fn case_201_fixture_parse_counts(
     );
 }
 
-/// UAI-UT-CASE-202: n-gon 夹具以"文件内容"而非"解析失败"被断言
+/// UAI-UT-CASE-202: n-gon 夹具以"文件内容"被断言
 ///
-/// **刻意不写** "`quad_face.obj` 解析失败" 的断言: n-gon 三角化已在
-/// `RGS-SPEC-P0P1-FIX.md` G-11 挂账, 一旦实装该断言立即成为假失败。
-/// 这里只锁定"夹具确实含 4 索引面"这一事实, 使限制在 CI 上可见。
+/// 本条曾**刻意不写**解析相关断言, 理由是"n-gon 三角化在途, 固化失败会造成
+/// 假失败"。**该理由现已失效** —— `Mesh::parse_obj` 早已用扇形三角化处理
+/// `n >= 3` 的 `f` 行, 但当时没有任何测试覆盖它, 于是"能解析"这件事随时可能
+/// 静默回退且无人察觉。`CASE-219` / `CASE-220` 已补上该覆盖, 本条则退回到
+/// 它原本的作用: 锁定"夹具确实含 4 索引面"这一事实。
 #[test]
 fn case_202_quad_face_fixture_documents_ngon_limitation() {
     let raw = std::fs::read_to_string("../tests/fixtures/quad_face.obj")
@@ -169,6 +171,140 @@ fn case_202_quad_face_fixture_documents_ngon_limitation() {
         "f 4 8 7 3",
         "quad_face.obj must keep its 4-index face line stable"
     );
+}
+
+/// UAI-UT-CASE-219: n-gon 面**能解析** —— 闭合 `RGS-SPEC-P0P1-FIX.md` G-11
+///
+/// 本条补的是一个**有功能无测试**的缺口: `Mesh::parse_obj` 用扇形三角化处理
+/// `n >= 3` 的 `f` 行（`mesh.rs` 的 `indices[1..].windows(2)`），但夹具注释、
+/// `RGS-SPEC-P0P1-FIX.md` G-11 与 `UAI-Implementation-Status.md` §5.5 三处都还
+/// 写着"今天解析不了"，而 `CASE-202` 只断言文件**内容**稳定、不断言能解析。
+/// 一个没有任何测试覆盖的三角化随时可能静默回退。
+///
+/// **期望值 7 不是 12**: `quad_face.obj` 的 6 个 `f` 行里, 5 个是三角面、只有
+/// 1 个 (`f 4 8 7 3`) 是四边形, 故 5×1 + 1×2 = 7。夹具头注释原先写
+/// "5 quad faces x 2 + 1 bottom quad x 2 = 12", 把那 5 个三角面也当成了四边形。
+/// **不要**拿 `cube.obj` 的 12 来比 —— 见下面关于本夹具非闭合的说明。
+#[test]
+fn case_219_quad_face_fixture_parses_via_fan_triangulation() {
+    let mesh = Mesh::parse(&fixture_input("quad_face.obj"))
+        .expect("quad_face.obj must parse: the parser accepts n >= 3 face lines");
+
+    assert_eq!(
+        mesh.vertex_count(),
+        8,
+        "cube corners; triangulation copies vertex coords and never adds vertices"
+    );
+    assert_eq!(
+        mesh.triangle_count(),
+        7,
+        "5 three-index faces x 1 + the one 4-index face x 2 = 7"
+    );
+
+    // 本夹具**不是闭合立方体**: 5 个三角面各自只覆盖对应立方体面的一半
+    // (例如 back 的 `f 1 4 3` 缺 v2), 只有顶面是完整四边形。因此不能拿
+    // `cube.obj` 的 12 个三角面来对账 —— 那会把"open mesh"误判成回归。
+    // 这一点固化为显式注释, 免得后人"顺手修正"这个数字。
+    let cube = Mesh::parse(&fixture_input("cube.obj")).expect("cube.obj must parse");
+    assert_eq!(cube.triangle_count(), 12);
+    assert_ne!(
+        mesh.triangle_count(),
+        cube.triangle_count(),
+        "quad_face.obj is an OPEN mesh (5 half-faces), not a closed cube -- this \
+         inequality is expected, do not 'fix' it"
+    );
+}
+
+/// UAI-UT-CASE-220: 扇形三角化的**真实**局限 —— 扇心看不见整个多边形时算错
+///
+/// `mesh.rs` 的模块注释自承 "凹面可能产生劣质三角形"。本条把这句话变成可执行的
+/// 契约, 但**结论与我最初的假设相反**, 因此分两段记录:
+///
+/// **(a) 凹 ≠ 一定算错。** L 形 (顶点 0 = (0,0)) 对扇心是 star-shaped 的, 扇形
+/// 三角化给出的面积就是真值 3.0。单看"凹"就断言错误, 是错的推断。
+///
+/// **(b) 真正的失败条件是"扇心不可见"。** U 形 (外框 4x4, 中间挖去 x∈[1,3] /
+/// y∈[1,4] 的凹口) 的扇心 (0,0) 看不到凹口底部, 扇形会横跨缺口, 面积被严重
+/// 高估。真值 10.0, 扇形结果 19.0。
+///
+/// 期望值 19.0 是**当前实现的真实契约**, 不是"正确答案"。若将来换成耳切法
+/// (ear clipping), 本条会红 —— 那属于算法改进, 届时把期望值改成 10.0 并删除
+/// 本条的范围声明, **不是回归**。
+#[test]
+fn case_220_fan_triangulation_is_exact_only_when_the_fan_vertex_sees_everything() {
+    // (a) L 形: 凹, 但对顶点 0 是 star-shaped ⇒ 扇形法给出真值
+    let l_shape = "# concave L-shape, star-shaped w.r.t. vertex 0\n\
+                   v 0.0 0.0 0.0\n\
+                   v 2.0 0.0 0.0\n\
+                   v 2.0 1.0 0.0\n\
+                   v 1.0 1.0 0.0\n\
+                   v 1.0 2.0 0.0\n\
+                   v 0.0 2.0 0.0\n\
+                   f 1 2 3 4 5 6\n";
+    let l_mesh = parse_inline_obj(l_shape);
+    assert_eq!(l_mesh.vertex_count(), 6);
+    assert_eq!(
+        l_mesh.triangle_count(),
+        4,
+        "fan from vertex 0 over 5 remaining vertices yields 5-1 = 4 triangles"
+    );
+    // 真值 = 2x1 + 1x1 = 3.0, 扇形法命中
+    assert_close(
+        total_area(&l_mesh),
+        3.0,
+        "L-shape: star-shaped w.r.t. vertex 0, so the fan is exact",
+    );
+
+    // (b) U 形: 扇心看不见凹口底部 ⇒ 扇形高估
+    let u_shape = "# U-shape, vertex 0 CANNOT see into the notch\n\
+                   v 0.0 0.0 0.0\n\
+                   v 4.0 0.0 0.0\n\
+                   v 4.0 4.0 0.0\n\
+                   v 3.0 4.0 0.0\n\
+                   v 3.0 1.0 0.0\n\
+                   v 1.0 1.0 0.0\n\
+                   v 1.0 4.0 0.0\n\
+                   v 0.0 4.0 0.0\n\
+                   f 1 2 3 4 5 6 7 8\n";
+    let u_mesh = parse_inline_obj(u_shape);
+    assert_eq!(u_mesh.vertex_count(), 8);
+    assert_eq!(
+        u_mesh.triangle_count(),
+        6,
+        "fan from vertex 0 over 7 remaining vertices yields 7-1 = 6 triangles"
+    );
+    // 真值 = 4x4 - 2x3 = 16 - 6 = 10.0
+    let fan_area = total_area(&u_mesh);
+    assert_close(
+        fan_area,
+        19.0,
+        "U-shape: the fan spans the notch, so this is the KNOWN WRONG value, not the truth",
+    );
+    // 显式确认"它确实不等于真值" —— 19.0 与 10.0 相差甚远, 故用绝对差判定,
+    // 避开 `float_cmp` (精确比较 f32 会被本仓 lint 拒绝, 这里也没有确定性理由
+    // 需要 bit 级相等: 这条断言的语义是"差得足够远", 不是"逐位不同")。
+    assert!(
+        (fan_area - 10.0).abs() > 1.0,
+        "sanity: the fan must NOT be near the true U area (10.0); if this ever lands close \
+         to 10.0 the algorithm improved (ear clipping) and this scope note must be withdrawn, \
+         got {fan_area}"
+    );
+}
+
+/// 解析一段内联 OBJ 文本 (仅测试用)
+fn parse_inline_obj(text: &str) -> Mesh {
+    let input = MeshInput {
+        source: MeshSource::Bytes(text.as_bytes().to_vec()),
+        format: MeshFormat::OBJ,
+        coord_system: CoordSystem::YUpZForwardRH,
+        length_unit: LengthUnit::Meter,
+    };
+    Mesh::parse(&input).expect("inline OBJ must parse")
+}
+
+/// 网格全部三角面的面积之和
+fn total_area(mesh: &Mesh) -> f32 {
+    mesh.triangles.iter().map(uai_core::Triangle::area).sum()
 }
 
 /// UAI-UT-CASE-203: 夹具相对路径约定 (`../tests/fixtures/`) 确实可解析

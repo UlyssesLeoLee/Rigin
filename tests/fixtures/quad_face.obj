@@ -1,23 +1,22 @@
-# quad_face.obj -- a cube whose TOP face is a 4-vertex polygon instead of 2 triangles
+# quad_face.obj -- a cube corner set whose TOP face is a 4-vertex polygon
 #
 # Purpose:
-#   Documents the CURRENT limitation of the PoC OBJ parser, which is
-#   triangle-only: uai-core/src/mesh.rs `Mesh::parse_obj` rejects any `f` line
-#   whose index count != 3 and returns
-#       UaiError::FileReadError { path: "OBJ line N", .. }   (UAI-E-4003, Io)
+#   Regression fixture for n-gon face parsing. uai-core/src/mesh.rs
+#   `Mesh::parse_obj` accepts any `f` line with >= 3 indices and triangulates
+#   it with a fan from vertex 0 (`indices[1..].windows(2)`).
 #
-#   Consequence: this file does NOT parse today. It is kept as a fixture so the
-#   limitation is visible and so that the n-gon triangulation fix has a fixture
-#   to turn green.
+#   This file DOES parse. UAI-UT-CASE-219 asserts the exact counts below.
 #
-# !! DELIBERATE: there is NO test asserting that this file fails to parse. !!
-#   Pinning the failure would break the moment n-gon support lands, which is
-#   already in flight (RGS-SPEC-P0P1-FIX.md G-11). The limitation is tracked in
-#   docs/00-project-mgmt/UAI-Implementation-Status.md instead.
+# !! This file is NOT a closed cube. !!
+#   Only the top face is a full quad. The other five `f` lines are triangles
+#   that each cover HALF of the corresponding cube face (e.g. the back face
+#   `f 1 4 3` omits vertex 2). The resulting solid is open, so its triangle
+#   count must NOT be compared against cube.obj (which is closed, 12 faces).
+#   CASE-219 pins this inequality explicitly so nobody "corrects" it later.
 #
-# Expected counts ONCE n-gon support lands (the regression target):
-#   vertices  = 8    (same 8 cube corners)
-#   triangles = 12   (5 quad faces x 2 + 1 bottom quad x 2)
+# Actual counts (measured, not derived):
+#   vertices  = 8    (the 8 cube corners; fan triangulation copies coords)
+#   triangles = 7    (5 three-index faces x 1 + the one 4-index face x 2)
 #
 # Coordinate system: Y-up, +Z forward, right-handed
 # Length unit: meters

@@ -197,7 +197,7 @@ uai-tests/tests/integration_test.rs |  14 +++---
 | # | 缺口 | 状态 | 证据 / 触发条件 |
 |---|---|---|---|
 | G-01 | `rgs_spec_p0p1_fix.py` 是否存在于主仓 `D:/Rigin` 之外（per §0.2 可能原因 2） | ✅ 已闭环 | 全工作区扫描 → `D:\Rigin\_archive\rgs_spec_p0p1_fix.py`（8355 bytes, 2026-08-26, `.gitignore _archive/` 隔离） |
-| G-02 | CI 工具链 pin（`.github/workflows/ci.yml` 用 `dtolnay/rust-toolchain@1.89.0`，跟本仓 `rust-toolchain.toml` 锁的 1.98 不一致） | 🟡 已升级为派生缺口 | CI 实跑 1.89 vs 本地 1.98 → 工具链分裂风险；下次 CI 跑 1.98 lint 时确认 |
+| G-02 | CI 工具链 pin（`.github/workflows/ci.yml` 用 `dtolnay/rust-toolchain@1.89.0`，跟本仓 `rust-toolchain.toml` 锁的 1.98 不一致） | ✅ **已闭环** | `git log -S "dtolnay/rust-toolchain@1.89.0" -- .github/workflows/ci.yml` 定位到 `9704103`（lane 1）移除该 pin。现 `ci.yml` 全部 job 带 `Assert rustc is 1.98.x` 断言，全文 `1.89` 出现 **0** 次；`msrv` job 另用 `rustup toolchain install 1.98.0` + `cargo +1.98.0 build --workspace` 独立验证 MSRV | 已交付 |
 | G-03 | `cargo build --workspace` 实证（仅跑过 clippy + fmt） | ✅ 已闭环 | `cargo build --workspace` exit=0 / 0 err / 0 warn / 56 编译单元 |
 | G-04 | fmt 改动文件未单独标注变更原因 | ✅ 已闭环 | v0.3 commit `48d1458` message 含逐文件改动说明 + 触发链接 |
 | G-05 | UAI cargo workspace 依赖 pin（per §2.4 维持项） | 🟡 维持候选 | V1+ 触发 |
@@ -215,8 +215,8 @@ uai-tests/tests/integration_test.rs |  14 +++---
 | G-08 | 9 个 `#[test]` 函数体为空（或仅注释），恒为绿且零断言覆盖，却拉高覆盖率 | ✅ **已闭环** | 2026-10-05：lane 4 `a71a5ca`（14 条跨 crate 测试）+ lane 3（9 个空壳全部替换为真实断言，含 2 处"测试期望本身错了"的修正）。**口径**: 早期审计称"13 个"，逐函数实读后为 9 个 | 已交付 |
 | G-09 | `providers.rs` 宣称"4 个 Provider trait 定义"，实际 0 个 pub 项 | ✅ **已闭环** | 2026-10-04：lane 2 `70f381f` 实装 4 个 trait + 4 个可用 mock，并入 dev `eca016d`；现 `providers.rs` 489 行 / 15 个 pub 项 | 已交付 |
 | G-10 | `uai-mock-providers` 宣称 4 个 Provider，4 个均不存在 | ✅ **已闭环** | 2026-10-04：lane 2 `70f381f` 实装 4 个 mock，并入 dev `eca016d`；现 `uai-mock-providers/src/lib.rs` 1220 行 / 4 个 pub struct | 已交付 |
-| G-11 | OBJ 解析器只接受三角面，遇 n-gon 直接报错 | 🟡 已登记 | `uai-core/src/mesh.rs:429-438`（`indices.len() != 3` → `FileReadError`）。夹具 `tests/fixtures/quad_face.obj` 已就位（1 个 4 索引面）。**刻意不写失败断言**：固化该失败会在 n-gon 实装时变成假失败，限制由 `UAI-Implementation-Status.md` §5.5 文字承载 | lane 3 |
-| G-12 | 重复顶点检测为 O(V²) 双重循环 | 🟡 维持候选 | `uai-core/src/mesh.rs:304-318`，注释自承"适用于 PoC 5K 顶点"；超过约 5K 顶点后 `Mesh::validate()` 二次方劣化 | 未指派 |
+| G-11 | OBJ 解析器只接受三角面，遇 n-gon 直接报错 | ✅ **已闭环**（2026-10-06） | 判定条件已变为 `indices.len() < 3`（退化面才报错），`n >= 3` 走扇形三角化 `indices[1..].windows(2)`。`CASE-219` 实测 `quad_face.obj` → **8 顶点 / 7 三角面**（5 个三索引面 × 1 + 1 个四索引面 × 2）。**发现该能力此前零测试覆盖**——唯一相关的 `CASE-202` 只断言文件内容稳定，故补 `CASE-219` / `CASE-220`。扇形法的真实局限见 §5.7 | 已交付 |
+| G-12 | 重复顶点检测为 O(V²) 双重循环 | 🟡 维持候选 | `uai-core/src/mesh.rs:329` 注释自承"适用于 PoC 5K 顶点"；超过约 5K 顶点后 `Mesh::validate()` 二次方劣化。**注意 `validate()` 是诊断入口而非管线必经路径**（`run_pipeline` 不调用它），故对主链延迟无影响 | 未指派 |
 | G-13 | 缺工程基线文件 | ✅ 已闭环 | 2026-10-04：`CHANGELOG.md` / `CONTRIBUTING.md` / `AGENTS.md` / `.github/workflows/release.yml` 均已新增（lane 1 `9704103` + `00d7262`，并入 dev） | 已交付 |
 | G-14 | **CI clippy 门禁一直为红，原"0 err / 0 warn"结论不成立** | ✅ **已闭环** | 2026-10-04：基线 `d31549e` 实测 37（lib）/ 101（lib test）errors，dev (`a71a5ca`) 99 errors；`81ec164` 清零后 `cargo clippy --workspace --all-targets --all-features -- -D warnings` **exit 0**。CI `lint` job 首次真正转绿 | 已交付 |
 | G-15 | Provider 层与 pipeline 未接线 | 🟡 **部分闭环** | 2026-10-05 `df2dfba`（dev）：`ProviderBundle` 接入 `run_pipeline_core`，**2/4 个 trait 已接**（`LlmProvider` → 步骤 6 交叉核对、`PhysicsProvider` → 步骤 9 逐关节校验）。`VectorProvider` / `GraphProvider` **刻意不接**，故不记闭环。详见 §5.5 | 主 session（G-15 收口） |
@@ -285,6 +285,31 @@ uai-tests/tests/integration_test.rs |  14 +++---
 |---|---|---|
 | `.github/workflows/ci.yml` 的 Docs job **故意不加** `RUSTDOCFLAGS: -D warnings`，并留了"等断链修完再收紧"的注释 | 该注释列举的两类断链里，`uai-mock-providers/src/lib.rs:4-7` 的 4 处**早已修复**（注释已过时），另一类 5 处仍在：`pipeline.rs` ×2 指向私有项 `derive_skeleton_id`、`skeleton.rs` ×3 的 `[0,1]` 被当 intra-doc link 解析失败 | 5 处已修，`RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace` 现 exit 0，遂按该注释的原意把 Docs job **收紧为阻塞门禁**。这属于"全面完善"范围内：公开 API 文档里的断链对使用者是实打实的缺陷 |
 
+### §5.7 v0.10 G-11 闭合：n-gon 早已实装，但零测试覆盖
+
+> 2026-10-06。三处"登记为未实装"的记录（夹具注释、G-11 行、状态台账 §5.5）与代码不符；
+> 真正的问题不是"功能没做"，而是**功能做了却没有任何测试**，随时可能静默回退。
+
+| 项 | 实测 | 说明 |
+|---|---|---|
+| 判定条件 | `indices.len() < 3` | 退化面（1 或 2 顶点）才报错；`n >= 3` 一律放行 |
+| 三角化方式 | `indices[1..].windows(2)`，扇心 = `indices[0]` | 3 顶点时退化为 1 个三角形，行为与旧版一致 |
+| `quad_face.obj` 实际结果 | **8 顶点 / 7 三角面** | 5 个三索引面 × 1 + 1 个四索引面 × 2 |
+
+**两处记录是错的，且方向相反：**
+
+1. 夹具注释写 `triangles = 12`（"5 quad faces x 2 + 1 bottom quad x 2"）——把 5 个**三角面**当成了四边形。真值 7。
+2. 该夹具**不是闭合立方体**：只有顶面是完整四边形，另外 5 个 `f` 行各只覆盖对应立方体面的一半（如 back 的 `f 1 4 3` 缺 v2）。因此**不能**拿 `cube.obj` 的 12 来对账。`CASE-219` 把这个不等式显式钉住，免得后人"顺手修正"。
+
+**扇形三角化的真实局限，与最初的推断相反：**
+
+- ❌ 错误推断："凹多边形 ⇒ 一定算错"。实测 L 形（顶点 0 = (0,0)）对该扇心是 **star-shaped**，扇形面积就是真值 **3.0**（真值 = 2×1 + 1×1）。
+- ✅ 真正的失败条件：**扇心看不见整个多边形**。U 形（外框 4×4，挖去 x∈[1,3]/y∈[1,4] 凹口）扇心 (0,0) 看不到凹口底部，扇形横跨缺口，真值 **10.0** 被算成 **19.0**。
+
+`CASE-220` 把这两段都固化成可执行契约：正例断言 L 形命中 3.0，负例断言 U 形**等于已知的错误值 19.0** 并附带 `assert_ne!(19.0, 10.0)`。若将来换耳切法使 U 形面积变为 10.0，那是**算法改进**，应更新期望值并解除范围声明，不是回归。
+
+**方法论教训**：我最初写的期望值直接抄了夹具注释里的"回归目标 12"，两个测试立刻变红。**没有去查真实输出就断言**，等于把文档里的错误复制成测试里的错误。绿灯/红灯本身不区分"我算对了"和"我照抄了一个错误数字"——只有回到夹具逐个 `f` 行数一遍才能。
+
 ---
 
 ## §6 签字栏
@@ -312,3 +337,4 @@ uai-tests/tests/integration_test.rs |  14 +++---
 | v0.7 | 2026-10-04 | 架构师（Mavis 接手 agent per DEC-008） | **G-14 闭环：clippy 门禁首次真正转绿**：① `81ec164` 先 `cargo clippy --fix` 应用 9 个文件的机器可修复项，再手工修余下 8 处（`0xDEADBEEF` 分隔符 ×2、`evidence.rs`/`joint.rs` 与 `lib.rs` 重复的 `dead_code` 属性、intra-doc 反引号不配对、`Some(_)`/`None` 同体分支、整型→f32 局部 allow、`_warning_placeholder` 改为真实断言）② **未放宽 workspace lint 配置**，整型→f32 用局部 `#[allow]` 并写明理由 ③ §2.1 复测表补 `dev + 81ec164` 一行（✅ exit 0 / 0 errors），§0 对应行恢复 ✅ 但注明"先前结论已撤销并重建" ④ §5 G-14 由 ❌ 改 ✅ ⑤ 四门禁同时复测：build / fmt / clippy / test **全 exit 0**，124 项测试 0 失败 —— **CI 四道门禁首次全部为绿** | 2026-10-04 G-14 收口 |
 | v0.8 | 2026-10-05 | 架构师（Mavis 接手 agent per DEC-008）—— lane 3 | **几何正确性版**：lane 3 真实 5 阶段管线并入 dev（`3261eb7`）。① §5 G-07/G-08/G-09/G-10 全部 ✅ 闭环（pipeline 实装 / 9 个空壳换真实断言 / providers 4 trait / mock-providers 4 mock）② §5 G-15 升级为**当前唯一实现层缺口**：provider 层与 pipeline 仍是两套互不相通的代码路径 ③ **新增 §5.3（G-16~G-21）**——6 项"功能在但算错了"的几何缺陷，全部由实跑验收测试暴露而非读文档发现：曲率算子收敛到 0 而非 1/r（三个解析基准现全部命中）、区域划分把没切开的移除集单划成区域（方锥体积 0 → 0.24）、度数与曲率判据在关节处反相关、PCA 不满足 D-43 顺序无关、`analyze_symmetry` 对不对称物体打 0.8（产品级假阳性）、`extract_medial_summary` 为球/立方体编造中轴 ④ **新增 §5.4** 附带发现：定半径 lat-long 直管在拓扑上是多面棱柱（环向边非结构边，故早期"度≥4"断言前提不成立）、UV 球纬向四边形严格共面（240 条共面缝是**正确判定**）、两处测试夹具按现状不可能通过、`scale_mesh` 潜伏缺陷。**全部修复均未调参掩盖，且每项都配了解析基准或独立手算对照** | 2026-10-05 lane 3 几何验收测试实跑 9 项失败 → 逐项定位根因 |
 | v0.9 | 2026-10-05 | 架构师（Mavis 接手 agent per DEC-008）—— 主 session | **G-15 部分闭环 + 文档门禁收紧**：① `df2dfba` 把 `ProviderBundle` 接入 `run_pipeline_core`，**2/4 个 trait 实接**（`LlmProvider` → 步骤 6 交叉核对、`PhysicsProvider` → 步骤 9 逐关节校验）；`VectorProvider` / `GraphProvider` 逐条给出**不接**的理由，故 G-15 记 **🟡 部分闭环**而非闭环 ② §5 G-15 行由"当前唯一实现层缺口"改写 ③ **新增 §5.5**（11 条接线决策 + 逐条对应测试名）与 **§5.6**（CI Docs job 的断链遗留）④ 修 5 处既有 intra-doc 断链，并把 `.github/workflows/ci.yml` 的 Docs job 按其自身注释的原意**收紧**为 `RUSTDOCFLAGS: -D warnings` 阻塞门禁 ⑤ 新增测试 14 项（uai-core 10 + uai-tests 4），**199 passed / 0 failed** ⑥ 两次**变异检验**证明新门禁有鉴别力，并据此发现 `test_g15_empty_bundle_matches_legacy_entry` 的结构性盲区——它的文档已改写为如实陈述边界，不再过度声明"逐字节相同" | 2026-10-05 G-15 收口 + Mavis 自驱闭环（per §0 守门） |
+| v0.10 | 2026-10-06 | 架构师（Mavis 接手 agent per DEC-008）—— 主 session | **G-11 闭合 + 两条过期台账行订正**：① **G-11 ✅ 闭环**：判定条件已是 `indices.len() < 3`，`n >= 3` 走扇形三角化；`quad_face.obj` 实测 **8 顶点 / 7 三角面**。该能力**此前零测试覆盖**（唯一相关的 `CASE-202` 只断言文件内容），已补 `CASE-219`（能解析 + 精确计数）与 `CASE-220`（扇形法边界）② **G-02 ✅ 闭环**：`9704103`（lane 1）已移除 `dtolnay/rust-toolchain@1.89.0`，现全文 `1.89` 出现 0 次且全 job 带 `Assert rustc is 1.98.x`（`git log -S` 实证，非读文件推断）③ **新增 §5.7** 记录 G-11 闭合细节与一处方法论教训 ④ 修正 `quad_face.obj` 注释头的事实错误：宣称 12 三角面且为闭合立方体，**实为 7 且非闭合**（5 个面各只覆盖一半）⑤ G-12 补注 `validate()` 非管线必经路径。测试 201 passed / 0 failed | 2026-10-06 缺口台账与代码一致性复核（G-15 收口后顺带发现的"有功能无测试"缺口） |

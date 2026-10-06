@@ -1,7 +1,7 @@
 # Universal Articulation Intelligence — 实现状态台账 (Implementation Status Ledger)
 
-> **文档 ID**: `UAI-IMPL-001` &nbsp;|&nbsp; **版本**: v0.2
-> **作成日**: 2026-10-02（v0.2 改订 2026-10-05）
+> **文档 ID**: `UAI-IMPL-001` &nbsp;|&nbsp; **版本**: v0.3
+> **作成日**: 2026-10-02（v0.2 改订 2026-10-05 / v0.3 改订 2026-10-06）
 
 **适用 IPA 过程**: プロジェクトマネジメントプロセス (Phase 1-10, 横切)
 **IPA 章节范围**: 4.1 プロジェクトマネジメント
@@ -25,6 +25,7 @@
 |---|---|---|---|
 | v0.1 | 2026-10-02 | 初版发布。基线 commit `d31549e`（main）。首轮审计建立模块实测清单、能力状态矩阵、6 项虚高声明记录 | Mavis (l4) |
 | v0.2 | 2026-10-05 | **新增 §5.12**：Provider 接线 G-15 记为**部分闭环**（2/4 个 trait 实接，`VectorProvider` / `GraphProvider` 逐条给出不接的理由），附 199 项测试与 2 次变异检验的实测数据；连带记录 5 处 intra-doc 断链修复与 CI Docs job 收紧为 `-D warnings`。§0.3 代码基线由 `d31549e` 更新为 `df2dfba`（dev） | 架构师（Mavis 接手 agent per DEC-008） |
+| v0.3 | 2026-10-06 | **闭合两条"已过期"台账行**：① §5.5 G-11（n-gon）——判定条件已是 `< 3` 而非 `!= 3`，`quad_face.obj` 实测 **8 顶点 / 7 三角面**；该能力此前**零测试覆盖**，已补 `CASE-219` / `CASE-220` ② §5.7 G-02（CI 工具链分裂）——`9704103` 已移除 `dtolnay/rust-toolchain@1.89.0`，全文 `1.89` 出现 0 次（git log 实证）。另修正 `quad_face.obj` 注释头的事实错误（宣称 12 三角面且为闭合立方体，实为 7 且**非闭合**） | 架构师（Mavis 接手 agent per DEC-008）——G-11 收口 |
 
 ### 0.2 承認
 
@@ -184,12 +185,18 @@
   连带说明：`docs/06-mock-testing/*` 的设计稿身份**不变**，mock 落地不等于该册转正。
 - **登记为**: `RGS-SPEC-P0P1-FIX.md` G-10
 
-### 5.5 OBJ 解析器拒绝 n-gon
+### 5.5 ~~OBJ 解析器拒绝 n-gon~~ ✅ 已闭环（2026-10-06，闭合 G-11）
 
-- **现实**: `mesh.rs:429-438` 对索引数 != 3 的 `f` 行直接返回 `FileReadError`。
-- **夹具**: `tests/fixtures/quad_face.obj` 已就位 (1 个 4 索引面), 作为该限制的可见标记。
-- **注意**: `uai-tests` **故意不写**"quad_face.obj 解析失败"的断言 ——
-  n-gon 支持在途, 固化失败会造成假失败。限制由本节文字承载。
+- **原记载（已不成立）**: "`mesh.rs:429-438` 对索引数 != 3 的 `f` 行直接返回 `FileReadError`"，
+  且"`uai-tests` 故意不写解析断言"。
+- **现状**: 判定条件已改为 `indices.len() < 3`（仅退化面报错），`n >= 3` 走扇形三角化
+  `indices[1..].windows(2)`。实测 `quad_face.obj` → **8 顶点 / 7 三角面**
+  （5 个三索引面 × 1 + 1 个四索引面 × 2）。
+- **曾是一处"有功能无测试"的缺口**: 唯一相关的 `CASE-202` 只断言夹具文件内容稳定。
+  已补 `CASE-219`（能解析 + 精确计数）与 `CASE-220`（扇形法的真实局限）。
+- **扇形法的边界（不是"凹面就错"）**: L 形对扇心 star-shaped ⇒ 面积命中真值 3.0；
+  真正的失败条件是**扇心不可见** —— U 形真值 10.0 被算成 19.0。详见
+  `RGS-SPEC-P0P1-FIX.md` §5.7。
 - **登记为**: `RGS-SPEC-P0P1-FIX.md` G-11
 
 ### 5.6 重复顶点检测为 O(V²)
@@ -198,14 +205,14 @@
 - **影响**: 超过约 5K 顶点后 `Mesh::validate()` 出现二次方级劣化。
 - **登记为**: `RGS-SPEC-P0P1-FIX.md` G-12
 
-### 5.7 CI 工具链与仓库 MSRV 分裂
+### 5.7 ~~CI 工具链与仓库 MSRV 分裂~~ ✅ 已闭环（2026-10-06，闭合 G-02）
 
-- **现实**: `rust-toolchain.toml` 锁 `channel = "1.98"`, 根 `Cargo.toml:14` 声明 `rust-version = "1.98"`;
-  而 `.github/workflows/ci.yml` 的 **3 个 job 全部** pin 在 `dtolnay/rust-toolchain@1.89.0`
-  (`ci.yml:20` lint / `ci.yml:32` test / `ci.yml:42` build)。
-- **影响**: CI 三个 job 均在 1.89 下运行, 与本仓 MSRV 1.98 冲突。
-- **责任**: lane 1 修复中。本台账仅登记事实, 不代为修改 CI。
-- **登记为**: `RGS-SPEC-P0P1-FIX.md` G-13 之外的既有缺口 G-02
+- **原记载（已不成立）**: "`ci.yml` 的 3 个 job 全部 pin 在 `dtolnay/rust-toolchain@1.89.0`"。
+- **现状**: `git log -S "dtolnay/rust-toolchain@1.89.0" -- .github/workflows/ci.yml` 定位到
+  `9704103`（lane 1）移除该 pin。现 `ci.yml` 全部 job 带 `Assert rustc is 1.98.x` 断言，
+  全文 `1.89` 出现 **0** 次；`msrv` job 另用 `rustup toolchain install 1.98.0` +
+  `cargo +1.98.0 build --workspace` 独立复核 MSRV。
+- **登记为**: `RGS-SPEC-P0P1-FIX.md` G-02
 
 ### 5.8 附带发现: `NonFiniteCoordinate` 警告不可达
 
