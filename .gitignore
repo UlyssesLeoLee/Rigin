@@ -39,3 +39,7 @@ Thumbs.db
 # 防止备份文件 / 跨项目脚本误入 commit (per 2026-08-26 17:03 1.98 升版留档)
 /_archive/
 *.bak
+
+# GitHub wiki 本地工作副本 (独立 git 仓, 源码在 wiki/ 目录)
+/.wiki-work/
+
