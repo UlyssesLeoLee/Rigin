@@ -1,0 +1,30 @@
+# Universal GemArc 5D Design Atlas v10.0 — 交付冻结清单 (SHA256)
+# 生成时间: 2026-10-24（对抗式审核 + 调优收敛后）
+# 用途: 固定本次交付的字节快照。任何后续修改都会改变下列摘要，需重新走一轮验收。
+# 覆盖: 验收修正 + 目标工程代码调优 + 对抗审核 10 项发现修复 + 目录布局 MUST 合规 + CI 门禁转绿
+# 文件数: 24（不含本清单自身）
+
+eec9e076e3646cb93aa0d771501f69cff4205b01f540b6e9ac2c2f1e79c818d9  00-source/0D-Existence-Assessment.md
+c3e0f9fff6c73a035c1e3a9552e3803300da6db5a3229e182a8653ef272c4b81  00-source/Implementation-Gate-Audit.md
+fc6ed021b092da6fe416b9fdea39194c47f4418d8761958ae4aa74648163fc0a  00-source/Source-and-Revision-Ledger.md
+cea228376412e52a112ecbd048e3fa0269ca634587e38f5108f420db49b83a3d  01-input/Input-Profile.md
+6dbe6f2ffb613c82f99a54471c8167d2ca8ca7ee1ac21d27d8bf9072928cd55e  01-requirements/Requirement-Contract-and-Trace.md
+82b10ef315af02df152ee65397921a03a37e35e6f18c6916a4f8a8d3bb2ed118  02-ia/Information-Placement-Matrix.md
+d2a71b504e80a15d6e5ba3cc60c4aebcb4d39fadb54d47ea0781ecdbeddf858c  03-model/Canonical-Engineering-Model.md
+52342e3774b703e5b04e32cc8103b49e4480695f882167fde13298a091c10df4  04-dimensions/D1-Prompt.md
+fa60c2aeef4a2378315ba8d904391523b2baa895de0bf05a868f969a8d1132ed  04-dimensions/D2-Canvas-and-Diagrams.md
+b037ccf73819c1ce512c658516d144aa902c37f531a832f8af2a0d7a1a782009  04-dimensions/D2-Process-Animation.md
+868c55e02f0c65b90eacfd49ed7b779fcbe12494ac14d9a91dd52b01ede07ab7  04-dimensions/D3-Spatial-Graph.md
+5da7d9d42610a4a250e6d9e83fa22688deb28fb2acc84101d9ca0d0398c53ed2  04-dimensions/D4-Dynamic-Cases.md
+822121f7cff81ffbf66b7ace2d2dc8bdd47c30bc8afeb5c7509f64c3b15f7cab  04-dimensions/D5-Causal-Lab.md
+8dfbb10f9702f6573999eaa676bcf397a3aca1add32758dc06a52d8e3c726f5d  04-dimensions/Dimension-Dependency-Contract.md
+6e84c7186a1cae25a13d2c55d25ced64de47a64662ee5718b09671f0d81f5565  05-prototype/Prototype-Workbench.md
+5bb39c201f18908d5c1d5e50bca6ab77414557fa6a05b147a5c841ecfed78430  06-truth/Truth-and-Source-Guard.md
+bd35475eb042f32e9e3375c3ca343a0359ec3f464b49da16c6008e0784b2bc35  07-delivery/Artifact-Contract-and-Build-Phases.md
+998e6f1693a3c97a7a950b85b1fc2cfb7fc4f75e1ad60d6e5ff80354db51a270  08-governance/Task-Scope-and-Git-Governance.md
+f0bbec1890a55661130dcc799ed3c0ea627560dbd26a759f4537646f58da5f33  09-design-system/Design-System-Contract.md
+aacbccfbf238d2f58901d71fbbb647fcf5dc0c0f23085f6bb752ec262293e4a6  10-handoff/Technology-Standard-and-AI-Handoff.md
+8bed3312c8bf1a87d11da08d7fec88292030f5372d4e472e01fd24b81b808fc7  ADVERSARIAL_AUDIT.md
+429aa44b2c1ddbda9868142c6aaad0f857ccad9b47ae00120ec437cd0e3c425b  BACKLOG.md
+0220d5af18258bb275c963588e20823dfc9b734e62796495f6274d11a8a270a8  QA_FINAL.md
+ee5084fcb051b28a1fad64cbbc4a054c4cd0742866f707767518c1244e00acb0  README.md

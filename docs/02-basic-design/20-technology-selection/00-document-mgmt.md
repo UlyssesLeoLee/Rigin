@@ -1,6 +1,6 @@
 # §0. 文档管理信息
 
-> 📄 **来源**: `UAI-TECH-001 §0` ([返回原文](../02-basic-design/UAI-Technology-Selection.md))  
+> 📄 **来源**: `UAI-TECH-001 §0` ([返回原文](../UAI-Technology-Selection.md))  
 > 📑 **所属文档**: Universal Articulation Intelligence — 技术选型书  
 > ➡️ 下一节: [01-purpose](01-purpose.md)
 

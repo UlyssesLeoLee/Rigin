@@ -1,6 +1,6 @@
 # §15. 文档与示例
 
-> 📄 **来源**: `UAI-TECH-001 §15` ([返回原文](../02-basic-design/UAI-Technology-Selection.md))  
+> 📄 **来源**: `UAI-TECH-001 §15` ([返回原文](../UAI-Technology-Selection.md))  
 > 📑 **所属文档**: Universal Articulation Intelligence — 技术选型书  
 > ⬅️ 上一节: [14-cicd-quality-gates](14-cicd-quality-gates.md) | ➡️ 下一节: [16-dependency-management](16-dependency-management.md)
 

@@ -1,6 +1,6 @@
 # §19. 与既有设计文档的关联
 
-> 📄 **来源**: `UAI-TECH-001 §19` ([返回原文](../02-basic-design/UAI-Technology-Selection.md))  
+> 📄 **来源**: `UAI-TECH-001 §19` ([返回原文](../UAI-Technology-Selection.md))  
 > 📑 **所属文档**: Universal Articulation Intelligence — 技术选型书  
 > ⬅️ 上一节: [18-adr](18-adr.md) | ➡️ 下一节: [20-self-review](20-self-review.md)
 

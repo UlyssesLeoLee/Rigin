@@ -1,6 +1,6 @@
 # §6. 核心语言选型
 
-> 📄 **来源**: `UAI-TECH-001 §6` ([返回原文](../02-basic-design/UAI-Technology-Selection.md))  
+> 📄 **来源**: `UAI-TECH-001 §6` ([返回原文](../UAI-Technology-Selection.md))  
 > 📑 **所属文档**: Universal Articulation Intelligence — 技术选型书  
 > ⬅️ 上一节: [05-selection-principles](05-selection-principles.md) | ➡️ 下一节: [07-runtime-libraries](07-runtime-libraries.md)
 

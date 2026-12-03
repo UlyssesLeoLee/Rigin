@@ -1,0 +1,40 @@
+# Mock Provider 场景资产 (YAML)
+#
+# 依 UAI-MOCK-001 §C.1-§C.3 的字段级配置。
+# 本文件是**测试资产**：集中存放在 fixtures/ 目录，不进产品代码。
+#
+# 语义约定:
+# - 未知字段/未知 mode 一律**报错**(deny_unknown_fields)，不得静默忽略
+# - `preset_overall_pass` 缺省为 false（保守）——未声明即"未通过"
+scenarios:
+  normal:
+    mode: normal
+    preset_self_confidence: 0.8
+    preset_hypotheses:
+      - id: h1
+        dsl: "module main {}"
+        self_confidence: 0.9
+        is_primary: true
+      - id: h2
+        dsl: "module alt {}"
+        self_confidence: 0.4
+        is_primary: false
+  timeout:
+    mode: timeout
+  unparsable:
+    mode: unparsable_dsl
+  physics_fail:
+    preset_penetration: true
+    preset_stretching_score: 0.9
+    preset_joint_instability_score: 0.1
+    preset_overall_pass: false
+  vector:
+    preset_candidates:
+      - reference: "ref-a"
+        score: 0.9
+      - reference: "ref-b"
+        score: 0.3
+  graph:
+    preset_matches:
+      - reference: "sub-1"
+        score: 0.8

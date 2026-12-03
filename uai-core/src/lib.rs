@@ -18,12 +18,12 @@
 //!
 //! - **Rust 优先**: 仅 `unsafe` 由第三方 crate 内部使用
 //! - **thiserror 错误**: 库内用 `UaiError` 枚举 (ADR-005)
-//! - **同步执行**: PoC 阶段无 tokio (ADR-006); rayon 局部并行
-//! - **确定性**: BTreeMap 而非 HashMap (D-43)
+//! - **同步执行**: `PoC` 阶段无 tokio (ADR-006); rayon 局部并行
+//! - **确定性**: `BTreeMap` 而非 `HashMap` (D-43)
 //!
-//! ## PoC 退出准则
+//! ## `PoC` 退出准则
 //!
-//! AC-01 (结构证据生成) 通过即视为 PoC 阶段退出, 详见 `UAI-ST-001 §7`。
+//! AC-01 (结构证据生成) 通过即视为 `PoC` 阶段退出, 详见 `UAI-ST-001 §7`。
 
 #![warn(missing_docs)]
 #![deny(rust_2018_idioms)]
@@ -38,11 +38,15 @@ pub mod skeleton;
 pub mod topology;
 
 // 预留 (PoC 后续实现)
-#[allow(dead_code)]
+// 注意: 各模块文件内部已带 `#![allow(dead_code)]`,
+// 此处**不再**重复标注 (clippy::duplicated_attributes)
 pub mod evidence;
-#[allow(dead_code)]
 pub mod joint;
 
 pub use error::{ErrorCategory, UaiError};
 pub use mesh::{Aabb, Mesh, MeshFormat, MeshInput, MeshSource, Triangle, Vec3};
 pub use pipeline::{run_pipeline, PipelineConfig};
+pub use providers::{
+    DslCandidate, GraphProvider, LlmError, LlmProvider, MotionProbe, PhysicsError, PhysicsProvider,
+    RigHypothesis, ScoredRef, SubgraphQuery, ValidationMetrics, VectorProvider,
+};

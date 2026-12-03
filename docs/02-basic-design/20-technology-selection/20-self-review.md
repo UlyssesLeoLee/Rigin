@@ -1,6 +1,6 @@
 # §20. 自评 (Self-Review)
 
-> 📄 **来源**: `UAI-TECH-001 §20` ([返回原文](../02-basic-design/UAI-Technology-Selection.md))  
+> 📄 **来源**: `UAI-TECH-001 §20` ([返回原文](../UAI-Technology-Selection.md))  
 > 📑 **所属文档**: Universal Articulation Intelligence — 技术选型书  
 > ⬅️ 上一节: [19-cross-references](19-cross-references.md)
 

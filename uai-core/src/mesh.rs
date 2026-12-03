@@ -4,7 +4,7 @@
 //!
 //! ## 公开 API
 //!
-//! - [`Mesh::parse`] — 解析 MeshInput
+//! - [`Mesh::parse`] — 解析 `MeshInput`
 //! - [`Mesh::aabb`] — 计算 AABB
 //! - [`Mesh::validate`] — 完整性验证
 //! - [`Mesh::triangle_count`] / [`Mesh::vertex_count`]
@@ -41,7 +41,7 @@ pub enum MeshSource {
 
 /// Mesh 文件格式
 ///
-/// PoC 阶段仅支持 OBJ; GLTF/FBX 推迟到 V1+ (QA-27)。
+/// `PoC` 阶段仅支持 OBJ; GLTF/FBX 推迟到 V1+ (QA-27)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum MeshFormat {
     /// Wavefront OBJ
@@ -97,7 +97,7 @@ pub enum LengthUnit {
 pub struct MeshInput {
     /// 数据来源
     pub source: MeshSource,
-    /// 文件格式 (PoC: 必须为 OBJ)
+    /// 文件格式 (`PoC`: 必须为 OBJ)
     pub format: MeshFormat,
     /// 坐标系
     pub coord_system: CoordSystem,
@@ -116,7 +116,7 @@ impl MeshInput {
         })?;
         let format =
             MeshFormat::from_extension(ext).ok_or_else(|| UaiError::InvalidMeshFormat {
-                format: format!("unsupported extension: .{}", ext),
+                format: format!("unsupported extension: .{ext}"),
             })?;
         Ok(Self {
             source: MeshSource::File(path),
@@ -146,6 +146,26 @@ impl Triangle {
     /// 新建三角面
     pub const fn new(v0: Vec3, v1: Vec3, v2: Vec3) -> Self {
         Self { v0, v1, v2 }
+    }
+
+    /// 计算法向 (边叉积, **未归一化**; 长度 = 2×面积)
+    ///
+    /// `UAI-Logic-Design` §4.1/§4.3 的面法向计算基准。
+    pub fn normal(&self) -> Vec3 {
+        let edge1 = self.v1 - self.v0;
+        let edge2 = self.v2 - self.v0;
+        edge1.cross(&edge2)
+    }
+
+    /// 计算**单位**法向; 退化面返回 `None`
+    pub fn unit_normal(&self) -> Option<Vec3> {
+        let n = self.normal();
+        let len = n.norm();
+        if len > f32::EPSILON {
+            Some(n / len)
+        } else {
+            None
+        }
     }
 
     /// 计算面积 (叉积长度 / 2)
@@ -246,7 +266,7 @@ impl Mesh {
         for (i, v) in vertices.iter().enumerate() {
             if !v.iter().all(|x| x.is_finite()) {
                 return Err(UaiError::NumericalInstability {
-                    context: format!("vertex {} has non-finite coordinate", i),
+                    context: format!("vertex {i} has non-finite coordinate"),
                 });
             }
         }
@@ -452,7 +472,7 @@ impl Mesh {
                                 path: format!("OBJ line {}", line_no + 1),
                                 source: io::Error::new(
                                     io::ErrorKind::InvalidData,
-                                    format!("vertex index {} out of range", i),
+                                    format!("vertex index {i} out of range"),
                                 ),
                             })
                     };
@@ -461,10 +481,8 @@ impl Mesh {
                     let v2 = lookup(indices[2])?;
                     triangles.push(Triangle::new(v0, v1, v2));
                 }
-                Some(_) => {
-                    // 忽略 vt/vn/g/s/o/mtllib/usemtl 等
-                }
-                None => {}
+                // 忽略 vt/vn/g/s/o/mtllib/usemtl 等
+                _ => {}
             }
         }
 
@@ -481,10 +499,25 @@ impl Mesh {
 mod tests {
     use super::*;
     use crate::ErrorCategory;
+    use std::path::Path;
+
+    /// 测试资产路径（**不依赖当前工作目录**）
+    ///
+    /// 夹具统一存放在仓库根的 `tests/fixtures/`（测试资产集中一处，不进产品代码），
+    /// 但**相对路径 `"../tests/..."` 依赖 CWD**——`cargo test` 在别的目录
+    /// （或 IDE 手动跑单测）会解析到错误位置。改用编译期已知的
+    /// `CARGO_MANIFEST_DIR` 锚定，与运行目录无关。
+    fn fixture(name: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("tests")
+            .join("fixtures")
+            .join(name)
+    }
 
     #[test]
     fn test_parse_obj_cube() {
-        let input = MeshInput::from_file("../tests/fixtures/cube.obj").unwrap();
+        let input = MeshInput::from_file(fixture("cube.obj")).unwrap();
         let mesh = Mesh::parse(&input).unwrap();
         assert_eq!(mesh.vertex_count(), 8);
         assert_eq!(mesh.triangle_count(), 12);
@@ -492,7 +525,7 @@ mod tests {
 
     #[test]
     fn test_parse_obj_tetrahedron() {
-        let input = MeshInput::from_file("../tests/fixtures/tetrahedron.obj").unwrap();
+        let input = MeshInput::from_file(fixture("tetrahedron.obj")).unwrap();
         let mesh = Mesh::parse(&input).unwrap();
         assert_eq!(mesh.vertex_count(), 4);
         assert_eq!(mesh.triangle_count(), 4);
@@ -500,7 +533,7 @@ mod tests {
 
     #[test]
     fn test_parse_obj_file_not_found() {
-        let input = MeshInput::from_file("../tests/fixtures/nonexistent.obj").unwrap();
+        let input = MeshInput::from_file(fixture("nonexistent.obj")).unwrap();
         let err = Mesh::parse(&input).unwrap_err();
         assert!(matches!(err, UaiError::FileNotFound { .. }));
         assert_eq!(err.code(), "UAI-E-4001");
@@ -522,7 +555,7 @@ mod tests {
 
     #[test]
     fn test_aabb_cube() {
-        let input = MeshInput::from_file("../tests/fixtures/cube.obj").unwrap();
+        let input = MeshInput::from_file(fixture("cube.obj")).unwrap();
         let mut mesh = Mesh::parse(&input).unwrap();
         let aabb = mesh.aabb();
         // cube 顶点都在 [-0.5, 0.5]
@@ -579,21 +612,16 @@ mod tests {
 
     #[test]
     fn test_mesh_validate_cube_clean() {
-        let input = MeshInput::from_file("../tests/fixtures/cube.obj").unwrap();
+        let input = MeshInput::from_file(fixture("cube.obj")).unwrap();
         let mesh = Mesh::parse(&input).unwrap();
         let warnings = mesh.validate();
         // 干净的 cube 应该没有警告 (顶点有重复因 [-0.5,-0.5,-0.5] 等唯一)
-        assert_eq!(
-            warnings.len(),
-            0,
-            "expected no warnings, got {:?}",
-            warnings
-        );
+        assert_eq!(warnings.len(), 0, "expected no warnings, got {warnings:?}");
     }
 
     #[test]
     fn test_filter_degenerate() {
-        let input = MeshInput::from_file("../tests/fixtures/cube.obj").unwrap();
+        let input = MeshInput::from_file(fixture("cube.obj")).unwrap();
         let mesh = Mesh::parse(&input).unwrap();
         let filtered = mesh.filter_degenerate(1e-12).unwrap();
         // cube 没有退化三角面
@@ -610,10 +638,10 @@ mod tests {
     ///
     /// per UAI-UT-001 §MOD-001 CASE-001
     /// 已知缺口: 设计书期望 ≥100 顶点 / ≥200 面; 现有 fixture cube.obj (8v/12t)
-    /// 仍可作为最小 happy-path 等价验证 (vertex_count + triangle_count + name 字段)
+    /// 仍可作为最小 happy-path 等价验证 (`vertex_count` + `triangle_count` + name 字段)
     #[test]
     fn test_case_001_obj_parse_happy_path() {
-        let input = MeshInput::from_file("../tests/fixtures/cube.obj").unwrap();
+        let input = MeshInput::from_file(fixture("cube.obj")).unwrap();
         let mesh = Mesh::parse(&input).expect("cube.obj must parse");
         assert_eq!(mesh.vertex_count(), 8);
         assert_eq!(mesh.triangle_count(), 12);
@@ -628,7 +656,7 @@ mod tests {
     ///
     /// per UAI-UT-001 §MOD-001 CASE-002
     /// 已知缺口: GLTF/FBX 实装在 V1+ (mesh.rs `Mesh::parse` 对 GLTF/FBX 返回
-    /// `InvalidMeshFormat`); PoC 阶段验证"格式识别 + 拒绝"等价路径
+    /// `InvalidMeshFormat`); `PoC` 阶段验证"格式识别 + 拒绝"等价路径
     #[test]
     fn test_case_002_glb_format_detection_poc_rejects() {
         // FormatDetector: glb 扩展名识别为 GLTF
@@ -646,22 +674,22 @@ mod tests {
         assert_eq!(err.code(), "UAI-E-1001");
     }
 
-    /// UAI-UT-CASE-003: FormatDetector 拒绝不支持格式
+    /// UAI-UT-CASE-003: `FormatDetector` 拒绝不支持格式
     ///
     /// per UAI-UT-001 §MOD-001 CASE-003
-    /// FormatDetector 阶段 (.png) → InvalidMeshFormat
+    /// `FormatDetector` 阶段 (.png) → `InvalidMeshFormat`
     #[test]
     fn test_case_003_format_detector_rejects_png() {
         // 1) from_extension 直接拒绝 png
         assert_eq!(MeshFormat::from_extension("png"), None);
         assert_eq!(MeshFormat::from_extension("jpg"), None);
         // 2) MeshInput::from_file 链路返回 InvalidMeshFormat
-        let err = MeshInput::from_file("../tests/fixtures/dummy.png").unwrap_err();
+        let err = MeshInput::from_file(fixture("dummy.png")).unwrap_err();
         assert!(matches!(err, UaiError::InvalidMeshFormat { .. }));
         assert_eq!(err.code(), "UAI-E-1001");
     }
 
-    /// UAI-UT-CASE-004: 非流形边比例超阈值拒绝 (module_skeleton)
+    /// UAI-UT-CASE-004: 非流形边比例超阈值拒绝 (`module_skeleton`)
     ///
     /// per UAI-UT-001 §MOD-001 CASE-004
     /// 已知缺口: 现有 `Mesh::validate` 不检测非流形边 (manifold ratio 校验在
@@ -670,7 +698,7 @@ mod tests {
     #[test]
     fn test_case_004_module_skeleton_non_manifold() {
         // (1) validate API 形状: 接受 &self → Vec<MeshWarning>
-        let input = MeshInput::from_file("../tests/fixtures/cube.obj").unwrap();
+        let input = MeshInput::from_file(fixture("cube.obj")).unwrap();
         let mesh = Mesh::parse(&input).unwrap();
         let _warnings: Vec<MeshWarning> = mesh.validate();
         // (2) 未来 IngestError::IntegrityViolation 对应的 UaiError 变体可枚举
@@ -685,8 +713,8 @@ mod tests {
     /// UAI-UT-CASE-005: 退化三角形存在但通过警告 (edge)
     ///
     /// per UAI-UT-001 §MOD-001 CASE-005
-    /// 构造含 1 个共线退化 triangle 的 mesh, validate() 应返回
-    /// MeshWarning::DegenerateTriangle, 不阻断 (Ok 路径)
+    /// 构造含 1 个共线退化 triangle 的 mesh, `validate()` 应返回
+    /// `MeshWarning::DegenerateTriangle`, 不阻断 (Ok 路径)
     #[test]
     fn test_case_005_degenerate_triangle_warning() {
         // 2 个正常顶点 + 1 个共线 (退化) 三角形
@@ -706,15 +734,14 @@ mod tests {
             .count();
         assert!(
             degenerate_count >= 1,
-            "expected >=1 DegenerateTriangle warning, got {:?}",
-            warnings
+            "expected >=1 DegenerateTriangle warning, got {warnings:?}"
         );
         // 不阻断: validate 仍返回 Ok 路径 (Vec, 无 Result 包装)
         // 警告条数应 >= 1 但 mesh 仍可使用
         assert!(!warnings.is_empty());
     }
 
-    /// UAI-UT-CASE-006: 孤立顶点存在但通过警告 (module_skeleton)
+    /// UAI-UT-CASE-006: 孤立顶点存在但通过警告 (`module_skeleton`)
     ///
     /// per UAI-UT-001 §MOD-001 CASE-006
     /// 已知缺口: 现有 `Mesh::validate` 检测退化/重复顶点, 不直接检测孤立顶点
@@ -722,29 +749,29 @@ mod tests {
     /// 干净 mesh 通过 validate (等价 "孤立顶点 = 0 → 无警告" 负向断言)
     #[test]
     fn test_case_006_module_skeleton_isolated_vertex() {
-        let input = MeshInput::from_file("../tests/fixtures/cube.obj").unwrap();
+        let input = MeshInput::from_file(fixture("cube.obj")).unwrap();
         let mesh = Mesh::parse(&input).unwrap();
         let warnings = mesh.validate();
         // cube 顶点全部被引用, 无孤立 → 现有 validate 应无警告
         assert_eq!(
             warnings.len(),
             0,
-            "clean cube should have 0 warnings, got {:?}",
-            warnings
+            "clean cube should have 0 warnings, got {warnings:?}"
         );
     }
 
-    /// UAI-UT-CASE-007: 超大小限制拒绝 (module_skeleton)
+    /// UAI-UT-CASE-007: 超大小限制拒绝 (`module_skeleton`)
     ///
     /// per UAI-UT-001 §MOD-001 CASE-007
-    /// 已知缺口: 现有 mesh.rs 无 size limit 校验; UaiError 暂无
-    /// SizeLimitExceeded 变体 (V1+ IntegrityValidator 阶段实装);
+    /// 已知缺口: 现有 mesh.rs 无 size limit 校验; `UaiError` 暂无
+    /// `SizeLimitExceeded` 变体 (V1+ `IntegrityValidator` 阶段实装);
     /// 此处仅断言 mesh 构造对极端规模输入仍返回有效 Result (不 panic)
     #[test]
     fn test_case_007_module_skeleton_size_limit() {
         // (1) 大规模 mesh 构造应可成功 (5000 顶点, PoC 上限内)
-        let vertices: Vec<Vec3> = (0..100)
-            .map(|i| Vec3::new(i as f32 * 0.01, 0.0, 0.0))
+        let vertices: Vec<Vec3> = (0..100u16)
+            .map(|i| f32::from(i) * 0.01)
+            .map(|x| Vec3::new(x, 0.0, 0.0))
             .collect();
         let triangles: Vec<Triangle> = (0..99)
             .map(|i| Triangle::new(vertices[i], vertices[i + 1], vertices[0]))
@@ -752,13 +779,13 @@ mod tests {
         let mesh = Mesh::new(vertices, triangles);
         assert!(mesh.is_ok(), "100v/99t mesh should construct");
         // (2) MeshWarning 枚举可扩展 (V1+ 将新增 SizeLimitExceeded 变体)
-        let _warning_placeholder = MeshWarning::NonFiniteCoordinate { vertex_index: 0 };
+        let _ = MeshWarning::NonFiniteCoordinate { vertex_index: 0 };
     }
 
     /// UAI-UT-CASE-008: 空文件输入处理 (edge)
     ///
     /// per UAI-UT-001 §MOD-001 CASE-008
-    /// 空 OBJ (0 顶点 0 三角面) → EmptyMesh 错误, 不 panic
+    /// 空 OBJ (0 顶点 0 三角面) → `EmptyMesh` 错误, 不 panic
     #[test]
     fn test_case_008_empty_obj_returns_empty_mesh() {
         let input = MeshInput {
@@ -773,12 +800,12 @@ mod tests {
         // 不 panic 已隐式验证 (panic 会让 test 失败)
     }
 
-    /// UAI-UT-CASE-009: 资产类型标签不匹配 (module_skeleton)
+    /// UAI-UT-CASE-009: 资产类型标签不匹配 (`module_skeleton`)
     ///
     /// per UAI-UT-001 §MOD-001 CASE-009
-    /// 已知缺口: MeshInput 不区分 StaticMesh/PointCloud/Animation
-    /// (UAI-Logic-Design §4.1 阶段, 类型标签在 IngestResultEmitter 引入);
-    /// PoC 阶段 MeshFormat 枚举即可作为"类型标签"等价, 验证
+    /// 已知缺口: `MeshInput` 不区分 StaticMesh/PointCloud/Animation
+    /// (UAI-Logic-Design §4.1 阶段, 类型标签在 `IngestResultEmitter` 引入);
+    /// `PoC` 阶段 `MeshFormat` 枚举即可作为"类型标签"等价, 验证
     /// OBJ/GLTF/FBX 互斥性
     #[test]
     fn test_case_009_module_skeleton_type_mismatch() {

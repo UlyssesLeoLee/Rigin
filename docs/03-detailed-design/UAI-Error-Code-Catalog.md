@@ -159,7 +159,7 @@
 | `UAI-E-5003` | `ConfigFileNotFound` | Warning | 配置文件不存在 | 使用默认值, 记录 |
 | `UAI-E-5010` | `UnsupportedProvider` | Error | Provider 配置不支持 | 终止处理, 列出支持列表 |
 | `UAI-E-5020` | `SeedMissing` | Warning | 随机种子未设置 | 使用默认 `0xDEADBEEF` |
-
+| `UAI-E-5021` | `ConfigParseError` | Error | 配置文件解析失败 (YAML 语法错误或**未知字段**) | 终止处理, 显示字段名 |
 ### 6.6 Internal (9xxx)
 
 | 错误码 | 名称 | 严重度 | 描述 | 恢复策略 |
@@ -281,10 +281,15 @@ impl From<serde_json::Error> for UaiError {
 **完整性**: ✓ 30+ 错误码覆盖 6 大类
 **可扩展性**: ✓ 编号段预留 (1xxx / 2xxx / 3xxx / 4xxx / 5xxx / 9xxx)
 **可操作性**: ✓ 每个错误码有严重度 + 恢复策略
-**下一步**: PoC 实施时按本目录创建 `UaiError` enum；任何新错误先登记
+**实装状态 (2026-10-24)**: `UaiError` enum 已存在于 `uai-core/src/error.rs`，当前实装 **9 个变体**
+（`UAI-E-1001/1002/1003/1004/2030/4001/4003/9001/9003`）。其中 `UAI-E-2030 SkeletonGenerationFailed`
+于 2026-10-24 补齐（**目录早已登记、此前代码缺失**），并使 `run_pipeline` 不再以 `EmptyMesh` 表达"未实现"。
+其余错误码按 §9 流程在实现时逐个补入。
 
 ## 11. 修订履历
 
 | 版本 | 日期 | 变更 | 作成者 |
 |---|---|---|---|
 | v0.1 | 2026-08-20 | 初版：30+ 错误码覆盖 6 大类 | Mavis |
+| v0.2 | 2026-10-24 | `UAI-E-2030 SkeletonGenerationFailed` 由「目录已登记 / 代码缺失」补齐为**已实装**（`uai-core/src/error.rs`）；§10 增记当前实装变体清单 | Mavis |
+| v0.3 | 2026-10-24 | 3xxx Provider 段（3010/3011/3012/3020/3021）与 5xxx `UAI-E-5021 ConfigParseError` **在代码中实装**（`uai-core/src/error.rs` + `uai-mock-providers`）；此前「UAI-E-1020 JsonParseError」被误用于 YAML 解析，已改用 5021 | Mavis |

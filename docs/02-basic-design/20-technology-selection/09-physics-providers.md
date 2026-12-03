@@ -1,6 +1,6 @@
 # §9. 物理仿真 Provider 选型
 
-> 📄 **来源**: `UAI-TECH-001 §9` ([返回原文](../02-basic-design/UAI-Technology-Selection.md))  
+> 📄 **来源**: `UAI-TECH-001 §9` ([返回原文](../UAI-Technology-Selection.md))  
 > 📑 **所属文档**: Universal Articulation Intelligence — 技术选型书  
 > ⬅️ 上一节: [08-geometry-topology-math](08-geometry-topology-math.md) | ➡️ 下一节: [10-knowledge-providers](10-knowledge-providers.md)
 

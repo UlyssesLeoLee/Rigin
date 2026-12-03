@@ -16,8 +16,9 @@ name = "uai-cli"
 path = "src/main.rs"
 
 [dependencies]
+# 只依赖 uai-core（UAI-API-Reference:67「uai-cli 只依赖 uai-core」）。
+# uai-mock-providers 曾在 2026-10-24 之前被声明但零引用，已移除。
 uai-core = { path = "../uai-core" }
-uai-mock-providers = { path = "../uai-mock-providers" }
 
 clap = { workspace = true }
 anyhow = { workspace = true }

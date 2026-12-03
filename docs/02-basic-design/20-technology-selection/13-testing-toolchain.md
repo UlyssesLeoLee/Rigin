@@ -1,6 +1,6 @@
 # §13. 测试工具链选型
 
-> 📄 **来源**: `UAI-TECH-001 §13` ([返回原文](../02-basic-design/UAI-Technology-Selection.md))  
+> 📄 **来源**: `UAI-TECH-001 §13` ([返回原文](../UAI-Technology-Selection.md))  
 > 📑 **所属文档**: Universal Articulation Intelligence — 技术选型书  
 > ⬅️ 上一节: [12-parallelism](12-parallelism.md) | ➡️ 下一节: [14-cicd-quality-gates](14-cicd-quality-gates.md)
 

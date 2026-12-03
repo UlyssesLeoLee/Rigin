@@ -1,4 +1,4 @@
-//! # 统一错误类型 (UaiError)
+//! # 统一错误类型 (`UaiError`)
 //!
 //! 所有公开 API 失败时返回 `UaiError`。详见 `UAI-ERR-001` (30+ 错误码, 6 大类)。
 //!
@@ -55,6 +55,14 @@ pub enum UaiError {
     #[error("[UAI-E-1004] Duplicate vertex at {position:?} (count={count})")]
     DuplicateVertex { position: [f64; 3], count: u32 },
 
+    // ===== Topology (2xxx) =====
+    /// [UAI-E-2030] 骨架生成失败
+    ///
+    /// 目录已登记但此前**代码中缺失**的变体（见 `UAI-Error-Code-Catalog` §2xxx）。
+    /// 语义边界：表示"骨架未能产出"，与"输入 mesh 为空"（`EmptyMesh`）**严格区分**。
+    #[error("[UAI-E-2030] Skeleton generation failed: {reason}")]
+    SkeletonGenerationFailed { reason: String },
+
     /// [UAI-E-4001] 文件不存在
     #[error("[UAI-E-4001] File not found: {path}")]
     FileNotFound { path: String },
@@ -66,6 +74,39 @@ pub enum UaiError {
         #[source]
         source: io::Error,
     },
+
+    // ===== Provider (3xxx) =====
+    /// [UAI-E-3010] LLM 推理超时
+    #[error("[UAI-E-3010] LLM timeout after {ms}ms")]
+    LlmTimeout {
+        /// 超时的毫秒数
+        ms: u64,
+    },
+
+    /// [UAI-E-3011] LLM 速率限制
+    #[error("[UAI-E-3011] LLM rate limited, retry after {retry_after_ms}ms")]
+    LlmRateLimit {
+        /// 建议重试等待毫秒数
+        retry_after_ms: u64,
+    },
+
+    /// [UAI-E-3012] LLM 响应格式错误
+    #[error("[UAI-E-3012] Invalid LLM response: {reason}")]
+    LlmResponseInvalid {
+        /// 附加上下文
+        reason: String,
+    },
+
+    /// [UAI-E-3020] 物理仿真失败
+    #[error("[UAI-E-3020] Physics simulation failed: {reason}")]
+    PhysicsSimulationFailed {
+        /// 附加上下文
+        reason: String,
+    },
+
+    /// [UAI-E-3021] 物理仿真产生 NaN
+    #[error("[UAI-E-3021] Physics simulation produced NaN")]
+    PhysicsNaN,
 
     // ===== Internal (9xxx) =====
     /// [UAI-E-9001] 不变量违反
@@ -88,6 +129,14 @@ impl UaiError {
 
             Self::FileNotFound { .. } | Self::FileReadError { .. } => ErrorCategory::Io,
 
+            Self::SkeletonGenerationFailed { .. } => ErrorCategory::Topology,
+
+            Self::LlmTimeout { .. }
+            | Self::LlmRateLimit { .. }
+            | Self::LlmResponseInvalid { .. }
+            | Self::PhysicsSimulationFailed { .. }
+            | Self::PhysicsNaN => ErrorCategory::Provider,
+
             Self::InvariantViolation { .. } | Self::NumericalInstability { .. } => {
                 ErrorCategory::Internal
             }
@@ -101,6 +150,12 @@ impl UaiError {
             Self::EmptyMesh { .. } => "UAI-E-1002",
             Self::DegenerateTriangle { .. } => "UAI-E-1003",
             Self::DuplicateVertex { .. } => "UAI-E-1004",
+            Self::SkeletonGenerationFailed { .. } => "UAI-E-2030",
+            Self::LlmTimeout { .. } => "UAI-E-3010",
+            Self::LlmRateLimit { .. } => "UAI-E-3011",
+            Self::LlmResponseInvalid { .. } => "UAI-E-3012",
+            Self::PhysicsSimulationFailed { .. } => "UAI-E-3020",
+            Self::PhysicsNaN => "UAI-E-3021",
             Self::FileNotFound { .. } => "UAI-E-4001",
             Self::FileReadError { .. } => "UAI-E-4003",
             Self::InvariantViolation { .. } => "UAI-E-9001",
@@ -119,6 +174,34 @@ impl From<io::Error> for UaiError {
                 path: "<unknown>".to_string(),
                 source: e,
             },
+        }
+    }
+}
+
+/// Provider 层的错误统一汇入 `UaiError`（`ErrorCategory::Provider`）。
+///
+/// 依据 `UAI-Coding-Standards` §5.4「错误转换用 `From` 实现」。
+impl From<crate::providers::LlmError> for UaiError {
+    fn from(e: crate::providers::LlmError) -> Self {
+        match e {
+            crate::providers::LlmError::Timeout { ms } => Self::LlmTimeout { ms },
+            crate::providers::LlmError::RateLimited { retry_after_ms } => {
+                Self::LlmRateLimit { retry_after_ms }
+            }
+            crate::providers::LlmError::InvalidResponse { reason } => {
+                Self::LlmResponseInvalid { reason }
+            }
+        }
+    }
+}
+
+impl From<crate::providers::PhysicsError> for UaiError {
+    fn from(e: crate::providers::PhysicsError) -> Self {
+        match e {
+            crate::providers::PhysicsError::SimulationFailed { reason } => {
+                Self::PhysicsSimulationFailed { reason }
+            }
+            crate::providers::PhysicsError::NotANumber => Self::PhysicsNaN,
         }
     }
 }
@@ -145,5 +228,25 @@ mod tests {
         let io_err = io::Error::new(io::ErrorKind::NotFound, "no such file");
         let uai_err: UaiError = io_err.into();
         assert!(matches!(uai_err, UaiError::FileNotFound { .. }));
+    }
+
+    /// UAI-E-2030: 骨架生成失败必须与"输入 mesh 为空"可区分。
+    ///
+    /// 回归防线：PoC 阶段 `run_pipeline` 曾用 `EmptyMesh` 表达"未实现"，
+    /// 使调用方无法区分"输入为空"与"该阶段尚未实现"。见 `UAI-Error-Code-Catalog`。
+    #[test]
+    fn test_error_skeleton_generation_failed_is_distinct_from_empty_mesh() {
+        let err = UaiError::SkeletonGenerationFailed {
+            reason: "pipeline not yet implemented (PoC stub)".into(),
+        };
+        assert_eq!(err.code(), "UAI-E-2030");
+        assert_eq!(err.category(), ErrorCategory::Topology);
+        assert!(err.to_string().starts_with("[UAI-E-2030]"));
+        // 与 EmptyMesh 的 code / category 必须不同
+        let empty = UaiError::EmptyMesh {
+            reason: "no vertices".into(),
+        };
+        assert_ne!(err.code(), empty.code());
+        assert_ne!(err.category(), empty.category());
     }
 }
