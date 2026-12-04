@@ -1,6 +1,6 @@
 //! # 统一错误类型 (`UaiError`)
 //!
-//! 所有公开 API 失败时返回 `UaiError`。详见 `UAI-ERR-001` (30+ 错误码, 6 大类)。
+//! 所有公开 API 失败时返回 `UaiError`。详见 `UAI-ERR-001` (30+ 错误码, 8 大类)。
 //!
 //! ## 设计原则
 //!
@@ -8,6 +8,13 @@
 //! - **错误码格式**: `[UAI-E-XXXX] <简明描述>: <附加上下文>`
 //! - **可枚举**: 用户可 `match` 错误变体
 //! - **可序列化**: JSON 错误输出便于日志聚合
+//!
+//! ## 与错误码目录的关系（重要）
+//!
+//! `UAI-Error-Code-Catalog` 登记的是**全集**（含 V1+ 才落地的码）；
+//! 本枚举只包含**代码中真实存在**的变体。
+//! 二者差集在目录的「実装状態」列中标为 `未実装`（V1+），
+//! **不得**把「目录已登记」读作「代码已实装」。
 
 use std::io;
 use thiserror::Error;
@@ -25,6 +32,10 @@ pub enum ErrorCategory {
     Io,
     /// 配置 / 参数 (5xxx)
     Config,
+    /// DSL 编译 (6xxx)
+    Dsl,
+    /// 经验回写 / 规律挖掘 (7xxx)
+    Learning,
     /// 内部断言 (9xxx)
     Internal,
 }
@@ -62,6 +73,26 @@ pub enum UaiError {
     /// 语义边界：表示"骨架未能产出"，与"输入 mesh 为空"（`EmptyMesh`）**严格区分**。
     #[error("[UAI-E-2030] Skeleton generation failed: {reason}")]
     SkeletonGenerationFailed { reason: String },
+
+    /// [UAI-E-2010] 瓶颈检测无结果
+    #[error("[UAI-E-2010] Bottleneck detection failed: {reason}")]
+    BottleneckDetectionFailed { reason: String },
+
+    /// [UAI-E-2012] 区域层级冲突
+    #[error("[UAI-E-2012] Inconsistent hierarchy: {msg}")]
+    InconsistentHierarchy { msg: String },
+
+    /// [UAI-E-2020] 关节推理无结果
+    #[error("[UAI-E-2020] Joint inference failed: {reason}")]
+    JointInferenceFailed { reason: String },
+
+    /// [UAI-E-3001] Provider 不存在
+    #[error("[UAI-E-3001] Provider not found: {name}")]
+    ProviderNotFound { name: String },
+
+    /// [UAI-E-3031] 向量维度不匹配
+    #[error("[UAI-E-3031] Vector dimension mismatch: expected {expected}, got {actual}")]
+    VectorDimensionMismatch { expected: usize, actual: usize },
 
     /// [UAI-E-4001] 文件不存在
     #[error("[UAI-E-4001] File not found: {path}")]
@@ -116,6 +147,27 @@ pub enum UaiError {
     /// [UAI-E-9003] 数值不稳定
     #[error("[UAI-E-9003] Numerical instability: {context}")]
     NumericalInstability { context: String },
+
+    // ===== DSL 编译 (6xxx) =====
+    /// [UAI-E-6001] DSL 语法错误
+    ///
+    /// 与 [`UaiError::DslSemanticError`] **严格区分**（`UAI-DD-DSL-006`）：
+    /// 语法错误 = 结构不合法；语义错误 = 结构合法但违反约束。
+    #[error("[UAI-E-6001] DSL syntax error: {reason}")]
+    DslSyntaxError { reason: String },
+
+    /// [UAI-E-6002] DSL 语义错误
+    #[error("[UAI-E-6002] DSL semantic error: {reason}")]
+    DslSemanticError { reason: String },
+
+    // ===== 经验回写 / 规律挖掘 (7xxx) =====
+    /// [UAI-E-7001] 人工修正非法
+    #[error("[UAI-E-7001] Invalid correction: {msg}")]
+    InvalidCorrection { msg: String },
+
+    /// [UAI-E-7002] 模式版本冲突
+    #[error("[UAI-E-7002] Pattern version conflict: {msg}")]
+    PatternVersionConflict { msg: String },
 }
 
 impl UaiError {
@@ -129,13 +181,24 @@ impl UaiError {
 
             Self::FileNotFound { .. } | Self::FileReadError { .. } => ErrorCategory::Io,
 
-            Self::SkeletonGenerationFailed { .. } => ErrorCategory::Topology,
+            Self::SkeletonGenerationFailed { .. }
+            | Self::BottleneckDetectionFailed { .. }
+            | Self::InconsistentHierarchy { .. }
+            | Self::JointInferenceFailed { .. } => ErrorCategory::Topology,
 
             Self::LlmTimeout { .. }
             | Self::LlmRateLimit { .. }
             | Self::LlmResponseInvalid { .. }
             | Self::PhysicsSimulationFailed { .. }
-            | Self::PhysicsNaN => ErrorCategory::Provider,
+            | Self::PhysicsNaN
+            | Self::ProviderNotFound { .. }
+            | Self::VectorDimensionMismatch { .. } => ErrorCategory::Provider,
+
+            Self::DslSyntaxError { .. } | Self::DslSemanticError { .. } => ErrorCategory::Dsl,
+
+            Self::InvalidCorrection { .. } | Self::PatternVersionConflict { .. } => {
+                ErrorCategory::Learning
+            }
 
             Self::InvariantViolation { .. } | Self::NumericalInstability { .. } => {
                 ErrorCategory::Internal
@@ -151,13 +214,22 @@ impl UaiError {
             Self::DegenerateTriangle { .. } => "UAI-E-1003",
             Self::DuplicateVertex { .. } => "UAI-E-1004",
             Self::SkeletonGenerationFailed { .. } => "UAI-E-2030",
+            Self::BottleneckDetectionFailed { .. } => "UAI-E-2010",
+            Self::InconsistentHierarchy { .. } => "UAI-E-2012",
+            Self::JointInferenceFailed { .. } => "UAI-E-2020",
             Self::LlmTimeout { .. } => "UAI-E-3010",
             Self::LlmRateLimit { .. } => "UAI-E-3011",
             Self::LlmResponseInvalid { .. } => "UAI-E-3012",
             Self::PhysicsSimulationFailed { .. } => "UAI-E-3020",
             Self::PhysicsNaN => "UAI-E-3021",
+            Self::ProviderNotFound { .. } => "UAI-E-3001",
+            Self::VectorDimensionMismatch { .. } => "UAI-E-3031",
             Self::FileNotFound { .. } => "UAI-E-4001",
             Self::FileReadError { .. } => "UAI-E-4003",
+            Self::DslSyntaxError { .. } => "UAI-E-6001",
+            Self::DslSemanticError { .. } => "UAI-E-6002",
+            Self::InvalidCorrection { .. } => "UAI-E-7001",
+            Self::PatternVersionConflict { .. } => "UAI-E-7002",
             Self::InvariantViolation { .. } => "UAI-E-9001",
             Self::NumericalInstability { .. } => "UAI-E-9003",
         }

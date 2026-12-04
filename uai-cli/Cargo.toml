@@ -22,5 +22,10 @@ uai-core = { path = "../uai-core" }
 
 clap = { workspace = true }
 anyhow = { workspace = true }
+# `rig --json` 需要序列化流水线产物（serde_json 已在 workspace 依赖树内，
+# 非新增外部 crate）。`serde` 同样已在依赖树内（uai-core 依赖它），
+# 此处只是让 CLI crate 直接使用 derive 宏。
+serde = { workspace = true }
+serde_json = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }

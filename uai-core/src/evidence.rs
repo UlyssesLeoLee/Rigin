@@ -10,8 +10,11 @@
 
 use std::collections::BTreeMap;
 
+use serde::{Deserialize, Serialize};
+
 use crate::error::{Result, UaiError};
-use crate::mesh::Mesh;
+use crate::mesh::{Mesh, Triangle};
+use crate::numeric::count_to_f32;
 use crate::topology::{self, TopologyGraph};
 
 /// 证据 schema 版本（`UAI-UT-001` CASE-020 校验的一致性基准）
@@ -21,7 +24,7 @@ pub const SCHEMA_VERSION: &str = "1.0.0";
 pub const EVIDENCE_DIM: usize = 50;
 
 /// 结构证据
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GeometryEvidence {
     /// 证据 ID
     pub id: u64,
@@ -45,7 +48,7 @@ impl GeometryEvidence {
 }
 
 /// 证据聚合结果
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct AggregationResult {
     /// 成功产出的证据
     pub evidences: Vec<GeometryEvidence>,
@@ -150,12 +153,12 @@ fn overall_features(mesh: &Mesh, graph: &TopologyGraph) -> BTreeMap<String, f32>
     f.insert("curvature_mean".into(), stats.mean);
     f.insert("curvature_std".into(), stats.std);
     f.insert("curvature_max".into(), stats.max);
-    f.insert("node_count".into(), graph.node_count() as f32);
-    f.insert("edge_count".into(), graph.edge_count() as f32);
-    f.insert("triangle_count".into(), mesh.triangle_count() as f32);
+    f.insert("node_count".into(), count_to_f32(graph.node_count()));
+    f.insert("edge_count".into(), count_to_f32(graph.edge_count()));
+    f.insert("triangle_count".into(), count_to_f32(mesh.triangle_count()));
     f.insert(
         "surface_area".into(),
-        mesh.triangles.iter().map(|t| t.area()).sum(),
+        mesh.triangles.iter().map(Triangle::area).sum(),
     );
     if let Some(e) = topology::elongation(&mesh.vertices) {
         f.insert("elongation".into(), e.ratio);
@@ -170,7 +173,7 @@ fn overall_features(mesh: &Mesh, graph: &TopologyGraph) -> BTreeMap<String, f32>
     }
     f.insert(
         "component_count".into(),
-        graph.connected_components().len() as f32,
+        count_to_f32(graph.connected_components().len()),
     );
     f
 }
@@ -182,13 +185,13 @@ fn region_features(
     node_ids: &[crate::topology::NodeId],
 ) -> BTreeMap<String, f32> {
     let mut f = BTreeMap::new();
-    f.insert("node_count".into(), node_ids.len() as f32);
+    f.insert("node_count".into(), count_to_f32(node_ids.len()));
     let mut degree_sum = 0.0f32;
     let mut curvature_sum = 0.0f32;
     let mut curvature_count = 0u32;
     for id in node_ids {
         if let Some(node) = graph.nodes.get(id) {
-            degree_sum += node.degree as f32;
+            degree_sum += crate::numeric::u32_count_to_f32(node.degree);
             if let Some(c) = node.curvature {
                 curvature_sum += c;
                 curvature_count += 1;
@@ -201,7 +204,7 @@ fn region_features(
         if node_ids.is_empty() {
             0.0
         } else {
-            degree_sum / node_ids.len() as f32
+            degree_sum / count_to_f32(node_ids.len())
         },
     );
     f.insert(
@@ -209,7 +212,7 @@ fn region_features(
         if curvature_count == 0 {
             0.0
         } else {
-            curvature_sum / curvature_count as f32
+            curvature_sum / crate::numeric::u32_count_to_f32(curvature_count)
         },
     );
     // 区域 AABB 对角线长度（区域尺度代理量）
@@ -224,7 +227,10 @@ fn region_features(
     if min.is_finite() && max.is_finite() {
         f.insert("radial_extent".into(), max - min);
     }
-    f.insert("source_triangles".into(), mesh.triangle_count() as f32);
+    f.insert(
+        "source_triangles".into(),
+        count_to_f32(mesh.triangle_count()),
+    );
     f
 }
 
@@ -326,7 +332,7 @@ mod tests {
         assert_eq!(ev.region_id, None);
         assert!(ev.features.contains_key("curvature_mean"));
         assert!(ev.features.contains_key("node_count"));
-        assert_eq!(ev.features["node_count"], 8.0);
+        assert!((ev.features["node_count"] - 8.0).abs() < f32::EPSILON);
         assert!(ev.features["surface_area"] > 0.0);
     }
 

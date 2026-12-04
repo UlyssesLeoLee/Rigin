@@ -1,12 +1,18 @@
 //! # Skeleton 模块
 //!
-//! Universal Rig 骨架组装 (Phase 23)。
+//! Universal Rig 骨架输出的**摘要 DTO**。
 //!
-//! 依 `UAI-Logic-Design` §4.3-§4.10 串联后的**骨架输出契约**。
-//! 字段语义由 [`crate::pipeline::run_pipeline`] 填充：
-//! - `skeleton_id`：由 mesh 名称与规模派生的**稳定**标识（FNV-1a）
-//! - `joint_count`：满足 §4.5 瓶颈启发式（度数 ≥ 4 且曲率 ≥ 均值）的节点数
-//! - `confidence`：曲率分布一致性（`1 - std/mean`），落在 `[0, 1]`
+//! 完整的骨架产物（关节 / 轴 / DOF / 骨骼层级）在 [`crate::rig::Skeleton`]；
+//! 本模块只保留跨阶段传递所需的**最小摘要**。
+//!
+//! ## 字段语义（由 [`crate::pipeline::run_pipeline_with`] 填充）
+//!
+//! - `skeleton_id`：**内容寻址**的骨架标识（FNV-1a over 关节位置 / 轴 / DOF / 名称 + 种子）。
+//!   它**不**依赖输入文件名或规模 —— 两个同名同规模但几何不同的 mesh
+//!   必须得到不同的 ID。
+//! - `joint_count`：**导出骨架**的关节数（来自 `Skeleton::joint_count()`）。
+//! - `confidence`：最终置信度（来自 [`crate::confidence::ConfidenceData`]），
+//!   落在 `[0, 1]`。
 //!
 //! 依据 [`UAI-Data-Dictionary` §9.5]。
 
@@ -14,14 +20,14 @@
 
 use serde::{Deserialize, Serialize};
 
-/// 骨架输出
+/// 骨架输出摘要
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RigOutput {
-    /// 骨架 ID（稳定标识）
+    /// 骨架 ID（内容寻址的稳定标识）
     pub skeleton_id: u64,
-    /// 关节数（瓶颈候选数）
+    /// 关节数（导出骨架的关节总数）
     pub joint_count: u32,
-    /// 置信度 `[0, 1]`（曲率分布一致性）
+    /// 置信度 `[0, 1]`
     pub confidence: f32,
 }
 

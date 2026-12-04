@@ -34,6 +34,11 @@ pub use llm::MockLlmProvider;
 pub use physics::MockPhysicsProvider;
 pub use vector::{InMemoryVectorProvider, MockVectorStore};
 
+/// 仓库内 YAML 场景资产（**测试资产**，供跨 crate 集成测试引用）
+///
+/// 与本文件内的单元测试共用同一份资产，避免"测试用的配置与产品用的配置漂移"。
+pub const MOCK_SCENARIOS_YAML: &str = include_str!("fixtures/mock_scenarios.yaml");
+
 /// 不可解析的 DSL 样例（`mode = UnparsableDsl` 场景返回）
 ///
 /// 交由下游 `DslValidator` 触发解析失败——**本 Provider 不自行判定**，

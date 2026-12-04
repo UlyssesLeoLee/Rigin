@@ -11,12 +11,14 @@ scenarios:
     mode: normal
     preset_self_confidence: 0.8
     preset_hypotheses:
+      # 预置 DSL 必须符合 UAI-DD-DSL-* 的 EBNF（STRUCTURE/PART/SEGMENT/JOINT），
+      # 且 PART 的 role 为必填属性（UAI-BD-DSL-002）。
       - id: h1
-        dsl: "module main {}"
+        dsl: "STRUCTURE main { PART part_0 { role: trunk SEGMENT seg_0 JOINT hinge } }"
         self_confidence: 0.9
         is_primary: true
       - id: h2
-        dsl: "module alt {}"
+        dsl: "STRUCTURE alt { PART part_1 { role: appendage SEGMENT seg_1 JOINT ball } }"
         self_confidence: 0.4
         is_primary: false
   timeout:

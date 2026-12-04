@@ -10,7 +10,7 @@
 | **B-01** | **图集本体未构建**：`mandatory_artifacts` **24 項中 21 項が未生成**（`index.html` / `dist/` / `src/` / `models/` 12 份 / `design-system/` / `tests/` / 正式書 ほか） | `ATLAS_FAIL`（実为未构建） | 全部验收旅程 J01–J12 | **高** | 走完 P2 → P6 并产出 24 项必需产物 | 待构建 |
 | **B-02** | ~~Rust 工具链未安装~~ → **已关闭 (2026-10-24)**：工具链在 PATH 外固定路径**存在**（cargo/rustc 1.98.0），此前「未安装」的判断**错误**。已取得 TestTrace：51 passed / 0 failed / 9 ignored | — | — | — | **已关闭** |
 | **B-03** | **空断言测试虚增覆盖率** → **部分关闭 (2026-10-24)**：9 个占位用例已加 `#[ignore]`，**计入 ignored 而非 passed**（`cargo test` 输出 9 ignored）。**业务断言仍未实现**，待 V1+ | `GAP_SOURCE_DOCUMENT` | 覆盖率口径 | 中 | 业务实现落地后补断言并去掉 `#[ignore]` | **部分关闭** |
-| **B-04** | **`run_pipeline` 恒返回 stub 错误**，CASE-018 断言的是"未实现"（[A-02](ADVERSARIAL_AUDIT.md)） | `ATLAS_FAIL` | 流水线实现度判断 | **高** | 实现编排逻辑并补成功路径断言 | 待修正 |
+| **B-04** | **`run_pipeline` 恒返回 stub 错误**，CASE-018 断言的是"未实现"（[A-02](ADVERSARIAL_AUDIT.md)） → **已关闭 (2026-12-03)**：主自动绑定流水线已端到端实装（`uai-core/src/pipeline.rs:162` `run_pipeline_with`），Ingestion→拓扑→证据→分区→检索→假设→DSL 编译→骨架导出→物理验证→置信度 十段全链路可跑通；`uai-cli/src/main.rs` 新增 `rig` / `export` 子命令；跨 crate 集成测试见 `uai-tests/tests/pipeline_integration.rs` | — | — | — | **已关闭** |
 | **B-05** | **`product_to_design` 十一项全空** | `GAP_BUSINESS_DECISION` | 需求契约、设计契约、AI 交接 | **高** | 填入目标技术栈（Rust workspace 已确认，其余待定） | 待投入 |
 | **B-06** | **目标模型为空**：`Node`/`Edge` 实例 0 个，1D 的 `nodeEdgeIds` 校验必然 FAIL | `GAP_SOURCE_DOCUMENT` | 1D/3D/4D/5D 全部 | **高** | 由 `architecture.json` 产出可校验的 Node/Edge 集合 | 待构建 |
 | **B-07** | **追踪矩阵无实现状态列**（[A-05](ADVERSARIAL_AUDIT.md)） | `GAP_SOURCE_DOCUMENT` | 需求→代码追踪链 | 中 | 在 `17-traceability-matrix.md` 增列并回填 | 待修正 |
@@ -28,31 +28,49 @@
 | **B-19** | **Provider 端口的可写方法未实现**：`UAI-Class-Hierarchy-Design` §5.1 的 `VectorProvider::index` / `GraphProvider::upsert` 依赖 V1+ 的 `EvidenceId` / `Vector` / `TopologyGraph` 域类型 | `GAP_BUSINESS_DECISION` | Provider 写侧能力 | 中 | 域类型落地后随端口一并补齐；当前端口**只读**（偏离已登记于 `uai-core/src/providers/mod.rs`） | 待决策 |
 | **B-20** | **两份设计文档的抽象层次差异**：`UAI-Class-Hierarchy-Design` §5（trait 层）与 `UAI-MOCK-001` §C.1-§C.3（mock 层）对同一能力给出不同签名 | `GAP_SOURCE_DOCUMENT` | 端口签名的权威性 | 中 | 确认以哪份为准，或发布统一后的合并版；当前实现**分层取用**（trait 名/线程安全/name() 取 §5，签名取 §C）并已在代码与追踪矩阵中登记 | 待确认 |
 | **B-21** | **CI 的 lint 门禁在 `main` 上曾为红**：`RUSTFLAGS: -D warnings` + 122 条 `doc_markdown` 警告（未改动文件亦有，证明是既有问题） | 既存缺陷 | 仓库 CI 绿灯 | — | 2026-10-24 已修绿（clippy 警告 0，`cargo fmt --check` 通过）；保留此条以便回溯 | **已关闭** |
+| **B-22** | **`MockConfigError → UaiError` 的 `From` 转换缺失**（`UAI-E-5001` / `UAI-E-5021` 在 `uai-mock-providers` 实现，未汇入统一错误通道） | `GAP_BUSINESS_DECISION` | 错误类型归属 / `ErrorCategory::Config` 可达性 | 中 | 确认 mock 配置错误属基础设施层还是域层，并在 `uai-core` 落地 `From` 转换（或在目录 §6.9 明确判定 `Config` 分类为死枚举值并删除） | 待决策 |
+| **B-23** | **CLI 缺 `submit` / `status` / `correct` / `batch-submit` 子命令**（MOD-013 完整形态） | 规格治理 | CLI 需求契约覆盖度 | 中 | 落地 run 存储与请求路由层后补齐 4 个子命令（当前已实装 `parse` / `validate` / `rig` / `export`） | 待投入 |
+| **B-24** | **FBX 导出未实装**（CASE-125 期望产出 `skeleton.fbx`；当前 `--format skeleton` 产出 JSON） | 规格扩展 | 导出格式覆盖度 | 低 | 引入 FBX 写库（或确认 JSON 为 PoC 阶段唯一交付格式并登记偏离） | 待决策 |
+| **B-25** | **`insta` snapshot 黄金测试未落地**（CASE-080） | `GAP_SOURCE_DOCUMENT` | 回归基线资产 | 低 | 补 golden 输入资产并用 `insta` 落快照断言 | 待取证 |
+| **B-26** | **3 条结构语法规则不可求值**：`MotionIndependence` / `DeformationContinuity` / `PhysicsOverride`（`uai-core/src/partition.rs` 已显式登记为未实装，权重 0.0 且 `trigger=false`） | `GAP_BUSINESS_DECISION` | 规则集完整度 | 低 | 接入 V1+ 运动 / 形变 / 物理数据后实现评分口径 | 待投入 |
+| **B-27** | **规格声称覆盖、但仓库既无实现也无偏离登记的 CASE 段**：MOD-003（CASE-021~030 Topology Feature Engine）、MOD-008（CASE-071~080 Rig Compiler 四段式 + skin weight + golden snapshot）、MOD-013（CASE-121~124/126/128 CLI submit·status·result·correct·batch-submit + Router/Validator）。独立审核实测：相关组件名全仓库 grep **0 命中** | `GAP_SOURCE_DOCUMENT` | 规格覆盖度声明 | **高** | 二选一：① 补实现 ② 由 Ulysses 决定把这些 CASE 移出 MVP 范围并在规格文档中登记偏离（**不得默认已实现**） | 待决策 |
+| **B-28** | **`user_id` 脱敏只覆盖"邮箱形态 / 长度 > 32"**（CASE-106 字面只要求邮箱形态 ⇒ 规格符合）；`artist_001` 这类 id 仍**明文**入库 | 规格治理 | 提交者标识的隐私口径 | 中 | 确认口径：全部 id 一律 `user_<hash>`，或保留现状并登记"短 id 不脱敏"的业务理由 | 待决策 |
 
 ---
 
 ## 状态汇总
 
+> 📌 **本表由上方逐条状态列汇总而来**（2026-12-03 对抗审查第 7 轮复核）。
+> 此前版本写「已关闭 0 件」，而同表下方已列 3 件已关闭 —— 那是**汇总与明细脱钩**
+> （同 R7-02 的失败模式）。本轮起，汇总数必须与逐条状态**逐格对得上**。
+
 | 状态 | 件数 | ID |
 |---|---|---|
 | 待构建 | 2 | B-01、B-06 |
-| 待授権 | 1 | B-02 |
-| 待修正 | 4 | B-03、B-04、B-07、B-09 |
-| 待投入 / 待决策 | 4 | B-05、B-10、B-12、B-13 |
-| 待取证 | 2 | B-11、B-14 |
-| 待实施 | 1 | B-15 |
-| 待修正 / 待确认 | 2 | B-16、B-18 |
+| 待修正 | 2 | B-07、B-08 |
+| 待投入 | 3 | B-05、B-23、B-26 |
+| 待决策 | 6 | B-10、B-12、B-13、B-19、B-22、B-24 |
+| 待取证 | 3 | B-11、B-14、B-25 |
 | 待取证（远程） | 1 | B-17 |
-| 待决策 / 待确认 | 2 | B-19、B-20 |
-| **已关闭** | **3** | B-02（部分）、B-09、B-16、B-21 |
+| 待实施 | 1 | B-15 |
+| 待确认 | 2 | B-18、B-20 |
+| 部分关闭 | 1 | B-03 |
+| **已关闭** | **5** | B-02、B-04、B-09、B-16、B-21 |
+| **合计** | **26** | B-01 ~ B-26 |
 
-**已关闭 0 件**：本轮未解决任何既有未决项，也未擅自关闭任何条目。
+**本轮（2026-12-03）关闭 1 件**：B-04（`run_pipeline` 恒返回 stub 错误 → 端到端实装）。
+其余 4 件已关闭（B-02 / B-09 / B-16 / B-21）是此前轮次关闭的，此处**不重复计入本轮**。
+本轮**未擅自关闭**任何条目：B-03 仅作「部分关闭」登记，其业务断言仍待 V1+。
 
 ## 关闭记录（逐条追加）
 
 | 关闭日 | ID | 关闭依据 |
 |---|---|---|
-| — | — | — |
+| 2026-10-24 | B-02 | 工具链在 PATH 外固定路径**存在**（cargo/rustc 1.98.0）；取得 TestTrace：51 passed / 0 failed / 9 ignored |
+| 2026-10-24 | B-09 | 4 个 Provider 的 trait 定义与 mock 实现已落地，注释与代码一致（`uai-core/src/providers/`、`uai-mock-providers/src/lib.rs`） |
+| 2026-10-24 | B-16 | 6 个实现（4 mock + 2 参考实现）落地并附 19 个测试；L9 两个文档链接已修正 |
+| 2026-10-24 | B-21 | clippy 警告 0，`cargo fmt --check` 通过（CI 等价门禁实测） |
+| 2026-12-03 | **B-04** | 主自动绑定流水线端到端实装：`uai-core/src/pipeline.rs:162` `run_pipeline_with`；10 段链路贯通；`uai-cli` 新增 `rig` / `export`；跨 crate 集成测试 `uai-tests/tests/pipeline_integration.rs`；门禁见 [ADVERSARIAL_AUDIT.md](ADVERSARIAL_AUDIT.md) §7.5 |
 
 ## 关联文档
 

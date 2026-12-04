@@ -85,9 +85,9 @@ pub struct JointHypothesis {
 /// 视为关节候选。`UAI-MOCK-001` 的 LLM 增强路径（§4.10 的 DSL 解析）
 /// 依赖尚不存在的 DSL 编译器（`UAI-BD-FUNC-006`），故本函数**明确不含** LLM 环节。
 pub fn infer_joint_candidates(graph: &TopologyGraph, min_curvature: f32) -> Vec<JointHypothesis> {
-    let axes = graph.nodes.values().map(|n| n.position).collect::<Vec<_>>();
-    let principal = topology::principal_axes(&axes);
-    let axis = principal.map(|p| p.directions[0]).unwrap_or(Vec3::z());
+    let positions = graph.nodes.values().map(|n| n.position).collect::<Vec<_>>();
+    let principal = topology::principal_axes(&positions);
+    let axis = principal.map_or(Vec3::z(), |p| p.directions[0]);
 
     let mut out: Vec<JointHypothesis> = Vec::new();
     for node in graph.nodes.values() {
@@ -96,7 +96,7 @@ pub fn infer_joint_candidates(graph: &TopologyGraph, min_curvature: f32) -> Vec<
             continue;
         }
         out.push(JointHypothesis {
-            id: node.id as u64,
+            id: u64::from(node.id),
             position: node.position,
             axis,
             dof: 1,
@@ -127,6 +127,7 @@ pub(crate) const MODULE_STATUS: &str = "implemented: 中轴结构抽取与关节
 mod tests {
     use super::*;
     use crate::mesh::{Mesh, Triangle};
+    use crate::numeric::count_to_f32;
 
     /// 管状网格：**沿长度多环**，保证每个轴向切片内有足够顶点（中轴半径才稳定）
     fn tube_mesh(length: f32, radius: f32) -> Mesh {
@@ -134,9 +135,9 @@ mod tests {
         let rings = 8;
         let mut vertices = Vec::new();
         for r in 0..rings {
-            let z = length * (r as f32) / ((rings - 1) as f32);
+            let z = length * count_to_f32(r) / count_to_f32(rings - 1);
             for i in 0..seg {
-                let a = std::f32::consts::TAU * (i as f32) / (seg as f32);
+                let a = std::f32::consts::TAU * count_to_f32(i) / count_to_f32(seg);
                 vertices.push(Vec3::new(a.cos() * radius, a.sin() * radius, z));
             }
         }

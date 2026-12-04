@@ -19,11 +19,12 @@
 
 #![allow(dead_code)]
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{btree_map::Entry, BTreeMap, BTreeSet, VecDeque};
 
 use nalgebra::SymmetricEigen;
 
 use crate::mesh::{Mesh, Vec3};
+use crate::numeric::{count_to_f32, saturating_floor_to_i64};
 
 /// 拓扑图节点 ID
 pub type NodeId = u32;
@@ -138,8 +139,8 @@ impl TopologyGraph {
             while let Some(node) = queue.pop_front() {
                 let d = dist[&node];
                 for nb in self.neighbors(node) {
-                    if !dist.contains_key(&nb) {
-                        dist.insert(nb, d + 1);
+                    if let Entry::Vacant(slot) = dist.entry(nb) {
+                        slot.insert(d + 1);
                         queue.push_back(nb);
                     }
                 }
@@ -160,10 +161,11 @@ struct PositionKey {
 
 fn quantize(v: Vec3, eps: f32) -> PositionKey {
     let inv = 1.0 / eps.max(f32::MIN_POSITIVE);
+    let inv64 = f64::from(inv);
     PositionKey {
-        x: (v.x as f64 * inv as f64) as i64,
-        y: (v.y as f64 * inv as f64) as i64,
-        z: (v.z as f64 * inv as f64) as i64,
+        x: saturating_floor_to_i64(f64::from(v.x) * inv64),
+        y: saturating_floor_to_i64(f64::from(v.y) * inv64),
+        z: saturating_floor_to_i64(f64::from(v.z) * inv64),
     }
 }
 
@@ -178,6 +180,27 @@ pub fn build_topology_graph(mesh: &Mesh, merge_eps: f32) -> crate::error::Result
         });
     }
 
+    let (mut nodes, position_to_id) = build_nodes(mesh, merge_eps);
+    let (edges, node_normals) = build_edges(mesh, merge_eps, &position_to_id);
+    let adjacency = build_adjacency(&edges);
+    assign_node_attributes(&mut nodes, &adjacency, &node_normals);
+
+    let mut graph = TopologyGraph {
+        nodes,
+        edges,
+        adjacency,
+    };
+    compute_node_curvature(&mut graph);
+    Ok(graph)
+}
+
+/// 顶点合并：按量化位置把顶点折叠为节点
+///
+/// 返回 `(节点表, 量化位置 → 节点 ID)`。
+fn build_nodes(
+    mesh: &Mesh,
+    merge_eps: f32,
+) -> (BTreeMap<NodeId, GraphNode>, BTreeMap<PositionKey, NodeId>) {
     let mut nodes: BTreeMap<NodeId, GraphNode> = BTreeMap::new();
     let mut position_to_id: BTreeMap<PositionKey, NodeId> = BTreeMap::new();
     let mut next_node = 0u32;
@@ -201,8 +224,17 @@ pub fn build_topology_graph(mesh: &Mesh, merge_eps: f32) -> crate::error::Result
             },
         );
     }
+    (nodes, position_to_id)
+}
 
-    // 边构建 + 面邻接计数
+/// 边构建 + 面邻接计数
+///
+/// 返回 `(边表, 节点 → 邻接面法向列表)`。
+fn build_edges(
+    mesh: &Mesh,
+    merge_eps: f32,
+    position_to_id: &BTreeMap<PositionKey, NodeId>,
+) -> (BTreeMap<EdgeId, GraphEdge>, BTreeMap<NodeId, Vec<Vec3>>) {
     let mut edges: BTreeMap<EdgeId, GraphEdge> = BTreeMap::new();
     let mut edge_key_to_id: BTreeMap<(NodeId, NodeId), EdgeId> = BTreeMap::new();
     let mut face_count: BTreeMap<EdgeId, u32> = BTreeMap::new();
@@ -226,25 +258,21 @@ pub fn build_topology_graph(mesh: &Mesh, merge_eps: f32) -> crate::error::Result
                 continue; // 自环跳过
             }
             let key = if na < nb { (na, nb) } else { (nb, na) };
-            let edge_id = match edge_key_to_id.get(&key) {
-                Some(e) => *e,
-                None => {
-                    let e = next_edge;
-                    next_edge += 1;
-                    edge_key_to_id.insert(key, e);
-                    edges.insert(
-                        e,
-                        GraphEdge {
-                            id: e,
-                            source: key.0,
-                            target: key.1,
-                            weight: 1.0,
-                            kind: EdgeKind::Manifold,
-                        },
-                    );
-                    e
-                }
-            };
+            let edge_id = *edge_key_to_id.entry(key).or_insert_with(|| {
+                let e = next_edge;
+                next_edge += 1;
+                edges.insert(
+                    e,
+                    GraphEdge {
+                        id: e,
+                        source: key.0,
+                        target: key.1,
+                        weight: 1.0,
+                        kind: EdgeKind::Manifold,
+                    },
+                );
+                e
+            });
             *face_count.entry(edge_id).or_insert(0) += 1;
             node_normals.entry(na).or_default().push(n);
             node_normals.entry(nb).or_default().push(n);
@@ -261,8 +289,11 @@ pub fn build_topology_graph(mesh: &Mesh, merge_eps: f32) -> crate::error::Result
             };
         }
     }
+    (edges, node_normals)
+}
 
-    // 邻接与度数
+/// 由边表导出邻接表
+fn build_adjacency(edges: &BTreeMap<EdgeId, GraphEdge>) -> BTreeMap<NodeId, BTreeSet<NodeId>> {
     let mut adjacency: BTreeMap<NodeId, BTreeSet<NodeId>> = BTreeMap::new();
     for edge in edges.values() {
         adjacency
@@ -274,8 +305,19 @@ pub fn build_topology_graph(mesh: &Mesh, merge_eps: f32) -> crate::error::Result
             .or_default()
             .insert(edge.source);
     }
-    for (id, node) in nodes.iter_mut() {
-        node.degree = adjacency.get(id).map(|s| s.len() as u32).unwrap_or(0);
+    adjacency
+}
+
+/// 回填节点度数与邻接面法向均值
+fn assign_node_attributes(
+    nodes: &mut BTreeMap<NodeId, GraphNode>,
+    adjacency: &BTreeMap<NodeId, BTreeSet<NodeId>>,
+    node_normals: &BTreeMap<NodeId, Vec<Vec3>>,
+) {
+    for (id, node) in &mut *nodes {
+        node.degree = adjacency
+            .get(id)
+            .map_or(0u32, |s| u32::try_from(s.len()).unwrap_or(u32::MAX));
         node.normal = node_normals.get(id).and_then(|ns| {
             let mut acc = Vec3::zeros();
             for n in ns {
@@ -289,14 +331,6 @@ pub fn build_topology_graph(mesh: &Mesh, merge_eps: f32) -> crate::error::Result
             }
         });
     }
-
-    let mut graph = TopologyGraph {
-        nodes,
-        edges,
-        adjacency,
-    };
-    compute_node_curvature(&mut graph);
-    Ok(graph)
 }
 
 /// 节点曲率 = 关联边二面角绝对值均值（见模块文档定义）
@@ -328,7 +362,7 @@ fn compute_node_curvature(graph: &mut TopologyGraph) {
     }
     for (id, (sum, count)) in acc {
         if let Some(node) = graph.nodes.get_mut(&id) {
-            node.curvature = Some(sum / count as f32);
+            node.curvature = Some(sum / crate::numeric::u32_count_to_f32(count));
         }
     }
     let _ = &mut edge_faces;
@@ -355,7 +389,7 @@ pub fn curvature_stats(graph: &TopologyGraph) -> CurvatureStats {
             max: 0.0,
         };
     }
-    let n = values.len() as f32;
+    let n = count_to_f32(values.len());
     let mean = values.iter().sum::<f32>() / n;
     let var = values.iter().map(|v| (v - mean).powi(2)).sum::<f32>() / n;
     CurvatureStats {
@@ -379,7 +413,7 @@ pub fn principal_axes(vertices: &[Vec3]) -> Option<PrincipalAxes> {
     if vertices.len() < 3 {
         return None;
     }
-    let n = vertices.len() as f32;
+    let n = count_to_f32(vertices.len());
     let mut centroid = Vec3::zeros();
     for v in vertices {
         centroid += *v;
@@ -460,7 +494,7 @@ pub fn symmetry_score(vertices: &[Vec3]) -> Option<f32> {
         return None;
     }
     let axes = principal_axes(vertices)?;
-    let n = vertices.len() as f32;
+    let n = count_to_f32(vertices.len());
     let mut centroid = Vec3::zeros();
     for v in vertices {
         centroid += *v;
@@ -474,7 +508,7 @@ pub fn symmetry_score(vertices: &[Vec3]) -> Option<f32> {
     }
 
     let mut best: f32 = 0.0;
-    for dir in axes.directions.iter() {
+    for dir in &axes.directions {
         let mut total = 0.0f32;
         for v in vertices {
             let d = *v - centroid;
@@ -547,7 +581,7 @@ impl SpatialRelationBuilder {
 
     /// 某节点的全部关系
     pub fn of(&self, id: NodeId) -> &[(NodeId, SpatialRelation)] {
-        self.relations.get(&id).map(|v| v.as_slice()).unwrap_or(&[])
+        self.relations.get(&id).map_or(&[][..], Vec::as_slice)
     }
 
     /// 某节点在某关系下的所有对端
@@ -594,8 +628,8 @@ pub fn medial_summary(vertices: &[Vec3], slices: usize) -> Option<MedialSummary>
     }
     let mut radii = Vec::with_capacity(slices);
     for i in 0..slices {
-        let lo = min_t + length * (i as f32 / slices as f32);
-        let hi = min_t + length * ((i + 1) as f32 / slices as f32);
+        let lo = min_t + length * (count_to_f32(i) / count_to_f32(slices));
+        let hi = min_t + length * (count_to_f32(i + 1) / count_to_f32(slices));
         let mut min_perp = f32::INFINITY;
         let mut max_perp = f32::NEG_INFINITY;
         for v in vertices {
@@ -615,7 +649,7 @@ pub fn medial_summary(vertices: &[Vec3], slices: usize) -> Option<MedialSummary>
     if radii.is_empty() {
         return None;
     }
-    let n = radii.len() as f32;
+    let n = count_to_f32(radii.len());
     let mean = radii.iter().sum::<f32>() / n;
     let var = radii.iter().map(|r| (r - mean).powi(2)).sum::<f32>() / n;
     Some(MedialSummary {
@@ -670,9 +704,9 @@ mod tests {
         let rings = 8;
         let mut vertices = Vec::new();
         for r in 0..rings {
-            let z = length * (r as f32) / ((rings - 1) as f32);
+            let z = length * count_to_f32(r) / count_to_f32(rings - 1);
             for i in 0..seg {
-                let a = std::f32::consts::TAU * (i as f32) / (seg as f32);
+                let a = std::f32::consts::TAU * count_to_f32(i) / count_to_f32(seg);
                 vertices.push(Vec3::new(a.cos() * radius, a.sin() * radius, z));
             }
         }
@@ -739,6 +773,60 @@ mod tests {
             .map(|(a, b, c)| Triangle::new(v[*a], v[*b], v[*c]))
             .collect();
         Mesh::new(v, triangles).expect("cube mesh")
+    }
+
+    /// 回归防线（R7-04）：顶点量化必须**向负无穷取整**（floor），不得向零截断。
+    ///
+    /// 向零截断会把 `+0.5` 与 `-0.5` 并入**同一桶**（两者都截到 `0`）
+    /// ⇒ 原点附近的两个顶点被错误合并成同一个节点 ⇒ 拓扑结构失真。
+    /// floor 下 `+0.5 → 0`、`-0.5 → -1` ⇒ 两个**不同**节点 ✓。
+    ///
+    /// 本测试的存在理由：**变异测试实测**。把 `quantize` 改回向零截断时，
+    /// 本仓库原有的 10 条 topology 测试**全部照绿** —— 即该缺陷曾**完全没有**
+    /// 回归防线，补上本测试后才真正咬住。
+    #[test]
+    fn test_quantize_floors_toward_negative_infinity_not_toward_zero() {
+        let eps = 1.0f32;
+        let plus = Vec3::new(0.5, 0.0, 0.0);
+        let minus = Vec3::new(-0.5, 0.0, 0.0);
+        assert_ne!(
+            quantize(plus, eps),
+            quantize(minus, eps),
+            "truncation-toward-zero would merge +0.5 and -0.5 into one bucket"
+        );
+        // 同侧的两个点仍应落入**同一**桶（量化不是"一律分开"）
+        assert_eq!(
+            quantize(Vec3::new(0.5, 0.0, 0.0), eps),
+            quantize(Vec3::new(0.75, 0.0, 0.0), eps),
+            "same-side points must share a bucket"
+        );
+    }
+
+    /// 回归防线（R7-04，网格级）：原点两侧的顶点**不得**被合并成同一节点。
+    ///
+    /// 单元级断言的**后果证明** —— 量化错了，节点数就会少。
+    #[test]
+    fn test_topology_does_not_merge_vertices_across_origin() {
+        // 两个互不共享顶点的三角形，顶点分别落在原点两侧（eps = 1.0 ⇒ 量化桶边界在 0）
+        let v = [
+            Vec3::new(0.5, 0.0, 0.0),
+            Vec3::new(0.5, 1.0, 0.0),
+            Vec3::new(0.5, 0.0, 1.0),
+            Vec3::new(-0.5, 0.0, 0.0),
+            Vec3::new(-0.5, 1.0, 0.0),
+            Vec3::new(-0.5, 0.0, 1.0),
+        ];
+        let triangles = vec![
+            Triangle::new(v[0], v[1], v[2]),
+            Triangle::new(v[3], v[4], v[5]),
+        ];
+        let mesh = Mesh::new(v.to_vec(), triangles).expect("two-shell mesh");
+        let graph = build_topology_graph(&mesh, 1.0).expect("graph");
+        assert_eq!(
+            graph.node_count(),
+            6,
+            "vertices on both sides of the origin must stay separate nodes"
+        );
     }
 
     /// CASE-011: 曲率估计对球面**稳定**（均值正、标准差相对小）
