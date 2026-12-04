@@ -35,36 +35,37 @@
 
 ---
 
-## §17.1 実装状態列（2026-10-24 追記）
+## §17.1 実装状態列（2026-10-24 追記 / 2026-12-03 第 7 轮回填）
 
 > 📌 **追記の理由**：§17 の表は「需求 → 設計」までで終わり、**設計 → コード**の区間に対応する
 > 実装状態列が存在しなかった（对抗審查の A-05 / A-08）。本節は §17 を**補強**するものであり、
 > §17 の既存行を改変しない。
 
-**出典**：`SRC-RIGIN-LOCAL` @ `d31549e986f0ed721940cb481b63bab2638707ec`（`main`）
+**出典**：`SRC-RIGIN-LOCAL` @ `8770b4f80585bc226c81922f4d273865435155c6`（`main`）
+＝ 本轮「主自动绑定流水线实装」提交（`feat(uai-core): 主自动绑定流水线端到端实装（第 7 轮对抗审查闭环）`）
 **判定語**：`Implemented` / `Designed` / `Inferred` / `Absent` / `Unknown`
 **根拠の種類**：`SourceCode`（`path:line` 付き）/ `TestTrace`（`cargo test` 実測）
 
 | 設計 ID | 名称 | 実装状態 | 根拠（`path:line` / 実測） |
 |---|---|---|---|
-| UAI-BD-FUNC-001 | 幾何特徴抽取 | `Absent` | `uai-core/src/topology.rs:1-90`（stub）・`evidence.rs:1-53`（stub）。CASES 011-016/019-020 は `#[ignore]` 済み |
-| UAI-BD-FUNC-002 | 位相特徴抽出 | `Absent` | 同上 `topology.rs` |
-| UAI-BD-FUNC-003 | 階層的構造分割 | `Absent` | 該当ソース無し |
-| UAI-BD-FUNC-004 | ベクトル＋グラフ検索 | `Absent` | `petgraph` は `uai-mock-providers/src/lib.rs` の**参考実装**でのみ使用。本番検索は未実装 |
-| UAI-BD-FUNC-005 | LLM 構造仮説生成 | `Absent` | ポートは `uai-core/src/providers.rs` に定義、実装は mock のみ。`openai`/`http` 出現 0 件 |
-| UAI-BD-FUNC-006 | DSL コンパイル | `Absent` | 該当ソース無し |
-| UAI-BD-FUNC-007 | 物理検証 | `Absent` | ポート＋mock のみ。実シミュレーションは未実装 |
-| UAI-BD-FUNC-008 | 信頼度と説明の集約 | `Designed` | `uai-core/src/skeleton.rs:13-20`（DTO のみ、計算ロジック無し） |
-| UAI-BD-FUNC-009 | 手動修正入力 | `Absent` | 該当ソース無し |
-| UAI-BD-FUNC-010 | 経験の書き戻し・規則発掘 | `Absent` | 該当ソース無し |
-| UAI-BD-FUNC-011 | Rig 結果出力 | `Designed` | `skeleton.rs:12-20`（構造体＋derive のみ） |
-| UAI-BD-FUNC-012 | API／CLI 要求処理 | **`Implemented`** | `uai-cli/src/main.rs:31-43,45-84`（`parse` / `validate` 実動作） |
-| UAI-BD-FUNC-013 | 入力検証（Ingestion） | **`Implemented`** | `uai-core/src/mesh.rs:110,292,335` |
-| UAI-BD-ERR-001〜003 | 統一エラー型 | **`Implemented`** | `uai-core/src/error.rs:17-127`（8 変体）＋ `UAI-E-2030` 追加 |
+| UAI-BD-FUNC-001 | 幾何特徴抽取 | **`Implemented`** | `uai-core/src/topology.rs:176` `build_topology_graph` ＋ `uai-core/src/evidence.rs:82` `aggregate_overall`。CASE-011~016 有 UT（含**顶点量化 floor 语义**的回归防线） |
+| UAI-BD-FUNC-002 | 位相特徴抽出 | **`Implemented`** | `uai-core/src/topology.rs`（`build_nodes` / `build_edges` / `build_adjacency` / `assign_node_attributes`）＋ `uai-core/src/joint.rs` |
+| UAI-BD-FUNC-003 | 階層的構造分割 | **`Implemented`** | `uai-core/src/partition.rs:361` `partition_graph`。CASE-031~040（加权求和 ＋ **严格**阈值 ＋ 层级不变量）＋ proptest 属性 2 条 |
+| UAI-BD-FUNC-004 | ベクトル＋グラフ検索 | **`Implemented`** | `uai-core/src/retrieval.rs:79` `retrieve`。CASE-046~050（Vector **先于** Graph、Graph 调用次数 ≤ Vector 候选数） |
+| UAI-BD-FUNC-005 | LLM 構造仮説生成 | **`Implemented`** | `uai-core/src/hypothesis.rs:104` `generate` ＋ `:169` `compose_prompt`。CASE-061~068（固定 key / 无凭据 / 降级不失败 / 主备选 ≥ 2） |
+| UAI-BD-FUNC-006 | DSL コンパイル | **`Implemented`** | `uai-core/src/dsl.rs:1430` `parse_dsl` / `:1438` `compile_dsl` ＋ `DslValidator` / `DslSerializer`。CASE-051~060（语法 `6001` / 语义 `6002` **分码**） |
+| UAI-BD-FUNC-007 | 物理検証 | **`Implemented`** | `uai-core/src/validation.rs:95` `generate_motion_probes` / `:137` `validate`。CASE-081~086（`validation_skipped` ＋ `overall_pass = None`） |
+| UAI-BD-FUNC-008 | 信頼度と説明の集約 | **`Implemented`** | `uai-core/src/confidence.rs:109` `calculate_confidence` / `:193` `compose_explanation`。CASE-091~100（加权 / 降级降权 0.5x / 正负证据分离 / 空假设 ⇒ 置信度 0 且无正向证据） |
+| UAI-BD-FUNC-009 | 手動修正入力 | **`Implemented`** | `uai-core/src/experience.rs:498` `add_correction`。CASE-101~110（`user_id` 脱敏 / 多次修正不覆盖 / `UAI-E-7001`） |
+| UAI-BD-FUNC-010 | 経験の書き戻し・規則発掘 | **`Implemented`** | `uai-core/src/experience.rs:562` `scan` ＋ 规律挖掘。CASE-111~120（MIN_SUPPORT 门槛 / `pattern_version` 递增 ＋ 历史保留 / 反例保留） |
+| UAI-BD-FUNC-011 | Rig 結果出力 | **`Implemented`** | `uai-core/src/rig.rs:173` `export_skeleton` ＋ `uai-core/src/pipeline.rs:381` `skeleton_content_hash`（内容寻址）。CASE-071~079 |
+| UAI-BD-FUNC-012 | API／CLI 要求処理 | **`Implemented`** | `uai-cli/src/main.rs`（`parse` / `validate` / **`rig`** / **`export`**；`rig --json` 三段式封装 `{status,data,error}`）。CASE-125 / CASE-127 / CASE-129 |
+| UAI-BD-FUNC-013 | 入力検証（Ingestion） | **`Implemented`** | `uai-core/src/mesh.rs:110` `from_file` / `:312` `validate` / `:355` `parse` |
+| UAI-BD-ERR-001〜003 | 統一エラー型 | **`Implemented`** | `uai-core/src/error.rs:51` `UaiError`（**23 变体 / 23 错误码** 1:1）＋ `ErrorCategory` 8 分类。**逐码状态见** `docs/03-detailed-design/UAI-Error-Code-Catalog.md` §6.9（目录全集 50 码 ＝ 23 实装 ＋ 25 未实装 ＋ 2 基础设施层） |
 | UAI-API-001〜005 | API 設計 | `Unknown` | `http` 出現 0 件。設計文書のみ |
 | UAI-DATA-001〜004 | データモデル | `Unknown` | DB 系依存・schema・マイグレーション不在 |
 
-**集計**（本表 **16 行**の範囲）：`Implemented` 3 / `Designed` 2 / `Absent` 9 / `Unknown` 2
+**集計**（本表 **16 行**の範囲）：`Implemented` **14** / `Designed` 0 / `Absent` 0 / `Unknown` 2
 
 > 📌 **口径の注意**：本表の 16 行は「機能 13 ＋ 統一エラー型 1 ＋ API 1 ＋ データモデル 1」。
 > 一方 `docs/14-gemarc-5d-atlas-v10.0/00-source/0D-Existence-Assessment.md` の
@@ -75,18 +76,32 @@
 
 | 項目 | 実測 |
 |---|---|
-| コマンド | `cargo test --workspace --offline`（cargo/rustc 1.98.0） |
-| 結果 | **51 passed / 0 failed / 9 ignored** |
-| `#[test]` 総数 / `#[ignore]` | 60 / 9 |
-| 意味 | `ignored` の 9 件は**業務未実装**の占位用例であり、`passed` の分子に**含まれない** |
-| 引用 | `uai-mock-providers` 19 件を含む（本 crate は此前 0 テスト） |
+| コマンド | `cargo test --all-features --no-fail-fast` ＋ `cargo test --doc`（cargo/rustc 1.98.0） |
+| 結果 | **218 passed / 0 failed / 0 ignored**（`uai-core` 190 / `uai-mock-providers` 19 / `uai-cli` 3 / `uai-tests` 5 / doctest 1） |
+| `#[test]` 総数 / `#[ignore]` | 218 / **0** |
+| 意味 | `ignored` は **0 件** —— 旧 9 件の占位用例は本輪の実装で**実断言に置き換え済み**（空壳ではない） |
+| 引用 | 対抗審查第 7 輪 §7.5（`docs/14-gemarc-5d-atlas-v10.0/ADVERSARIAL_AUDIT.md`） |
 
-### 17.1.2 本節の更新規則
+### 17.1.2 変異検証（断言が実際に「噛んでいる」ことの証拠）
+
+| 項目 | 内容 |
+|---|---|
+| 方法 | 8 条の変異を**原地施加 → 個別に还原**（`edit` 逐字回滚 ＋ SHA256 校验；**不使用** `git checkout --` / `git stash`） |
+| 結果 | 6 条**有牙齿**（変異 ⇒ テスト変紅）；2 条**空転**（M7 量化 / M8 内容寻址） |
+| 处置 | 空転の 2 缺口 ⇒ **新規回帰テスト 3 件**を追加（量化 2 件 ＋ 内容寻址 1 件）⇒ 変異の再適用で**変紅**を確認 |
+| 詳細 | 対抗審查第 7 輪 §7.6（同上） |
+
+> 📌 **なぜ重要か**：「実装が内容寻址である」ことと「**断言が**内容寻址を証明している」ことは別物。
+> 後者，只能由変異検証が**証拠**を与える —— 本表の `Implemented` 判定は、
+> §17.1.2 の変異記録と**対で**読むこと。
+
+### 17.1.3 本節の更新規則
 
 | 局面 | 対応 |
 |---|---|
 | 設計 ID の追加/削除 | §17 の表と**本節を同時に**更新する |
 | 実装状態の変化 | 本節の行と根拠の `path:line` を同時に更新する |
 | 状態判定 | `Implemented` は `path:line` ＋ revision が揃う場合のみ。揃わない場合は `Designed` / `Absent` / `Unknown` を使う |
+| 断言の有効性 | `Implemented` を書くとき、**当該行为的変異でテストが変紅すること**も確認する（§17.1.2） |
 
 ---
