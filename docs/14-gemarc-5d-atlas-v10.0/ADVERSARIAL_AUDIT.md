@@ -786,5 +786,18 @@ verifier 扫描全仓 `CASE-\d{3}` 字面量：**覆盖 76 / 130**，缺 54 条�
 - **B-23 / B-24 / B-27 未动**：`submit` / `status` / `correct` / `batch-submit` 子命令、FBX 导出、
   MOD-003 / MOD-008 / MOD-013 完整形态**仍未实现**。F-2 的处置是**把判定改成 `Partial`**，
   **不是**把缺口假装掉。
-- 「218 条里有 13 条是本轮新增的回归测试」（§7.5）**未复核** —— 本轮未做测试名与基线 `8f149d7` 的差集比对。
+- **§7.5「218 条里有 13 条是本轮新增的回归测试」已复核（2026-12-10）**：
+  按 `fn test_*` / `fn prop_*` 命名做 `8f149d7` ↔ `HEAD` 差集 —— 基线 **69** 个测试函数，
+  HEAD **223** 个，**净增 154**。§7.6.1 / §7.8.2 **点名的 9 条**回归测试
+  （`test_quantize_floors_toward_negative_infinity_not_toward_zero` /
+  `test_topology_does_not_merge_vertices_across_origin` /
+  `test_skeleton_hash_depends_on_joint_geometry` /
+  `test_skeleton_hash_depends_on_joint_hierarchy` / `test_skeleton_invariants_hold` /
+  `test_skeleton_id_is_content_addressed` /
+  `test_compile_first_prefers_primary_and_reports_the_adopted_hypothesis` /
+  `test_semantically_invalid_llm_candidate_is_rejected_and_degradation_is_flagged` /
+  `test_all_candidates_failing_to_compile_yields_structured_error`）
+  **全部确认为新增**（基线中不存在）。
+  ⚠️ 但「**13** 条」这个数字本身**仍不可完整审计** —— 审计正文只点名了 9 条，
+  余下 4 条未列名，第三方无法核对 13 这个计数。**结论：9 条实证成立，13 这一计数待补名单。**
 - 变异覆盖仍是**抽样**（第 7 轮 13 条 ＋ 本轮 4 条 ＝ 17 条），不是全量。
