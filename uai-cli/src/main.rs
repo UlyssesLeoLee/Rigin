@@ -306,3 +306,112 @@ fn main() -> anyhow::Result<()> {
 
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    //! 三段式响应封装的**单元级**契约（CASE-127）。
+    //!
+    //! 端到端形态由 `tests/cli_integration.rs` 覆盖；本模块钉住**封装本身**的不变量：
+    //! `data` / `error` 互斥、`status` 的序列化字面量、错误码与 stage 的保真映射。
+
+    use super::{error_response, to_api_error, ApiResponse, ResponseStatus};
+    use uai_core::error::UaiError;
+
+    /// `status` 必须序列化为**全小写**字面量（`#[serde(rename_all = "lowercase")]`）。
+    ///
+    /// 契约来自 CASE-127 的 `{status: Success|Error}` 表述；若序列化改成 `Debug` 形态
+    /// （`"Success"`），消费方按小写解析会静默失配 —— 本测试即该防线的钉子。
+    #[test]
+    fn test_response_status_serializes_lowercase() {
+        let success = serde_json::to_string(&ResponseStatus::Success).expect("serialize");
+        let error = serde_json::to_string(&ResponseStatus::Error).expect("serialize");
+        let rejected = serde_json::to_string(&ResponseStatus::Rejected).expect("serialize");
+        assert_eq!(success, "\"success\"");
+        assert_eq!(error, "\"error\"");
+        assert_eq!(rejected, "\"rejected\"");
+    }
+
+    /// 成功响应：`data` 有值且 `error` 必须为 `None`（互斥性）。
+    #[test]
+    fn test_success_response_has_data_and_no_error() {
+        let response = ApiResponse::success(42_u32);
+        assert_eq!(response.status, ResponseStatus::Success);
+        assert_eq!(response.data, Some(42));
+        assert!(
+            response.error.is_none(),
+            "success response must not carry an error"
+        );
+    }
+
+    /// 错误响应：`data` 必须为 `None`，`error` 三字段齐备（互斥性）。
+    #[test]
+    fn test_error_response_has_no_data_and_structured_error() {
+        let response: ApiResponse<u32> = ApiResponse::error("UAI-E-5002", "bad format", "export");
+        assert_eq!(response.status, ResponseStatus::Error);
+        assert!(
+            response.data.is_none(),
+            "error response must not carry data"
+        );
+        let error = response.error.expect("error response must carry an error");
+        assert_eq!(error.code, "UAI-E-5002");
+        assert_eq!(error.message, "bad format");
+        assert_eq!(error.stage, "export");
+    }
+
+    /// `to_api_error` 必须**保真**映射 `UaiError` 的错误码与 stage。
+    ///
+    /// 若实现把 code 写死或丢掉 stage，本测试变红。
+    #[test]
+    fn test_to_api_error_preserves_code_and_stage() {
+        let err = UaiError::EmptyMesh {
+            reason: "no vertices".into(),
+        };
+        let api = to_api_error(&err, "rig");
+        assert_eq!(
+            api.code,
+            err.code(),
+            "error code must be taken from the UaiError, not hardcoded"
+        );
+        assert_eq!(api.stage, "rig");
+        assert!(
+            api.message.contains(err.code()),
+            "message must carry the catalog code for human readers: {}",
+            api.message
+        );
+    }
+
+    /// `error_response` 必须把 `UaiError` 包成 `data = null` 的三段式错误。
+    #[test]
+    fn test_error_response_wraps_uai_error_into_three_part_envelope() {
+        let err = UaiError::EmptyMesh {
+            reason: "no vertices".into(),
+        };
+        let response = error_response(&err, "export");
+        assert_eq!(response.status, ResponseStatus::Error);
+        assert!(response.data.is_none());
+        let api = response.error.expect("must carry an error");
+        assert_eq!(api.code, err.code());
+        assert_eq!(api.stage, "export");
+    }
+
+    /// 序列化后的错误封装必须**恰好**三段，且 `data` 落到 JSON `null`。
+    #[test]
+    fn test_error_envelope_serializes_to_exactly_three_keys() {
+        let err = UaiError::EmptyMesh {
+            reason: "no vertices".into(),
+        };
+        let response = error_response(&err, "rig");
+        let value: serde_json::Value =
+            serde_json::to_value(&response).expect("envelope must serialize");
+        let obj = value.as_object().expect("envelope must be an object");
+        assert_eq!(
+            obj.len(),
+            3,
+            "envelope must have exactly status/data/error, got {:?}",
+            obj.keys().collect::<Vec<_>>()
+        );
+        assert!(obj["data"].is_null(), "data must serialize as null");
+        assert_eq!(obj["status"], "error");
+        assert!(obj["error"].is_object(), "error must serialize as object");
+    }
+}

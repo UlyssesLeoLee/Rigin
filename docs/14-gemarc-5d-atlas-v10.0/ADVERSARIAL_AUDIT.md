@@ -560,6 +560,14 @@
 | doctest | 1 | 0 | 0 |
 | **合计** | **218** | **0** | **0** |
 
+> ⚠️ **2026-12-10 验收更正（§7.9.2 F-3）**：上表把 3 条测试记在 `uai-cli` 名下**有误** ——
+> 实测 `uai-cli` 当时**只有 `main.rs`、0 个 `#[test]`、无 `assert_cmd` / `Command::new`**，
+> 那 3 条（`test_parse_cube_via_public_api` / `test_case_001_cross_crate_obj_parse` /
+> `test_case_005_cross_crate_degenerate_warning`）属 `uai-tests/tests/integration_test.rs`。
+> 合计 218 本身**无误**（190 ＋ 19 ＋ 3 ＋ 5 ＋ 1），错的是**归属**。
+> 第 8 轮已为 `uai-cli` 补 13 条测试，**最新实测计数见 §7.9.4**。
+> 本表保留为第 7 轮的**历史记录**，不追溯改写。
+
 > 对比基线：审查开始时 `uai-core` 有 **53 条 clippy error**，`cargo test` 跑不起来（存在 4 条失败 + 1 条 doctest 失败）。
 > 本轮结束时：**clippy 0 error / 218 测试全绿 / 0 ignored**。
 > `ignored` 从 9 降到 0 —— 那 9 条占位用例已由本轮 12 个新模块的**真实断言**取代（不再是"业务未实现"的空壳）。
@@ -684,3 +692,99 @@ verifier 扫描全仓 `CASE-\d{3}` 字面量：**覆盖 76 / 130**，缺 54 条�
 > 规格文档声称覆盖这些 CASE，而仓库既无实现、也无偏离登记。
 > 本轮**不擅自删除规格条目**，也不假装已实现 ⇒ 登记为 BACKLOG **B-27**（需产品决策）。
 > 诚实结论：**「功能全部完善」在 MOD-003 / MOD-008 / MOD-013 的完整形态上尚未达成**。
+
+### 7.9 验收复核（第 8 轮，2026-12-10）
+
+> 📌 **方法**：对第 7 轮交付（`8770b4f` / `a544192`）做**验收式复核**。
+> 不采信任何文档里的 "PASS" —— 5 条 CI 门禁**当场复跑**，
+> 追踪矩阵的 `path:line` 证据**机械抽检**（逐条读该行是否真含所声明的标识符），
+> 错误码 / 测试计数 / 依赖 / 编码 / CLI 行为**逐项实测**。
+
+#### 7.9.1 核实通过（15 项）
+
+| # | 核验项 | 实测证据 |
+|---|---|---|
+| 1 | 5 条 CI 门禁 | `fmt` / `clippy(-D warnings)` / `test` / `test --doc` / `build --release` **全部 exit 0** |
+| 2 | 测试计数 | **218 passed / 0 failed / 0 ignored**；静态 `#[test]` = 217，源码内 **0 个** `#[ignore]` 属性（3 处命中均为文档注释里的历史叙述） |
+| 3 | 流水线非 stub | `run_pipeline` → `run_pipeline_with` 11 段真实调用；全仓无 `todo!` / `unimplemented!`；`Stub*` 结构体全在 `#[cfg(test)]` 内；`error.rs` 的 "PoC stub" 字样是回归测试夹具 |
+| 4 | 确定性 | `src/` 下 `SystemTime` / `rand` / `HashMap` / `HashSet` **0 命中**；唯一 `Instant::now()` 在 mock provider「超时必须真阻塞」测试内 |
+| 5 | 降级诚实性 | 3 条未实装语法规则**永不进入** `applied_rules`，且有测试断言它们绝不作为 triggered 出现 |
+| 6 | 全部候选编译失败 | 返回**结构化错误**，不产出「空骨架 + 非零置信度」 |
+| 7 | 依赖 | `Cargo.lock` 仅 +2 行（`serde` / `serde_json` 挂到 `uai-cli`），**无新 `[[package]]`** |
+| 8 | 工具链 | `ci.yml` 三处 `1.89.0` → `1.98.0`，与 `rust-toolchain.toml` 的 `channel = "1.98"` 对齐 |
+| 9 | 错误码 | 正则实测 `code()` **23 分支 / 23 互异码**；目录 23 ＋ 25 ＋ 2 ＝ 50，三行互斥，`5001` 只在基础设施层行 |
+| 10 | CLI 两种格式 | `skeleton` = 6 键 Rig 子集；`json` = 10 键完整产物；**实测不同** |
+| 11 | CLI 错误分支 | `{"status":"error","data":null,"error":{"code":"UAI-E-4001","message":"…","stage":"rig"}}`，**无 panic / 无栈** |
+| 12 | 编码 | `docs/` 与 `src/` 全部 `.md` / `.rs` **0 个 U+FFFD** |
+| 13 | BACKLOG 自洽 | 2+2+3+6+3+1+1+2+1+5 ＝ **26**，ID `B-01`~`B-26` 无重无漏 |
+| 14 | `status_marker` 守卫 | 恰好 **12** 条（12 模块各 1 条），在测试输出中逐条确认 |
+| 15 | 「独立副本」方法声明 | `%TEMP%\rigin-mutate` **确实存在** ⇒ §7.8 的方法描述属实 |
+
+#### 7.9.2 发现的缺陷与处置
+
+| # | 严重度 | 缺陷 | 处置 |
+|---|---|---|---|
+| F-1 | **MEDIUM** | 追踪矩阵 §17.1 的 `path:line` 证据**陈旧**：机械抽检 20 条中 **6 条落不到所声明的符号**（`retrieval.rs` 79→86、`hypothesis.rs` 169→175、`dsl.rs` 1430→1435 / 1438→1443、`confidence.rs` 193→215、`pipeline.rs` 381→403；其中 `dsl.rs:1438` 实际落在 `parse_dsl` 函数体内＝**指错函数**）。符号全部存在，是行号偏移 5~22 行 | 6 处全部更正；**复验 24 / 24 命中** |
+| F-2 | **MEDIUM** | `UAI-BD-FUNC-012` 判定被高估：标 `Implemented` 并引用 CASE-125 / CASE-127 / CASE-129，但 CASE-125 期望产出 `skeleton.fbx`（未实装，B-24）、CASE-129 前置条件 `uai submit` 子命令**不存在**（B-23），且该行无 `path:line` | 降级为 **`Partial`**；补 `main.rs:114/134/148/157` 证据；判定语新增 `Partial`；集計改 `Implemented` 13 / `Partial` 1 / `Unknown` 2 |
+| F-3 | **MEDIUM** | 测试归属错误：§7.5 与矩阵 §17.1.1 均把 3 条测试记在 `uai-cli` 名下。实测 `uai-cli` **只有 `main.rs`、0 个 `#[test]`、无 `assert_cmd` / `Command::new`**；那 3 条属 `uai-tests/tests/integration_test.rs`。后果：三段式封装 / 两种 export 格式 / 错误分支**全无回归防线**（与 M7 / M8 / V-M2 同族） | 新增 **13 条** CLI 测试（`main.rs` 单元 6 ＋ `tests/cli_integration.rs` 端到端 7）；归属表更正 |
+| F-4 | **LOW** | 矩阵 §17.1.1 记「`#[test]` 総数 218」，实为 217（218 含 doctest） | 更正 |
+| F-5 | **LOW** | 矩阵 §17.1.2 只记第一组变异（8 条），**遗漏** §7.6.3 的第二组（verifier 5 条，含 V-M2 恒真断言 / V-M6 无牙齿）及 W-1 / W-2、V-E / V-J 追加的测试 —— 而 §17.1.3 把「变异变红」当作 `Implemented` 的前置条件 | 补第二组行；合计 **13 条 ＝ 有牙齿 9 ／ 空转 4**，空转 4 条全部已闭环 |
+| F-6 | **LOW** | 提交 `a544192` 标题写「14 个 FUNC 落地」，§17.1 实为 13 个 FUNC（第 14 行是 `UAI-BD-ERR-001〜003` 统一错误型）。矩阵自身的口径注写对了，标题写错 | 口径注补明 `Implemented` 13 ＝ 機能 12 ＋ 統一エラー型 1（**历史提交标题不改写**，以本节为准） |
+
+#### 7.9.3 新增 CLI 回归测试的变异验证（证明断言有牙齿）
+
+> 📌 **为什么做**：F-3 的处置是"补测试"，而第 7 轮的教训是
+> 「实现对了 ≠ 断言咬得住」（M7 / M8 / V-M2 三处空转）。
+> 因此新增的 13 条断言**必须**用变异证明有效。全部**原地施加 → 逐字回滚 → SHA256 校验**，
+> **未使用** `git checkout --` / `git stash`。
+
+| # | 变异点 | 改了什么 | 实测 | 有牙齿? |
+|---|---|---|---|---|
+| M-CLI-1 | `main.rs` `export` | `--format skeleton` 改为输出**完整产物**（即退化回第 7 轮修掉的缺陷） | **RED**：`skeleton export must be exactly the Universal Rig subset` | ✅ |
+| M-CLI-2 | `main.rs` `error_response` | `data: None` → `data: Some(())`（破坏 `data`/`error` 互斥） | **RED**（单元 1 条）；集成**照绿** —— `()` 序列化为 JSON `null` | ✅（单元层） |
+| M-CLI-3 | `main.rs` `to_api_error` | `code: err.code()` → 写死 `"UAI-E-0000"` | 首次：**RED**（单元 2 条），集成**照绿**（只断言 `UAI-E-` 前缀）⇒ **断言收紧为精确码 `UAI-E-4001`** ⇒ 再施加：**RED**（单元 2 ＋ 集成 1） | ✅ |
+| M-CLI-4 | `main.rs` `ResponseStatus` | 删除 `#[serde(rename_all = "lowercase")]` | **RED**（单元 2 ＋ 集成 3） | ✅ |
+
+> 📌 **M-CLI-2 / M-CLI-3 的教训**：**单层断言会漏判**。
+> M-CLI-2 的 `Some(())` 在 Rust 值层与 JSON 层**不等价**（`()` 序列化为 `null`），
+> 只有单元层咬得住；M-CLI-3 反之，集成层原先只断言前缀 ⇒ 写死错误码也能过。
+> 两层**互补**，不能只留其一 —— 与 §7.6.2 的 M1（proptest 抓不到边界相等，靠确定性 CASE-040）同族。
+
+**回滚校验**：`uai-cli/src/main.rs` 在 4 次变异后 SHA256 均为
+`59FDDCA5F84F9D5DBBFF4E25DD1CFFFB7C1197B0BEB1C4510A0911A3DA655BA9`
+（与变异前基线**完全一致**）。
+
+#### 7.9.4 第 8 轮门禁与测试计数（实测）
+
+> 📌 命令与 `.github/workflows/ci.yml` 逐条对应（含 `RUSTFLAGS: -D warnings`），
+> 运行环境 Windows / rustc 1.98.0 / `CARGO_TARGET_DIR = E:\DevCache\cargo\target`。
+
+| # | CI 步骤 | 命令 | 结果 |
+|---|---|---|---|
+| 1 | Lint / fmt | `cargo fmt --all -- --check` | **exit 0**（无 diff） |
+| 2 | Lint / clippy | `cargo clippy --all-targets --all-features -- -D warnings` | **exit 0**，0 diagnostic |
+| 3 | Test | `cargo test --all-features --no-fail-fast` | **exit 0** |
+| 4 | Test / doc | `cargo test --doc` | **exit 0** |
+| 5 | Build | `cargo build --release --workspace` | **exit 0** |
+
+| 测试目标 | 通过 | 失败 | 忽略 |
+|---|---|---|---|
+| `uai-core`（lib） | **190** | 0 | 0 |
+| `uai-mock-providers` | **19** | 0 | 0 |
+| `uai-cli`（**本轮新增**：单元 6 ＋ 端到端 7） | **13** | 0 | 0 |
+| `uai-tests`（跨 crate 集成 3 ＋ 5） | **8** | 0 | 0 |
+| doctest | 1 | 0 | 0 |
+| **合计** | **231** | **0** | **0** |
+
+> `#[test]` 静态总数 **230** ＋ doctest 1 ＝ **231**；`#[ignore]` 属性 **0** 个
+> （源码内 3 处 `#[ignore]` 字面量全部位于文档注释的历史叙述中，非属性）。
+> 218 → 231 的增量 **全部**来自本轮新增的 `uai-cli` 13 条；`uai-core` /
+> `uai-mock-providers` / `uai-tests` / doctest 的计数与第 7 轮一致。
+
+#### 7.9.5 未闭环（诚实登记）
+
+- **B-23 / B-24 / B-27 未动**：`submit` / `status` / `correct` / `batch-submit` 子命令、FBX 导出、
+  MOD-003 / MOD-008 / MOD-013 完整形态**仍未实现**。F-2 的处置是**把判定改成 `Partial`**，
+  **不是**把缺口假装掉。
+- 「218 条里有 13 条是本轮新增的回归测试」（§7.5）**未复核** —— 本轮未做测试名与基线 `8f149d7` 的差集比对。
+- 变异覆盖仍是**抽样**（第 7 轮 13 条 ＋ 本轮 4 条 ＝ 17 条），不是全量。
