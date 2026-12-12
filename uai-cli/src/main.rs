@@ -33,14 +33,21 @@
 #![deny(rust_2018_idioms)]
 #![forbid(unsafe_code)]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::{Parser, Subcommand};
 use serde::Serialize;
+use uai_core::api::{
+    AssetType, CorrectRequest, RunStore, StatusRequest, SubmitRequest, SubmitStatus,
+};
 use uai_core::error::UaiError;
 use uai_core::observability;
 use uai_core::pipeline::{run_pipeline_with, PipelineConfig, PipelineOutput, PipelineProviders};
 use uai_core::{Mesh, MeshInput};
+
+/// run 存储的缺省根目录（相对当前工作目录）
+const DEFAULT_STORE: &str = ".uai";
 
 #[derive(Parser, Debug)]
 #[command(
@@ -84,6 +91,77 @@ enum Commands {
         #[arg(long)]
         out: Option<PathBuf>,
     },
+    /// 提交资产并受理（`UAI-DD-IF-001` / CASE-121）
+    Submit {
+        /// 输入文件路径 (OBJ 格式)
+        path: String,
+        /// 资产类型（MVP 仅 `static_mesh`）
+        #[arg(long = "type", default_value = "static_mesh")]
+        asset_type: String,
+        /// run 存储根目录
+        #[arg(long, default_value = DEFAULT_STORE)]
+        store: PathBuf,
+        /// 以 JSON（三段式响应封装）输出
+        #[arg(long)]
+        json: bool,
+    },
+    /// 查询 run 结果（`UAI-DD-IF-002` / CASE-122）
+    Status {
+        /// run 标识
+        run_id: String,
+        /// run 存储根目录
+        #[arg(long, default_value = DEFAULT_STORE)]
+        store: PathBuf,
+        /// 以 JSON（三段式响应封装）输出
+        #[arg(long)]
+        json: bool,
+    },
+    /// 提交人工修正（`UAI-DD-IF-003` / CASE-123）
+    Correct {
+        /// 被修正的假设 ID
+        hypothesis_id: String,
+        /// 修正值
+        #[arg(long)]
+        value: String,
+        /// 结构化原因标签（可重复；作为成功案例时至少要有一个非空标签）
+        #[arg(long = "reason-tag")]
+        reason_tags: Vec<String>,
+        /// 自由文本原因
+        #[arg(long)]
+        reason_text: Option<String>,
+        /// 标记为**非**成功案例（缺省作为成功案例参与规律挖掘统计）
+        #[arg(long)]
+        rejected: bool,
+        /// 标记为最终采纳
+        #[arg(long = "final")]
+        final_accepted: bool,
+        /// 提交者标识（入库前脱敏）
+        #[arg(long)]
+        by: Option<String>,
+        /// 覆盖时间戳（Unix 秒）；缺省取系统时间
+        #[arg(long)]
+        now: Option<u64>,
+        /// run 存储根目录
+        #[arg(long, default_value = DEFAULT_STORE)]
+        store: PathBuf,
+        /// 以 JSON（三段式响应封装）输出
+        #[arg(long)]
+        json: bool,
+    },
+    /// 批量提交目录下全部 `.obj`（循环 `UAI-DD-IF-001` / CASE-124）
+    BatchSubmit {
+        /// 目录路径
+        dir: PathBuf,
+        /// 资产类型（MVP 仅 `static_mesh`）
+        #[arg(long = "type", default_value = "static_mesh")]
+        asset_type: String,
+        /// run 存储根目录
+        #[arg(long, default_value = DEFAULT_STORE)]
+        store: PathBuf,
+        /// 以 JSON（三段式响应封装）输出
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 /// 响应状态
@@ -107,6 +185,12 @@ pub struct ApiError {
     pub message: String,
     /// 发生阶段
     pub stage: String,
+    /// 出错字段名（**仅**字段级校验错误 `UAI-E-1021` 有值）
+    ///
+    /// 机器消费方不应靠解析 `message` 文本来定位字段 —— 故单独结构化。
+    /// 非字段级错误不输出该键（`skip_serializing_if`）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
 }
 
 /// 三段式响应封装（CASE-127）
@@ -139,6 +223,7 @@ impl<T> ApiResponse<T> {
                 code: code.to_string(),
                 message: message.to_string(),
                 stage: stage.to_string(),
+                field: None,
             }),
         }
     }
@@ -150,6 +235,11 @@ fn to_api_error(err: &UaiError, stage: &str) -> ApiError {
         code: err.code().to_string(),
         message: err.to_string(),
         stage: stage.to_string(),
+        // 字段级校验错误必须把 `field` 结构化带出（CASE-126）
+        field: match err {
+            UaiError::JsonSchemaError { field, .. } => Some(field.clone()),
+            _ => None,
+        },
     }
 }
 
@@ -227,84 +317,427 @@ fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
 
     match cli.command {
-        Commands::Parse { path } => {
-            let input = MeshInput::from_file(&path)?;
-            let mut mesh = Mesh::parse(&input)?;
-            let aabb = mesh.aabb();
-            println!("Mesh: {path}");
-            println!("  vertices:   {}", mesh.vertex_count());
-            println!("  triangles:  {}", mesh.triangle_count());
-            println!(
-                "  AABB min:   [{:.3}, {:.3}, {:.3}]",
-                aabb.min.x, aabb.min.y, aabb.min.z
-            );
-            println!(
-                "  AABB max:   [{:.3}, {:.3}, {:.3}]",
-                aabb.max.x, aabb.max.y, aabb.max.z
-            );
-            println!("  AABB vol:   {:.4}", aabb.volume());
-        }
-        Commands::Validate { path } => {
-            let input = MeshInput::from_file(&path)?;
-            let mesh = Mesh::parse(&input)?;
-            let warnings = mesh.validate();
-            if warnings.is_empty() {
-                println!("✓ Mesh clean: no warnings");
-            } else {
-                println!("⚠ {} warning(s):", warnings.len());
-                for w in &warnings {
-                    println!("  - {w:?}");
-                }
-            }
-        }
-        Commands::Rig { path, json } => {
-            let input = MeshInput::from_file(&path)?;
-            let out = match run_pipeline(&input, "rig") {
-                Ok(out) => out,
-                Err(response) => return exit_with_error(&response),
-            };
+        Commands::Parse { path } => cmd_parse(&path),
+        Commands::Validate { path } => cmd_validate(&path),
+        Commands::Rig { path, json } => cmd_rig(&path, json),
+        Commands::Export { path, format, out } => cmd_export(&path, &format, out),
+        Commands::Submit {
+            path,
+            asset_type,
+            store,
+            json,
+        } => cmd_submit(&path, &asset_type, &store, json),
+        Commands::Status {
+            run_id,
+            store,
+            json,
+        } => cmd_status(&run_id, &store, json),
+        Commands::Correct {
+            hypothesis_id,
+            value,
+            reason_tags,
+            reason_text,
+            rejected,
+            final_accepted,
+            by,
+            now,
+            store,
+            json,
+        } => cmd_correct(CorrectArgs {
+            hypothesis_id,
+            value,
+            reason_tags,
+            reason_text,
+            rejected,
+            final_accepted,
+            by,
+            now,
+            store,
+            json,
+        }),
+        Commands::BatchSubmit {
+            dir,
+            asset_type,
+            store,
+            json,
+        } => cmd_batch_submit(&dir, &asset_type, &store, json),
+    }
+}
 
-            if json {
-                let response = ApiResponse::success(&out);
-                let json = serde_json::to_string_pretty(&response)?;
-                println!("{json}");
-                return Ok(());
-            }
+/// `parse` 子命令：解析网格并打印基本统计
+fn cmd_parse(path: &str) -> anyhow::Result<()> {
+    let input = MeshInput::from_file(path)?;
+    let mut mesh = Mesh::parse(&input)?;
+    let aabb = mesh.aabb();
+    println!("Mesh: {path}");
+    println!("  vertices:   {}", mesh.vertex_count());
+    println!("  triangles:  {}", mesh.triangle_count());
+    println!(
+        "  AABB min:   [{:.3}, {:.3}, {:.3}]",
+        aabb.min.x, aabb.min.y, aabb.min.z
+    );
+    println!(
+        "  AABB max:   [{:.3}, {:.3}, {:.3}]",
+        aabb.max.x, aabb.max.y, aabb.max.z
+    );
+    println!("  AABB vol:   {:.4}", aabb.volume());
+    Ok(())
+}
 
-            print_rig_report(&path, &out);
-        }
-        Commands::Export { path, format, out } => {
-            if format != "skeleton" && format != "json" {
-                let response: ApiResponse<()> =
-                    ApiResponse::error("UAI-E-5002", "unsupported export format", "export");
-                eprintln!("Error: unsupported format '{format}' (supported: skeleton, json)");
-                eprintln!("{}", serde_json::to_string(&response)?);
-                std::process::exit(2);
-            }
-            let input = MeshInput::from_file(&path)?;
-            let out_value = match run_pipeline(&input, "export") {
-                Ok(v) => v,
-                Err(response) => return exit_with_error(&response),
-            };
-            // 两种格式**语义不同**（不得产出同一份东西）：
-            // - `skeleton` = Universal Rig 子集（CASE-125 期望的导出物）
-            // - `json`     = 完整流水线产物（骨架 + 假设 + 置信度 + 分区图）
-            let payload = if format == "skeleton" {
-                serde_json::to_string_pretty(&out_value.skeleton)?
-            } else {
-                serde_json::to_string_pretty(&out_value)?
-            };
-            match out {
-                Some(target) => {
-                    std::fs::write(&target, payload)?;
-                    println!("exported {format} → {}", target.display());
-                }
-                None => println!("{payload}"),
-            }
+/// `validate` 子命令：打印网格校验警告
+fn cmd_validate(path: &str) -> anyhow::Result<()> {
+    let input = MeshInput::from_file(path)?;
+    let mesh = Mesh::parse(&input)?;
+    let warnings = mesh.validate();
+    if warnings.is_empty() {
+        println!("✓ Mesh clean: no warnings");
+    } else {
+        println!("⚠ {} warning(s):", warnings.len());
+        for w in &warnings {
+            println!("  - {w:?}");
         }
     }
-
     Ok(())
+}
+
+/// `rig` 子命令：跑主自动绑定流水线
+fn cmd_rig(path: &str, json: bool) -> anyhow::Result<()> {
+    let input = MeshInput::from_file(path)?;
+    let out = match run_pipeline(&input, "rig") {
+        Ok(out) => out,
+        Err(response) => return exit_with_error(&response),
+    };
+
+    if json {
+        let response = ApiResponse::success(&out);
+        let json = serde_json::to_string_pretty(&response)?;
+        println!("{json}");
+        return Ok(());
+    }
+
+    print_rig_report(path, &out);
+    Ok(())
+}
+
+/// `export` 子命令：`skeleton`（Universal Rig 子集）或 `json`（完整产物）
+fn cmd_export(path: &str, format: &str, out: Option<PathBuf>) -> anyhow::Result<()> {
+    if format != "skeleton" && format != "json" {
+        let response: ApiResponse<()> =
+            ApiResponse::error("UAI-E-5002", "unsupported export format", "export");
+        eprintln!("Error: unsupported format '{format}' (supported: skeleton, json)");
+        eprintln!("{}", serde_json::to_string(&response)?);
+        std::process::exit(2);
+    }
+    let input = MeshInput::from_file(path)?;
+    let out_value = match run_pipeline(&input, "export") {
+        Ok(v) => v,
+        Err(response) => return exit_with_error(&response),
+    };
+    // 两种格式**语义不同**（不得产出同一份东西）：
+    // - `skeleton` = Universal Rig 子集（CASE-125 期望的导出物）
+    // - `json`     = 完整流水线产物（骨架 + 假设 + 置信度 + 分区图）
+    let payload = if format == "skeleton" {
+        serde_json::to_string_pretty(&out_value.skeleton)?
+    } else {
+        serde_json::to_string_pretty(&out_value)?
+    };
+    match out {
+        Some(target) => {
+            std::fs::write(&target, payload)?;
+            println!("exported {format} → {}", target.display());
+        }
+        None => println!("{payload}"),
+    }
+    Ok(())
+}
+
+/// `submit` 子命令（IF-001 资产提交）
+fn cmd_submit(path: &str, asset_type: &str, store: &Path, json: bool) -> anyhow::Result<()> {
+    let asset_type = match parse_asset_type(asset_type) {
+        Ok(v) => v,
+        Err(err) => return fail(&error_response(&err, "submit"), json),
+    };
+    let mut run_store = match RunStore::open(store) {
+        Ok(s) => s,
+        Err(err) => return fail(&error_response(&err, "submit"), json),
+    };
+    let request = SubmitRequest {
+        asset_content_ref: path.to_string(),
+        asset_type: Some(asset_type),
+        processing_options: None,
+    };
+    let response = match run_store.submit(&request, &PipelineProviders::default()) {
+        Ok(r) => r,
+        Err(err) => return fail(&error_response(&err, "submit"), json),
+    };
+
+    if json {
+        let envelope = ApiResponse::success(&response);
+        println!("{}", serde_json::to_string_pretty(&envelope)?);
+        return Ok(());
+    }
+    println!("Submit: {path}");
+    println!("  run_id:  {}", response.run_id);
+    println!("  status:  {}", submit_status_str(response.status));
+    if let Some(reason) = &response.reject_reason {
+        println!("  reason:  {reason}");
+    }
+    Ok(())
+}
+
+/// `status` 子命令（IF-002 结果查询）
+fn cmd_status(run_id: &str, store: &Path, json: bool) -> anyhow::Result<()> {
+    let run_store = match RunStore::open(store) {
+        Ok(s) => s,
+        Err(err) => return fail(&error_response(&err, "status"), json),
+    };
+    let response = match run_store.status(&StatusRequest {
+        run_id: run_id.to_string(),
+    }) {
+        Ok(r) => r,
+        Err(err) => return fail(&error_response(&err, "status"), json),
+    };
+
+    if json {
+        let envelope = ApiResponse::success(&response);
+        println!("{}", serde_json::to_string_pretty(&envelope)?);
+        return Ok(());
+    }
+    println!("Run: {run_id}");
+    println!("  state:        {:?}", response.status);
+    println!("  hypotheses:   {}", response.hypotheses.len());
+    println!("  validations:  {}", response.validation_reports.len());
+    if let Some(confidence) = &response.confidence_data {
+        println!("  confidence:   {:.4}", confidence.confidence);
+    }
+    if !response.degraded_mode_flags.is_empty() {
+        println!(
+            "  degraded:     {}",
+            response.degraded_mode_flags.join(", ")
+        );
+    }
+    if let Some(reason) = &response.reject_reason {
+        println!("  reason:       {reason}");
+    }
+    Ok(())
+}
+
+/// `correct` 子命令的参数（聚合为结构体，避免 10 参数函数触发 `too_many_arguments`）
+struct CorrectArgs {
+    /// 目标假设 ID
+    hypothesis_id: String,
+    /// 修正值
+    value: String,
+    /// 原因标签（可重复）
+    reason_tags: Vec<String>,
+    /// 原因自由文本
+    reason_text: Option<String>,
+    /// 该修正是否被拒绝（`--rejected`）
+    rejected: bool,
+    /// 是否最终采纳（`--final`）
+    final_accepted: bool,
+    /// 修正人
+    by: Option<String>,
+    /// 时间戳覆盖（可复现记录）
+    now: Option<u64>,
+    /// run 存储根目录
+    store: PathBuf,
+    /// 是否输出结构化 JSON
+    json: bool,
+}
+
+/// `correct` 子命令（IF-003 人工修正提交）
+fn cmd_correct(args: CorrectArgs) -> anyhow::Result<()> {
+    let CorrectArgs {
+        hypothesis_id,
+        value,
+        reason_tags,
+        reason_text,
+        rejected,
+        final_accepted,
+        by,
+        now,
+        store,
+        json,
+    } = args;
+    let mut run_store = match RunStore::open(&store) {
+        Ok(s) => s,
+        Err(err) => return fail(&error_response(&err, "correct"), json),
+    };
+    let request = CorrectRequest {
+        hypothesis_id: hypothesis_id.clone(),
+        corrected_value: value,
+        reason_tags,
+        reason_text,
+        accepted: !rejected,
+        final_accepted,
+        corrected_by: by,
+    };
+    let response = match run_store.correct(&request, now.unwrap_or_else(now_unix)) {
+        Ok(r) => r,
+        Err(err) => return fail(&error_response(&err, "correct"), json),
+    };
+
+    if json {
+        let envelope = ApiResponse::success(&response);
+        println!("{}", serde_json::to_string_pretty(&envelope)?);
+        return Ok(());
+    }
+    println!("Correction: {}", response.correction_id);
+    println!("  hypothesis:  {hypothesis_id}");
+    println!("  accepted:    {}", response.accepted);
+    Ok(())
+}
+
+/// `batch-submit` 子命令（循环 IF-001；**单条失败不中断**其余）
+fn cmd_batch_submit(dir: &Path, asset_type: &str, store: &Path, json: bool) -> anyhow::Result<()> {
+    let asset_type = match parse_asset_type(asset_type) {
+        Ok(v) => v,
+        Err(err) => return fail(&error_response(&err, "batch-submit"), json),
+    };
+    let mut run_store = match RunStore::open(store) {
+        Ok(s) => s,
+        Err(err) => return fail(&error_response(&err, "batch-submit"), json),
+    };
+    let entries = match std::fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(err) => return fail(&error_response(&UaiError::from(err), "batch-submit"), json),
+    };
+    // 按路径排序 ⇒ 提交顺序**确定**（规格允许顺序或并行，本实现取顺序）
+    let mut paths: Vec<PathBuf> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("obj"))
+        .collect();
+    paths.sort();
+
+    let requests: Vec<SubmitRequest> = paths
+        .iter()
+        .map(|p| SubmitRequest {
+            asset_content_ref: p.display().to_string(),
+            asset_type: Some(asset_type),
+            processing_options: None,
+        })
+        .collect();
+    let results = run_store.batch_submit(&requests, &PipelineProviders::default());
+
+    let items: Vec<BatchItem> = paths
+        .iter()
+        .zip(results)
+        .map(|(path, result)| match result {
+            Ok(response) => BatchItem {
+                path: path.display().to_string(),
+                ok: true,
+                run_id: Some(response.run_id),
+                status: Some(submit_status_str(response.status).to_string()),
+                error: None,
+            },
+            Err(err) => BatchItem {
+                path: path.display().to_string(),
+                ok: false,
+                run_id: None,
+                status: None,
+                error: Some(err.to_string()),
+            },
+        })
+        .collect();
+    let failed = items.iter().filter(|i| !i.ok).count();
+
+    if json {
+        let envelope = ApiResponse::success(&items);
+        println!("{}", serde_json::to_string_pretty(&envelope)?);
+    } else {
+        println!("Batch: {} asset(s) from {}", items.len(), dir.display());
+        for item in &items {
+            if item.ok {
+                println!(
+                    "  ✓ {}  run_id={}  status={}",
+                    item.path,
+                    item.run_id.as_deref().unwrap_or("-"),
+                    item.status.as_deref().unwrap_or("-")
+                );
+            } else {
+                println!(
+                    "  ✗ {}  {}",
+                    item.path,
+                    item.error.as_deref().unwrap_or("unknown error")
+                );
+            }
+        }
+        if failed > 0 {
+            println!("  {failed} of {} failed", items.len());
+        }
+    }
+    // 有失败条目 ⇒ 非零退出（否则"全部失败却退出 0"会误导调用方）
+    if failed > 0 {
+        std::process::exit(1);
+    }
+    Ok(())
+}
+
+/// 批量提交的逐条结果（`--json` 时序列化）
+#[derive(Debug, Clone, Serialize)]
+struct BatchItem {
+    /// 资产路径
+    path: String,
+    /// 是否受理成功
+    ok: bool,
+    /// run 标识（成功时）
+    run_id: Option<String>,
+    /// 受理状态（成功时）
+    status: Option<String>,
+    /// 错误信息（失败时）
+    error: Option<String>,
+}
+
+/// 受理状态的小写字面量
+fn submit_status_str(status: SubmitStatus) -> &'static str {
+    match status {
+        SubmitStatus::Accepted => "accepted",
+        SubmitStatus::Rejected => "rejected",
+    }
+}
+
+/// 解析资产类型字面量（不合法 ⇒ `UAI-E-1021`，**不进入内部模块**）
+fn parse_asset_type(raw: &str) -> Result<AssetType, UaiError> {
+    AssetType::parse(raw).ok_or_else(|| UaiError::JsonSchemaError {
+        field: "asset_type".to_string(),
+        reason: format!("unsupported value '{raw}' (supported: static_mesh)"),
+    })
+}
+
+/// 当前 Unix 秒
+///
+/// **仅 CLI 层使用**：核心逻辑禁时间源（`lib.rs` 设计原则），
+/// 故时间戳由调用方注入；`correct --now` 可覆盖以获得可复现记录。
+fn now_unix() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// 按 `--json` 开关选择错误出口
+///
+/// - `--json` ⇒ 只输出结构化信封（机器可读，不混入散文）
+/// - 否则 ⇒ 只输出一行友好提示（CASE-129：非 panic、不打栈）
+fn fail(response: &ApiResponse<()>, json: bool) -> anyhow::Result<()> {
+    if json {
+        exit_with_error(response)
+    } else {
+        exit_with_friendly_error(response)
+    }
+}
+
+/// 打印**友好**错误并以退出码 2 结束（CASE-129）
+///
+/// stderr 只有一行 `Error: <message>`，**不 panic、不打栈**。
+fn exit_with_friendly_error(response: &ApiResponse<()>) -> anyhow::Result<()> {
+    let message = response
+        .error
+        .as_ref()
+        .map_or("unknown error", |e| e.message.as_str());
+    eprintln!("Error: {message}");
+    std::process::exit(2);
 }
 
 #[cfg(test)]
@@ -413,5 +846,41 @@ mod tests {
         assert!(obj["data"].is_null(), "data must serialize as null");
         assert_eq!(obj["status"], "error");
         assert!(obj["error"].is_object(), "error must serialize as object");
+    }
+
+    /// 字段级校验错误必须把 `field` **结构化**带出（CASE-126）。
+    ///
+    /// 机器消费方不应靠解析 `message` 文本来定位出错字段。
+    #[test]
+    fn test_field_level_error_exposes_structured_field() {
+        let err = UaiError::JsonSchemaError {
+            field: "asset_type".into(),
+            reason: "required".into(),
+        };
+        let api = to_api_error(&err, "submit");
+        assert_eq!(
+            api.field.as_deref(),
+            Some("asset_type"),
+            "field-level errors must carry a structured field name"
+        );
+        let value = serde_json::to_value(&api).expect("ApiError must serialize");
+        assert_eq!(value["field"], "asset_type");
+    }
+
+    /// 非字段级错误**不得**输出 `field` 键。
+    ///
+    /// 否则消费方会误以为存在可定位的字段（把"文件不存在"读成"某字段不合法"）。
+    #[test]
+    fn test_non_field_error_omits_field_key() {
+        let err = UaiError::FileNotFound {
+            path: "x.obj".into(),
+        };
+        let api = to_api_error(&err, "submit");
+        assert!(api.field.is_none(), "non-field errors must not set field");
+        let value = serde_json::to_value(&api).expect("ApiError must serialize");
+        assert!(
+            value.get("field").is_none(),
+            "non-field errors must not emit a `field` key, got {value}"
+        );
     }
 }

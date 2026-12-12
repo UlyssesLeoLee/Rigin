@@ -66,6 +66,20 @@ pub enum UaiError {
     #[error("[UAI-E-1004] Duplicate vertex at {position:?} (count={count})")]
     DuplicateVertex { position: [f64; 3], count: u32 },
 
+    /// [UAI-E-1021] 请求字段级校验失败（`UAI-DD-MOD-013` / CASE-126）
+    ///
+    /// 与「JSON 解析失败」（`UAI-E-1020`）**严格区分**：解析失败 = 不是合法 JSON；
+    /// schema 错误 = 结构合法但**字段缺失或取值非法**。
+    ///
+    /// 语义边界：本变体表示**请求未通过字段级校验，不进入任何内部模块**
+    /// （CASE-126「不进入内部模块」）。`field` 为出错字段名，`reason` 为原因
+    /// （如 `"required"` / `"unsupported value"`）。
+    ///
+    /// 目录 `UAI-Error-Code-Catalog` §6.9 原把本码登记为「未实装（V1+）」，
+    /// 第 9 轮随 MOD-013 `RequestSchemaValidator` 实装而转为已实装。
+    #[error("[UAI-E-1021] Request schema error: field '{field}': {reason}")]
+    JsonSchemaError { field: String, reason: String },
+
     // ===== Topology (2xxx) =====
     /// [UAI-E-2030] 骨架生成失败
     ///
@@ -177,7 +191,8 @@ impl UaiError {
             Self::InvalidMeshFormat { .. }
             | Self::EmptyMesh { .. }
             | Self::DegenerateTriangle { .. }
-            | Self::DuplicateVertex { .. } => ErrorCategory::Parse,
+            | Self::DuplicateVertex { .. }
+            | Self::JsonSchemaError { .. } => ErrorCategory::Parse,
 
             Self::FileNotFound { .. } | Self::FileReadError { .. } => ErrorCategory::Io,
 
@@ -213,6 +228,7 @@ impl UaiError {
             Self::EmptyMesh { .. } => "UAI-E-1002",
             Self::DegenerateTriangle { .. } => "UAI-E-1003",
             Self::DuplicateVertex { .. } => "UAI-E-1004",
+            Self::JsonSchemaError { .. } => "UAI-E-1021",
             Self::SkeletonGenerationFailed { .. } => "UAI-E-2030",
             Self::BottleneckDetectionFailed { .. } => "UAI-E-2010",
             Self::InconsistentHierarchy { .. } => "UAI-E-2012",
@@ -320,5 +336,34 @@ mod tests {
         };
         assert_ne!(err.code(), empty.code());
         assert_ne!(err.category(), empty.category());
+    }
+
+    /// UAI-E-1021: 请求字段级校验失败必须携带 `field` 与 `reason`，且两者都要出现在显示文本里。
+    ///
+    /// 依据 `error.rs` 自身的登记规矩「每个变体 ≥ 1 happy path + 1 error path」：
+    /// - happy path：变体正确承载字段名与原因；
+    /// - error path：与同属 `Parse` 类的 mesh 解析错误**码必须不同**（否则调用方无法区分
+    ///   「请求不合法」与「输入资产不合法」）。
+    #[test]
+    fn test_error_json_schema_error_carries_field_and_reason() {
+        let err = UaiError::JsonSchemaError {
+            field: "asset_type".into(),
+            reason: "required".into(),
+        };
+        assert_eq!(err.code(), "UAI-E-1021");
+        assert_eq!(err.category(), ErrorCategory::Parse);
+        assert_eq!(
+            err.to_string(),
+            "[UAI-E-1021] Request schema error: field 'asset_type': required"
+        );
+        // 字段名与原因必须真的可从显示文本读出（否则调用方无法定位出错字段）
+        assert!(err.to_string().contains("asset_type"));
+        assert!(err.to_string().contains("required"));
+
+        // 同为 Parse 类，但码必须不同 —— 区分「请求不合法」与「输入资产不合法」
+        let mesh = UaiError::InvalidMeshFormat {
+            format: "unknown".into(),
+        };
+        assert_ne!(err.code(), mesh.code());
     }
 }

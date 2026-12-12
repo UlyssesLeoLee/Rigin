@@ -783,9 +783,10 @@ verifier 扫描全仓 `CASE-\d{3}` 字面量：**覆盖 76 / 130**，缺 54 条�
 
 #### 7.9.5 未闭环（诚实登记）
 
-- **B-23 / B-24 / B-27 未动**：`submit` / `status` / `correct` / `batch-submit` 子命令、FBX 导出、
-  MOD-003 / MOD-008 / MOD-013 完整形态**仍未实现**。F-2 的处置是**把判定改成 `Partial`**，
-  **不是**把缺口假装掉。
+- **B-24 / B-27 仍未动**：FBX 导出（`skeleton.fbx`）、MOD-003 CASE-021~030 / MOD-008 CASE-071~080 仍未实现。
+  **B-23 已于第 9 轮关闭**（见 §7.10）—— MOD-013 域层 ＋ CLI 四子命令已落地，
+  `UAI-BD-FUNC-012` 的未满足项由 2 条收敛为 **1 条**（仅剩 CASE-125 / B-24），判定维持 `Partial`。
+  F-2 的处置是**把判定改成 `Partial`**，**不是**把缺口假装掉。
 - **§7.5「218 条里有 13 条是本轮新增的回归测试」已复核（2026-12-10）**：
   按 `fn test_*` / `fn prop_*` 命名做 `8f149d7` ↔ `HEAD` 差集 —— 基线 **69** 个测试函数，
   HEAD **223** 个，**净增 154**。§7.6.1 / §7.8.2 **点名的 9 条**回归测试
@@ -800,4 +801,97 @@ verifier 扫描全仓 `CASE-\d{3}` 字面量：**覆盖 76 / 130**，缺 54 条�
   **全部确认为新增**（基线中不存在）。
   ⚠️ 但「**13** 条」这个数字本身**仍不可完整审计** —— 审计正文只点名了 9 条，
   余下 4 条未列名，第三方无法核对 13 这个计数。**结论：9 条实证成立，13 这一计数待补名单。**
-- 变异覆盖仍是**抽样**（第 7 轮 13 条 ＋ 本轮 4 条 ＝ 17 条），不是全量。
+- 变异覆盖仍是**抽样**（第 7 轮 13 条 ＋ 第 8 轮 4 条 ＋ 第 9 轮 4 条 ＝ **21 条**），不是全量。
+
+### 7.10 第 9 轮 B-23（MOD-013 域层 ＋ CLI 四子命令，2026-12-11）
+
+#### 7.10.1 落地范围
+
+| 项 | 落点 |
+|---|---|
+| `UAI-E-1021 JsonSchemaError`（字段级校验失败） | `uai-core/src/error.rs`（`code()` 24 分支 / 24 互异码） |
+| MOD-013 域层 | `uai-core/src/api.rs`（**新增**）：`SubmitRequest` / `StatusRequest` / `CorrectRequest` ＋ 响应、`RequestSchemaValidator`（CASE-126）、`ApiId` / `InternalModule` / `ROUTE_TABLE` / `RequestRouter`（CASE-128）、`RunRecord` / `StoreFile` / `RunStore`（`runs.json` 跨进程持久化） |
+| 经验存储跨进程持久化 | `uai-core/src/experience.rs`：`ExperienceStore` 加 `Serialize` / `Deserialize`（含 `next_id` / `scan_cursor`） |
+| CLI 四子命令 | `uai-cli/src/main.rs`：`submit` / `status` / `correct` / `batch-submit`（`main` 由 270 行拆成 8 个 `cmd_*` 函数 ＋ 1 个 `CorrectArgs` 参数结构体） |
+| 端到端回归 | `uai-cli/tests/api_cli_integration.rs`（**新增**，12 条：CASE-121/122/123/124/126/129 ＋ 跨进程持久化） |
+
+#### 7.10.2 变异验证（M-API-1~4，**逐条隔离**）
+
+> 方法：原地施加 → `cargo test -p uai-core -p uai-cli --all-features --no-fail-fast` → `edit` 逐字回滚 → SHA256 复验。
+> **不使用** `git checkout --` / `git stash`。回滚后双文件哈希与变异前基线逐字节一致。
+
+| 变异 | 内容 | RED 数 | 变红的测试 |
+|---|---|---|---|
+| M-API-1 | 删除 `validate_submit` 的 `asset_type` 必填校验 | **2** | `test_case_126_missing_asset_type_is_field_level_rejected` / `test_case_126_invalid_request_creates_no_run` |
+| M-API-2 | 删除 `submit` 的 `std::fs::metadata` 存在性探测 | **4** | `test_case_129_missing_file_is_hard_error_and_creates_no_run` / `test_case_124_batch_submit_yields_one_result_per_request` / `test_case_129_submit_missing_file_gives_friendly_error` / `test_submit_missing_file_json_gives_structured_error` |
+| M-API-3 | `deterministic_run_id` 忽略 `seq`（两个哈希都只喂 `asset_content_ref`） | **2** | `test_run_id_is_deterministic_not_random` / `test_case_124_batch_submit_yields_one_result_per_request` |
+| M-API-4 | `to_api_error` 的 `field` 写死 `None` | **4** | `test_field_level_error_exposes_structured_field` / `test_case_126_submit_rejects_unsupported_asset_type` / `test_status_unknown_run_id_is_rejected` / `test_correct_unknown_hypothesis_is_rejected` |
+
+**4 条全部有牙齿，空转 0 条。** 累计变异 17 条 ＝ 有牙齿 13 ／ 空转 4（空转 4 条已在第 7 轮闭环）。
+
+##### ⚠️ 本轮最重要的方法论发现：**合并施加会互相掩盖**
+
+首轮把 4 条变异**同时**施加，只得到 **10** 条 RED；逐条隔离后并集是 **11** 条。
+差的那一条是 `test_case_126_invalid_request_creates_no_run` —— 合并施加时它是**绿的**。
+
+根因（已实证）：`api.rs:563-568` 在 `MeshInput::from_file` 之后还有**第二层 `asset_type` 兜底校验**。
+该测试用 `asset_content_ref = "x.obj"`（不存在）＋ `asset_type = None`：
+
+- 只施加 M-API-1 ⇒ 文件探测先触发 `UAI-E-4001` ≠ 期望的 `UAI-E-1021` ⇒ **RED**
+- 同时施加 M-API-1 + M-API-2 ⇒ 探测也没了，执行流走到第二层兜底，仍返回 `UAI-E-1021` 且不建 run ⇒ **被掩盖成绿**
+
+> **结论**：合并施加的 RED 集合**可以小于**各变异 RED 集合的并集。
+> 「一次性施加多条变异」不能替代逐条隔离；否则会把「有牙齿」误判成「空转」。
+
+#### 7.10.3 刻意为之的偏离（诚实登记，不掩盖）
+
+1. **`run_id` 不是随机 UUID v4**：核心逻辑禁随机数 ⇒ 内容派生的确定性 UUID 形状标识（`asset_content_ref` ＋ 存储内序号经两次 FNV-1a）。**不保证全局唯一**，仅存储内唯一。
+2. **「未知 run / hypothesis」复用 `UAI-E-1021`**：目录 50 码全集里没有「实体不存在」类码，新增会扩大全集。**已知局限**：schema 不合法与引用完整性失败共用一码，只能靠 `field` + `reason` 区分。
+3. **域层不带响应信封**：`ResponseSerializer`（§8.0 三段式）由 `uai-cli` 的 `ApiResponse` 承担，域层一律返回 `Result<T, UaiError>`，避免双信封。
+4. **`submit` 受理语义分工**：字段不合法 / 文件不存在 / 读取失败 / 格式探测失败 ⇒ **硬错误（不创建 run）**；内容不满足受理条件 ⇒ `Rejected`（创建 run）；受理成功但流水线失败 ⇒ `Accepted` + `Failed`；失败细节一律由 `status` 查询。
+5. **`correct` 的 `physics_score`**：物理未参与时取中性先验 `NEUTRAL_PHYSICS_PRIOR = 0.5`，**不冒充已验证或已失败**；`now_unix` 由调用方注入（核心禁时间源），CLI 默认取系统时间、`--now` 可覆盖。
+6. **批量提交**：按路径排序（顺序确定），**单条失败不中断**其余；有任何失败条目 ⇒ 退出码 1（避免「全部失败却退出 0」）。
+
+#### 7.10.4 第 9 轮门禁与测试计数（实测）
+
+> 📌 命令与 `.github/workflows/ci.yml` 逐条对应（含 `RUSTFLAGS: -D warnings`），
+> 运行环境 Windows / rustc 1.98.0 / `CARGO_TARGET_DIR = E:\DevCache\cargo\target`。
+
+| # | CI 步骤 | 命令 | 结果 |
+|---|---|---|---|
+| 1 | Lint / fmt | `cargo fmt --all -- --check` | **exit 0**（无 diff） |
+| 2 | Lint / clippy | `cargo clippy --all-targets --all-features -- -D warnings` | **exit 0**，0 diagnostic |
+| 3 | Test | `cargo test --all-features --no-fail-fast` | **exit 0** |
+| 4 | Test / doc | `cargo test --doc` | **exit 0** |
+| 5 | Build | `cargo build --release --workspace` | **exit 0** |
+
+| 测试目标 | 通过 | 失败 | 忽略 |
+|---|---|---|---|
+| `uai-cli` 单元（`src/main.rs`） | **8** | 0 | 0 |
+| `uai-cli` `tests/api_cli_integration.rs`（**本轮新增**） | **12** | 0 | 0 |
+| `uai-cli` `tests/cli_integration.rs` | **7** | 0 | 0 |
+| `uai-core`（lib） | **210** | 0 | 0 |
+| `uai-mock-providers`（lib） | **19** | 0 | 0 |
+| `uai-tests` `integration_test.rs` ＋ `pipeline_integration.rs` | **8**（3 ＋ 5） | 0 | 0 |
+| doctest（`uai_core` 1 ＋ `uai_mock_providers` 0） | **1** | 0 | 0 |
+| **合计** | **265** | **0** | **0** |
+
+> 静态 `#[test]` **264** ＋ doctest 1 ＝ **265**；`#[ignore]` 属性 **0** 个。
+> 第 8 轮 231 → 第 9 轮 265，**+34**：`uai-core` 190 → 210（`api.rs` 19 ＋ `error.rs` 1）、
+> `uai-cli` 13 → 27（api 集成 12 ＋ 单元 +2）。
+
+##### ⚠️ 本轮门禁**不是一次就绿**（如实记录）
+
+首次整轮门禁实测：**fmt EXIT=1**（12 处格式差异）、**clippy EXIT=101**（5 个 error），
+`test` / `doc` / `release` 为绿。处置如下（全部是**改实现**，不是加 `allow`）：
+
+| 类别 | 位置 | 处置 |
+|---|---|---|
+| `clippy::map_unwrap_or` | `api.rs:394` / `main.rs:639` / `main.rs:661` | 改 `map_or_else` / `map_or` |
+| `clippy::derivable_impls` | `api.rs:439` `StoreFile` | 改 `#[derive(Default)]`（已实证 `ExperienceStore::default()` ≡ `new()`，`next_id = 1`，语义等价） |
+| `clippy::too_many_lines` | `main.rs` `fn main` **270 / 100** | 8 个子命令各自抽成 `cmd_*` 函数，`main` 降为薄分发 |
+| `clippy::too_many_arguments` | `cmd_correct`（10 参数） | 聚合为 `CorrectArgs` 结构体 |
+| `clippy::needless_pass_by_value` | 6 个 `cmd_*` 签名 | 未消费的参数改 `&str` / `&Path` |
+| 格式 | 12 处 | `cargo fmt --all` |
+
+修完后**重跑整轮 5 条门禁**，全部 exit 0（见上表）。

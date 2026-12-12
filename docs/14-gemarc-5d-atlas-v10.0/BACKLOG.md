@@ -29,7 +29,7 @@
 | **B-20** | **两份设计文档的抽象层次差异**：`UAI-Class-Hierarchy-Design` §5（trait 层）与 `UAI-MOCK-001` §C.1-§C.3（mock 层）对同一能力给出不同签名 | `GAP_SOURCE_DOCUMENT` | 端口签名的权威性 | 中 | 确认以哪份为准，或发布统一后的合并版；当前实现**分层取用**（trait 名/线程安全/name() 取 §5，签名取 §C）并已在代码与追踪矩阵中登记 | 待确认 |
 | **B-21** | **CI 的 lint 门禁在 `main` 上曾为红**：`RUSTFLAGS: -D warnings` + 122 条 `doc_markdown` 警告（未改动文件亦有，证明是既有问题） | 既存缺陷 | 仓库 CI 绿灯 | — | 2026-10-24 已修绿（clippy 警告 0，`cargo fmt --check` 通过）；保留此条以便回溯 | **已关闭** |
 | **B-22** | **`MockConfigError → UaiError` 的 `From` 转换缺失**（`UAI-E-5001` / `UAI-E-5021` 在 `uai-mock-providers` 实现，未汇入统一错误通道） | `GAP_BUSINESS_DECISION` | 错误类型归属 / `ErrorCategory::Config` 可达性 | 中 | 确认 mock 配置错误属基础设施层还是域层，并在 `uai-core` 落地 `From` 转换（或在目录 §6.9 明确判定 `Config` 分类为死枚举值并删除） | 待决策 |
-| **B-23** | **CLI 缺 `submit` / `status` / `correct` / `batch-submit` 子命令**（MOD-013 完整形态） | 规格治理 | CLI 需求契约覆盖度 | 中 | 落地 run 存储与请求路由层后补齐 4 个子命令（当前已实装 `parse` / `validate` / `rig` / `export`） | 待投入 |
+| **B-23** | **CLI 缺 `submit` / `status` / `correct` / `batch-submit` 子命令**（MOD-013 完整形态） | 规格治理 | CLI 需求契约覆盖度 | 中 | 落地 run 存储与请求路由层后补齐 4 个子命令（当前已实装 `parse` / `validate` / `rig` / `export`） | **已关闭**（2026-12-11 第 9 轮） |
 | **B-24** | **FBX 导出未实装**（CASE-125 期望产出 `skeleton.fbx`；当前 `--format skeleton` 产出 JSON） | 规格扩展 | 导出格式覆盖度 | 低 | 引入 FBX 写库（或确认 JSON 为 PoC 阶段唯一交付格式并登记偏离） | 待决策 |
 | **B-25** | **`insta` snapshot 黄金测试未落地**（CASE-080） | `GAP_SOURCE_DOCUMENT` | 回归基线资产 | 低 | 补 golden 输入资产并用 `insta` 落快照断言 | 待取证 |
 | **B-26** | **3 条结构语法规则不可求值**：`MotionIndependence` / `DeformationContinuity` / `PhysicsOverride`（`uai-core/src/partition.rs` 已显式登记为未实装，权重 0.0 且 `trigger=false`） | `GAP_BUSINESS_DECISION` | 规则集完整度 | 低 | 接入 V1+ 运动 / 形变 / 物理数据后实现评分口径 | 待投入 |
@@ -48,19 +48,20 @@
 |---|---|---|
 | 待构建 | 2 | B-01、B-06 |
 | 待修正 | 2 | B-07、B-08 |
-| 待投入 | 3 | B-05、B-23、B-26 |
+| 待投入 | 2 | B-05、B-26 |
 | 待决策 | 6 | B-10、B-12、B-13、B-19、B-22、B-24 |
 | 待取证 | 3 | B-11、B-14、B-25 |
 | 待取证（远程） | 1 | B-17 |
 | 待实施 | 1 | B-15 |
 | 待确认 | 2 | B-18、B-20 |
 | 部分关闭 | 1 | B-03 |
-| **已关闭** | **5** | B-02、B-04、B-09、B-16、B-21 |
+| **已关闭** | **6** | B-02、B-04、B-09、B-16、B-21、B-23 |
 | **合计** | **26** | B-01 ~ B-26 |
 
-**本轮（2026-12-03）关闭 1 件**：B-04（`run_pipeline` 恒返回 stub 错误 → 端到端实装）。
+**本轮（2026-12-11 第 9 轮）关闭 1 件**：B-23（MOD-013 域层 ＋ CLI 四子命令）。
+**2026-12-03 关闭 1 件**：B-04（`run_pipeline` 恒返回 stub 错误 → 端到端实装）。
 其余 4 件已关闭（B-02 / B-09 / B-16 / B-21）是此前轮次关闭的，此处**不重复计入本轮**。
-本轮**未擅自关闭**任何条目：B-03 仅作「部分关闭」登记，其业务断言仍待 V1+。
+本轮**未擅自关闭**任何其他条目：B-03 仅作「部分关闭」登记，其业务断言仍待 V1+。
 
 ## 关闭记录（逐条追加）
 
@@ -71,6 +72,7 @@
 | 2026-10-24 | B-16 | 6 个实现（4 mock + 2 参考实现）落地并附 19 个测试；L9 两个文档链接已修正 |
 | 2026-10-24 | B-21 | clippy 警告 0，`cargo fmt --check` 通过（CI 等价门禁实测） |
 | 2026-12-03 | **B-04** | 主自动绑定流水线端到端实装：`uai-core/src/pipeline.rs:162` `run_pipeline_with`；10 段链路贯通；`uai-cli` 新增 `rig` / `export`；跨 crate 集成测试 `uai-tests/tests/pipeline_integration.rs`；门禁见 [ADVERSARIAL_AUDIT.md](ADVERSARIAL_AUDIT.md) §7.5 |
+| 2026-12-11 | **B-23** | MOD-013 域层 `uai-core/src/api.rs`（校验器 / 1:1 路由 / run 存储）＋ `uai-cli` 四子命令 `submit` / `status` / `correct` / `batch-submit` ＋ 12 条端到端回归；`UAI-E-1021` 由「未实装」转已实装（目录 v0.6）；变异 M-API-1~4 **4/4 有牙齿**（逐条隔离，见 §7.10.2）；5 条门禁全绿（§7.10.4） |
 
 ## 关联文档
 

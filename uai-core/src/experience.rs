@@ -372,7 +372,11 @@ impl PatternGraph {
 }
 
 /// FNV-1a 64 位哈希（固定参数，**无随机盐**，跨进程可复现）
-fn fnv1a_64(data: &[u8]) -> u64 {
+///
+/// `pub(crate)`：供 [`crate::api`] 生成**确定性** `run_id` 复用，
+/// 避免同一算法在两个模块各写一份（两处实现一旦漂移，`run_id` 与
+/// `pattern_id` 的确定性口径就会分叉）。
+pub(crate) fn fnv1a_64(data: &[u8]) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in data {
         hash ^= u64::from(*byte);
@@ -460,7 +464,11 @@ fn has_attributable_tag(tags: &[String]) -> bool {
 /// Experience Graph 的内存载体（Correction Record 集合）
 ///
 /// 记录按 `id` 升序保存；`id` 由本存储自 `1` 开始顺序分配。
-#[derive(Debug, Clone, PartialEq)]
+///
+/// `Serialize` / `Deserialize` 供 `UAI-DD-MOD-013` 的 run 存储做**跨进程持久化**
+/// （`submit` / `correct` / `status` 是三条独立 CLI 调用，修正记录必须落盘）。
+/// 持久化包含 `next_id` 与 `scan_cursor`，因此**重启后 id 连续、增量扫描游标不丢**。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ExperienceStore {
     records: Vec<CorrectionRecord>,
     next_id: u64,

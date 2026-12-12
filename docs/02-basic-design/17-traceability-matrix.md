@@ -59,15 +59,15 @@
 | UAI-BD-FUNC-009 | 手動修正入力 | **`Implemented`** | `uai-core/src/experience.rs:498` `add_correction`。CASE-101~110（`user_id` 脱敏 / 多次修正不覆盖 / `UAI-E-7001`） |
 | UAI-BD-FUNC-010 | 経験の書き戻し・規則発掘 | **`Implemented`** | `uai-core/src/experience.rs:562` `scan` ＋ 规律挖掘。CASE-111~120（MIN_SUPPORT 门槛 / `pattern_version` 递增 ＋ 历史保留 / 反例保留） |
 | UAI-BD-FUNC-011 | Rig 結果出力 | **`Implemented`** | `uai-core/src/rig.rs:173` `export_skeleton` ＋ `uai-core/src/pipeline.rs:403` `skeleton_content_hash`（内容寻址）。CASE-071~079 |
-| UAI-BD-FUNC-012 | API／CLI 要求処理 | **`Partial`** | **已实装**：`uai-cli/src/main.rs:114` `ApiResponse`（三段式 `{status,data,error}`）＋ `:134` `ApiResponse::error` ＋ `:148` `to_api_error` ＋ `:157` `error_response`；子命令 `parse` / `validate` / `rig` / `export`。**CASE-127 满足**（成功/错误两分支 `data`·`error` 互斥；错误带 `code`/`message`/`stage`），端到端回归 `uai-cli/tests/cli_integration.rs`（7 条）＋ `main.rs` 单元（6 条）。**未满足**：CASE-125 期望产出 `skeleton.fbx`，当前 `--format skeleton` 产出 JSON（**B-24**）；CASE-129 前置条件 `uai submit` 子命令**不存在**（**B-23**）⇒ 该 CASE 无法执行（`rig` / `export` 的错误分支已满足「不 panic / 不打栈」）。**2026-12-10 由 `Implemented` 降级**：原判定把 2 条未满足的 CASE 列为依据 |
+| UAI-BD-FUNC-012 | API／CLI 要求処理 | **`Partial`** | **已实装**：`uai-cli/src/main.rs:198` `ApiResponse`（三段式 `{status,data,error}`）＋ `:218` `ApiResponse::error` ＋ `:233` `to_api_error` ＋ `:247` `error_response`；子命令 `parse` / `validate` / `rig` / `export` ＋ **第 9 轮新增** `submit`（`:395`）/ `status`（`:431`）/ `correct`（`:469`）/ `batch-submit`（`:508`）。**CASE-127 满足**（成功/错误两分支 `data`·`error` 互斥；错误带 `code`/`message`/`stage`/`field`），端到端回归 `uai-cli/tests/cli_integration.rs`（7 条）＋ `uai-cli/tests/api_cli_integration.rs`（12 条）＋ `main.rs` 单元（8 条）。**CASE-129 已满足**（2026-12-11 第 9 轮 B-23：`submit` 子命令存在 ⇒ 缺失文件返回 `UAI-E-4001` 友好提示、非 panic / 非栈）。**未满足**：CASE-125 期望产出 `skeleton.fbx`，当前 `--format skeleton` 产出 JSON（**B-24**）⇒ 判定维持 `Partial`，未满足项由 2 条收敛为 **1 条**。**2026-12-10 由 `Implemented` 降级**：原判定把 2 条未满足的 CASE 列为依据 |
 | UAI-BD-FUNC-013 | 入力検証（Ingestion） | **`Implemented`** | `uai-core/src/mesh.rs:110` `from_file` / `:312` `validate` / `:355` `parse` |
-| UAI-BD-ERR-001〜003 | 統一エラー型 | **`Implemented`** | `uai-core/src/error.rs:51` `UaiError`（**23 变体 / 23 错误码** 1:1）＋ `ErrorCategory` 8 分类。**逐码状态见** `docs/03-detailed-design/UAI-Error-Code-Catalog.md` §6.9（目录全集 50 码 ＝ 23 实装 ＋ 25 未实装 ＋ 2 基础设施层） |
+| UAI-BD-ERR-001〜003 | 統一エラー型 | **`Implemented`** | `uai-core/src/error.rs:51` `UaiError`（**24 变体 / 24 错误码** 1:1）＋ `ErrorCategory` 8 分类。**逐码状态见** `docs/03-detailed-design/UAI-Error-Code-Catalog.md` §6.9（目录全集 50 码 ＝ 24 实装 ＋ 24 未实装 ＋ 2 基础设施层） |
 | UAI-API-001〜005 | API 設計 | `Unknown` | `http` 出現 0 件。設計文書のみ |
 | UAI-DATA-001〜004 | データモデル | `Unknown` | DB 系依存・schema・マイグレーション不在 |
 
 **集計**（本表 **16 行**の範囲）：`Implemented` **13** / `Partial` **1** / `Designed` 0 / `Absent` 0 / `Unknown` 2
 
-> 📌 **口径の注意**：本表の 16 行は「機能 13 ＋ 統一エラー型 1 ＋ API 1 ＋ データモデル 1」。機能 13 件のうち **FUNC-012 は `Partial`**（CASE-125 / CASE-129 未満足）⇒ `Implemented` 13 行は「機能 12 ＋ 統一エラー型 1」。
+> 📌 **口径の注意**：本表の 16 行は「機能 13 ＋ 統一エラー型 1 ＋ API 1 ＋ データモデル 1」。機能 13 件のうち **FUNC-012 は `Partial`**（CASE-125 未満足 / B-24；CASE-129 は第 9 輪 B-23 で満足）⇒ `Implemented` 13 行は「機能 12 ＋ 統一エラー型 1」。
 > 一方 `docs/14-gemarc-5d-atlas-v10.0/00-source/0D-Existence-Assessment.md` の
 > `Implemented = 2` は**機能 13 件の範圍**で数えた値であり、双方の母集団が違う。
 > **矛盾ではないが、比較する際は母集団を必ず確認すること。**
@@ -77,8 +77,9 @@
 | 項目 | 実測 |
 |---|---|
 | コマンド | `cargo test --all-features --no-fail-fast` ＋ `cargo test --doc`（cargo/rustc 1.98.0） |
-| 結果（**第 8 輪 2026-12-10 実測**） | **231 passed / 0 failed / 0 ignored**（`uai-core` 190 / `uai-mock-providers` 19 / `uai-cli` **13** / `uai-tests` **8** / doctest 1） |
-| `#[test]` 総数 / `#[ignore]` | **230** / **0**（231 は doctest 1 件を含む） |
+| 結果（**第 9 輪 2026-12-11 実測**） | **265 passed / 0 failed / 0 ignored**（`uai-core` **210** / `uai-mock-providers` 19 / `uai-cli` **27**（单元 8 ＋ api 集成 12 ＋ CLI 集成 7）/ `uai-tests` **8** / doctest 1） |
+| `#[test]` 総数 / `#[ignore]` | **264** / **0**（265 は doctest 1 件を含む；`#[ignore]` 属性 0、源码内 3 处字面量均在文档注释中） |
+| 第 8 輪 → 第 9 輪 増分 | **+34**（`uai-core` 190 → 210 ＝ `api.rs` 19 ＋ `error.rs` 1；`uai-cli` 13 → 27 ＝ api 集成 12 ＋ 单元 +2） |
 | 意味 | `ignored` は **0 件** —— 旧 9 件の占位用例は本輪の実装で**実断言に置き換え済み**（空壳ではない） |
 | 引用 | 対抗審查第 7 輪 §7.5 ＋ 第 8 輪 §7.9.4（`docs/14-gemarc-5d-atlas-v10.0/ADVERSARIAL_AUDIT.md`） |
 
@@ -100,6 +101,10 @@
 | 处置（第二組） | V-M2 ⇒ CASE-092/093 改為**只切換降級標志**（其余分量完全相同）＋ 追加「降権 ≠ 置零」対照片（§7.8.2 W-1）；V-M6 ⇒ `test_skeleton_hash_depends_on_joint_geometry` 追加 ⇒ 再適用で**変紅**（§7.6.1 / §7.8.2 V-E）。另有 V-J ⇒ `test_skeleton_invariants_hold`（4 組不変数）新增 |
 | 合計 | **13 条**（8 ＋ 5）＝ 有牙齿 **9** ／ 空転 **4**。空転 4 条**全部**已由新增断言閉環 |
 | 詳細 | 対抗審查第 7 輪 §7.6 / §7.6.1 / §7.6.3（同上） |
+| 方法（第三組） | B-23 の 4 条（M-API-1~4）を**1 条ずつ単独施加**。合并施加は**互相掩盖**するため隔离が必須；回滚は `edit` 逐字 ＋ SHA256 校验（`api.rs` = `B2DA7FF5…794D7` / `main.rs` = `AAD5945B…82831A`） |
+| 結果（第三組・B-23 自做 4 条） | **4 条全部有牙齿**：M-API-1（`asset_type` 必填校验削除）⇒ **2 RED**；M-API-2（`std::fs::metadata` 探测削除）⇒ **4 RED**；M-API-3（`deterministic_run_id` の `seq` 無視）⇒ **2 RED**；M-API-4（`to_api_error` の `field: None` 化）⇒ **4 RED** |
+| **掩盖事例（本輪の重要所見）** | 4 条合并施加時、`test_case_126_invalid_request_creates_no_run` は**変紅しなかった**；M-API-1 を**単独**施加して初めて変紅。根因：`api.rs:563-568` に**第二層 `asset_type` 兜底校验**が存在し、M-API-2 が文件探测を削ると実行流が第二層に流れ、断言が依然成立する ⇒ **合并施加の RED 集合は「各変異の RED 集合の和集合」より小さくなり得る** |
+| 合計 | 第三組 4 条 ＝ 有牙齿 **4** ／ 空転 **0**。累計 **17 条** ＝ 有牙齿 **13** ／ 空転 **4**（空転 4 条は既に新增断言で閉環済み） |
 
 > 📌 **なぜ重要か**：「実装が内容寻址である」ことと「**断言が**内容寻址を証明している」ことは別物。
 > 後者，只能由変異検証が**証拠**を与える —— 本表の `Implemented` 判定は、

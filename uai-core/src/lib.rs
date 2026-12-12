@@ -23,6 +23,7 @@
 //! - [`observability`] — 日志 / 追踪初始化 (Phase 51)
 //! - [`rig_types`]   — 跨模块共享词表（角色 / 关节类型 / DOF）
 //! - [`numeric`]     — 跨模块共享数值转换（饱和转换 / 量化取整）
+//! - [`api`]         — MOD-013 API Gateway 域层（请求校验 / 1:1 路由 / run 存储）
 //!
 //! ## 设计原则 (ADR-001/005/006)
 //!
@@ -39,6 +40,7 @@
 #![deny(rust_2018_idioms)]
 #![forbid(unsafe_code)]
 
+pub mod api;
 pub mod confidence;
 pub mod dsl;
 pub mod error;
