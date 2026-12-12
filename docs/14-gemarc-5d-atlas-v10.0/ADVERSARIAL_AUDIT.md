@@ -801,7 +801,7 @@ verifier 扫描全仓 `CASE-\d{3}` 字面量：**覆盖 76 / 130**，缺 54 条�
   **全部确认为新增**（基线中不存在）。
   ⚠️ 但「**13** 条」这个数字本身**仍不可完整审计** —— 审计正文只点名了 9 条，
   余下 4 条未列名，第三方无法核对 13 这个计数。**结论：9 条实证成立，13 这一计数待补名单。**
-- 变异覆盖仍是**抽样**（第 7 轮 13 条 ＋ 第 8 轮 4 条 ＋ 第 9 轮 4 条 ＝ **21 条**），不是全量。
+- 变异覆盖仍是**抽样**（第 7 轮 13 条 ＋ 第 8 轮 4 条 ＋ 第 9 轮 4 条 ＋ 第 10 轮 6 条 ＝ **27 条**），不是全量。
 
 ### 7.10 第 9 轮 B-23（MOD-013 域层 ＋ CLI 四子命令，2026-12-11）
 
@@ -895,3 +895,62 @@ verifier 扫描全仓 `CASE-\d{3}` 字面量：**覆盖 76 / 130**，缺 54 条�
 | 格式 | 12 处 | `cargo fmt --all` |
 
 修完后**重跑整轮 5 条门禁**，全部 exit 0（见上表）。
+
+### 7.11 第 10 轮 B-24（自写 ASCII FBX 导出，2026-12-12）
+
+> 方向由 `ask_user` **推荐项 60 秒超时自动选中**（`responseSource: automatic_timeout`，
+> `explicitUserConfirmation: false`）—— **非用户本人确认**，用户可随时改选。
+
+#### 7.11.1 落地范围
+
+| 项 | 落点 |
+|---|---|
+| ASCII FBX 7.4 写出器 | `uai-core/src/fbx.rs`（**新增**，**零新依赖**）：`skeleton_to_fbx` ＋ 8 个分段写入函数 |
+| 单元回归 | `fbx.rs` 内 8 条：六段布局 / 确定性 / 一关节一模型一连接 / 局部平移相对父 / 派生类型不覆盖原始 DOF / 名称净化 / 悬挂父节点回退并登记 / 非有限坐标写 0 |
+| CLI | `uai-cli/src/main.rs`：`--format fbx`；未给 `--out` 时**缺省写当前目录 `skeleton.fbx`**（CASE-125 期望本地文件）；提示语同步列出三种格式 |
+| 端到端回归 | `uai-cli/tests/cli_integration.rs` 7 → **10 条**：缺省 `skeleton.fbx` 落盘 / FBX 非 JSON 且含关节与连接 / 两次导出逐字节一致；原「`fbx` 属非法格式」测试改为 `gltf` 并加断言「提示语必须列出全部受支持格式」 |
+
+#### 7.11.2 变异验证（M-FBX-1~6，**逐条隔离**，各 1 RED）
+
+| 变异 | 内容 | 变红的测试 |
+|---|---|---|
+| M-FBX-1 | `Lcl Translation` 改写世界坐标（不减父位置） | `test_fbx_local_translation_is_relative_to_parent` |
+| M-FBX-2 | 连接一律指向场景根 `0` | `test_fbx_emits_one_model_and_connection_per_joint` |
+| M-FBX-3 | 派生类型写死 `fixed` | `test_fbx_derived_kind_does_not_replace_raw_dof` |
+| M-FBX-4 | 名称不净化（原样返回） | `test_fbx_sanitizes_joint_names` |
+| M-FBX-5 | 不登记悬挂父节点 | `test_fbx_dangling_parent_falls_back_to_root_and_is_reported` |
+| M-FBX-6 | CLI 的 FBX 缺省输出改回 stdout | `test_export_fbx_writes_default_skeleton_fbx_in_cwd` |
+
+**6 条全部有牙齿，空转 0 条**；回滚后 `fbx.rs` / `main.rs` / `cli_integration.rs` 三文件 SHA256 与变异前基线逐字节一致。
+
+> 过程记录：M-FBX-2 首版写法触发 `unused variable` 编译错误（`RUSTFLAGS: -D warnings` 下即失败），
+> 改写成**语义相同且可编译**的变异后才取得有效证据 —— 变异必须**能编译**，否则拿到的是编译错误而非断言失败。
+
+#### 7.11.3 刻意为之的偏离（诚实登记）
+
+1. **不含蒙皮**：`UAI-UT-CASE-159`（V1+）才要求 `Skeleton + Skinning`；MVP 只写 `LimbNode` 层级，**不写** `Deformer` / `Skin` / `Cluster`。
+2. **关节类型是派生值**：`Joint` 没有 `joint_type` 字段 ⇒ `UAIJointKind` 由 DOF 反推，**原始 DOF 同时原样写出**（派生值不覆盖原始数据）。
+3. **确定性**：`CreationTimeStamp` 恒为固定 epoch、模型 ID 由关节序号派生 ⇒ 相同骨架逐字节相同。
+4. **关节无旋转**：`Lcl Rotation` 恒 0，关节轴以 `UAIJointAxis` 属性携带，不参与变换。
+5. **非有限坐标写 `0`**：FBX 文本无法承载 NaN / Inf。
+
+#### 7.11.4 门禁与未验证项
+
+| # | CI 步骤 | 结果 |
+|---|---|---|
+| 1 | `cargo fmt --all -- --check` | **exit 0** |
+| 2 | `cargo clippy --all-targets --all-features -- -D warnings` | **exit 0**，0 diagnostic |
+| 3 | `cargo test --all-features --no-fail-fast` | **exit 0**（**276 passed / 0 failed / 0 ignored**） |
+| 4 | `cargo test --doc` | **exit 0** |
+| 5 | `cargo build --release --workspace` | **exit 0** |
+
+> 本轮首次 clippy 亦**不是一次就绿**：`skeleton_to_fbx` 176 行（`too_many_lines`）、
+> `format!` 追加到 `String`（`format_push_string`）、format 参数可内联（`uninlined_format_args`）。
+> 处置：拆成 8 个分段写入函数 ＋ 改 `writeln!` ＋ 内联纯标识符参数（**未加任何 `allow`**）。
+
+##### ⚠️ 未验证项（不得当作已验证）
+
+`UAI-IT-CASE-068` 期望 `skeleton.fbx`「可被外部工具读取（Maya / Blender）」。
+**本环境无 DCC 工具，未做导入实测** —— 只保证 ASCII FBX 7.4 六段文本结构与确定性。
+已登记为 **BACKLOG B-29（待取证）**；`UAI-BD-FUNC-012` 因此**维持 `Partial`**
+（未满足 0 条 / 未验证 1 条）。

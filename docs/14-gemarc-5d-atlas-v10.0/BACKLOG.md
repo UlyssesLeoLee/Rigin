@@ -30,11 +30,12 @@
 | **B-21** | **CI 的 lint 门禁在 `main` 上曾为红**：`RUSTFLAGS: -D warnings` + 122 条 `doc_markdown` 警告（未改动文件亦有，证明是既有问题） | 既存缺陷 | 仓库 CI 绿灯 | — | 2026-10-24 已修绿（clippy 警告 0，`cargo fmt --check` 通过）；保留此条以便回溯 | **已关闭** |
 | **B-22** | **`MockConfigError → UaiError` 的 `From` 转换缺失**（`UAI-E-5001` / `UAI-E-5021` 在 `uai-mock-providers` 实现，未汇入统一错误通道） | `GAP_BUSINESS_DECISION` | 错误类型归属 / `ErrorCategory::Config` 可达性 | 中 | 确认 mock 配置错误属基础设施层还是域层，并在 `uai-core` 落地 `From` 转换（或在目录 §6.9 明确判定 `Config` 分类为死枚举值并删除） | 待决策 |
 | **B-23** | **CLI 缺 `submit` / `status` / `correct` / `batch-submit` 子命令**（MOD-013 完整形态） | 规格治理 | CLI 需求契约覆盖度 | 中 | 落地 run 存储与请求路由层后补齐 4 个子命令（当前已实装 `parse` / `validate` / `rig` / `export`） | **已关闭**（2026-12-11 第 9 轮） |
-| **B-24** | **FBX 导出未实装**（CASE-125 期望产出 `skeleton.fbx`；当前 `--format skeleton` 产出 JSON） | 规格扩展 | 导出格式覆盖度 | 低 | 引入 FBX 写库（或确认 JSON 为 PoC 阶段唯一交付格式并登记偏离） | 待决策 |
+| **B-24** | **FBX 导出未实装**（CASE-125 期望产出 `skeleton.fbx`；当前 `--format skeleton` 产出 JSON） | 规格扩展 | 导出格式覆盖度 | 低 | 引入 FBX 写库（或确认 JSON 为 PoC 阶段唯一交付格式并登记偏离） | **已关闭**（2026-12-12 第 10 轮：自写 ASCII FBX 7.4 写出器，**零新依赖**；`--format fbx` 缺省产出 `skeleton.fbx`） |
 | **B-25** | **`insta` snapshot 黄金测试未落地**（CASE-080） | `GAP_SOURCE_DOCUMENT` | 回归基线资产 | 低 | 补 golden 输入资产并用 `insta` 落快照断言 | 待取证 |
 | **B-26** | **3 条结构语法规则不可求值**：`MotionIndependence` / `DeformationContinuity` / `PhysicsOverride`（`uai-core/src/partition.rs` 已显式登记为未实装，权重 0.0 且 `trigger=false`） | `GAP_BUSINESS_DECISION` | 规则集完整度 | 低 | 接入 V1+ 运动 / 形变 / 物理数据后实现评分口径 | 待投入 |
 | **B-27** | **规格声称覆盖、但仓库既无实现也无偏离登记的 CASE 段**：MOD-003（CASE-021~030 Topology Feature Engine）、MOD-008（CASE-071~080 Rig Compiler 四段式 + skin weight + golden snapshot）、MOD-013（CASE-121~124/126/128 CLI submit·status·result·correct·batch-submit + Router/Validator）。独立审核实测：相关组件名全仓库 grep **0 命中** | `GAP_SOURCE_DOCUMENT` | 规格覆盖度声明 | **高** | 二选一：① 补实现 ② 由 Ulysses 决定把这些 CASE 移出 MVP 范围并在规格文档中登记偏离（**不得默认已实现**） | 待决策 |
 | **B-28** | **`user_id` 脱敏只覆盖"邮箱形态 / 长度 > 32"**（CASE-106 字面只要求邮箱形态 ⇒ 规格符合）；`artist_001` 这类 id 仍**明文**入库 | 规格治理 | 提交者标识的隐私口径 | 中 | 确认口径：全部 id 一律 `user_<hash>`，或保留现状并登记"短 id 不脱敏"的业务理由 | 待决策 |
+| **B-29** | **FBX 产物的外部可读性未验证**：`UAI-IT-CASE-068` 期望 `skeleton.fbx`「可被外部工具读取（Maya / Blender）」；第 10 轮只保证 ASCII FBX 7.4 六段文本结构与确定性，**本环境无 DCC 工具，未做导入实测** | 规格治理 | 导出产物互操作性 | 中 | 在有 Maya / Blender 的环境做一次导入实测；若导入失败，按实际报错修写出器（**不得以"结构看起来对"替代实测**） | 待取证 |
 
 ---
 
@@ -49,16 +50,18 @@
 | 待构建 | 2 | B-01、B-06 |
 | 待修正 | 2 | B-07、B-08 |
 | 待投入 | 2 | B-05、B-26 |
-| 待决策 | 6 | B-10、B-12、B-13、B-19、B-22、B-24 |
-| 待取证 | 3 | B-11、B-14、B-25 |
+| 待决策 | 5 | B-10、B-12、B-13、B-19、B-22 |
+| 待取证 | 4 | B-11、B-14、B-25、B-29 |
 | 待取证（远程） | 1 | B-17 |
 | 待实施 | 1 | B-15 |
 | 待确认 | 2 | B-18、B-20 |
 | 部分关闭 | 1 | B-03 |
-| **已关闭** | **6** | B-02、B-04、B-09、B-16、B-21、B-23 |
-| **合计** | **26** | B-01 ~ B-26 |
+| **已关闭** | **7** | B-02、B-04、B-09、B-16、B-21、B-23、B-24 |
+| **合计** | **27** | B-01 ~ B-29 |
 
-**本轮（2026-12-11 第 9 轮）关闭 1 件**：B-23（MOD-013 域层 ＋ CLI 四子命令）。
+**本轮（2026-12-12 第 10 轮）关闭 1 件**：B-24（自写 ASCII FBX 7.4 导出）。
+**本轮新增 1 件**：B-29（FBX 外部可读性未验证 —— 如实登记，不得当作已验证）。
+**2026-12-11 第 9 轮关闭 1 件**：B-23（MOD-013 域层 ＋ CLI 四子命令）。
 **2026-12-03 关闭 1 件**：B-04（`run_pipeline` 恒返回 stub 错误 → 端到端实装）。
 其余 4 件已关闭（B-02 / B-09 / B-16 / B-21）是此前轮次关闭的，此处**不重复计入本轮**。
 本轮**未擅自关闭**任何其他条目：B-03 仅作「部分关闭」登记，其业务断言仍待 V1+。
@@ -73,6 +76,7 @@
 | 2026-10-24 | B-21 | clippy 警告 0，`cargo fmt --check` 通过（CI 等价门禁实测） |
 | 2026-12-03 | **B-04** | 主自动绑定流水线端到端实装：`uai-core/src/pipeline.rs:162` `run_pipeline_with`；10 段链路贯通；`uai-cli` 新增 `rig` / `export`；跨 crate 集成测试 `uai-tests/tests/pipeline_integration.rs`；门禁见 [ADVERSARIAL_AUDIT.md](ADVERSARIAL_AUDIT.md) §7.5 |
 | 2026-12-11 | **B-23** | MOD-013 域层 `uai-core/src/api.rs`（校验器 / 1:1 路由 / run 存储）＋ `uai-cli` 四子命令 `submit` / `status` / `correct` / `batch-submit` ＋ 12 条端到端回归；`UAI-E-1021` 由「未实装」转已实装（目录 v0.6）；变异 M-API-1~4 **4/4 有牙齿**（逐条隔离，见 §7.10.2）；5 条门禁全绿（§7.10.4） |
+| 2026-12-12 | **B-24** | 自写 ASCII FBX 7.4 写出器 `uai-core/src/fbx.rs`（**零新依赖**）＋ 8 条单元测试；`uai-cli` `--format fbx`（缺省产出 `skeleton.fbx`）＋ 3 条端到端回归；变异 M-FBX-1~6 **6/6 有牙齿**（逐条隔离，见 §7.11.2）；5 条门禁全绿（§7.11.4）。**注**：`UAI-IT-CASE-068` 的「可被 Maya / Blender 读取」**未实测** ⇒ 新增 B-29 |
 
 ## 关联文档
 

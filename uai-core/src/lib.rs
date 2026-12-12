@@ -16,6 +16,7 @@
 //! - [`confidence`]  — 置信度与解释汇总 (FUNC-008)
 //! - [`experience`]  — 人工修正录入 + 规律挖掘 (FUNC-009/010)
 //! - [`rig`]         — Rig 骨架导出 (FUNC-011)
+//! - [`fbx`]         — ASCII FBX 7.4 写出器（`UAI-UT-CASE-125` / B-24）
 //! - [`skeleton`]    — 骨架摘要 DTO
 //! - [`pipeline`]    — 主流程编排 (Phase 53-58)
 //! - [`providers`]   — 4 Provider trait 定义 (Phase 51-58)
@@ -46,6 +47,7 @@ pub mod dsl;
 pub mod error;
 pub mod evidence;
 pub mod experience;
+pub mod fbx;
 pub mod hypothesis;
 pub mod joint;
 pub mod mesh;

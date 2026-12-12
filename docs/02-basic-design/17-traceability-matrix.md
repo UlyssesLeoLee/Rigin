@@ -59,7 +59,7 @@
 | UAI-BD-FUNC-009 | 手動修正入力 | **`Implemented`** | `uai-core/src/experience.rs:498` `add_correction`。CASE-101~110（`user_id` 脱敏 / 多次修正不覆盖 / `UAI-E-7001`） |
 | UAI-BD-FUNC-010 | 経験の書き戻し・規則発掘 | **`Implemented`** | `uai-core/src/experience.rs:562` `scan` ＋ 规律挖掘。CASE-111~120（MIN_SUPPORT 门槛 / `pattern_version` 递增 ＋ 历史保留 / 反例保留） |
 | UAI-BD-FUNC-011 | Rig 結果出力 | **`Implemented`** | `uai-core/src/rig.rs:173` `export_skeleton` ＋ `uai-core/src/pipeline.rs:403` `skeleton_content_hash`（内容寻址）。CASE-071~079 |
-| UAI-BD-FUNC-012 | API／CLI 要求処理 | **`Partial`** | **已实装**：`uai-cli/src/main.rs:198` `ApiResponse`（三段式 `{status,data,error}`）＋ `:218` `ApiResponse::error` ＋ `:233` `to_api_error` ＋ `:247` `error_response`；子命令 `parse` / `validate` / `rig` / `export` ＋ **第 9 轮新增** `submit`（`:395`）/ `status`（`:431`）/ `correct`（`:469`）/ `batch-submit`（`:508`）。**CASE-127 满足**（成功/错误两分支 `data`·`error` 互斥；错误带 `code`/`message`/`stage`/`field`），端到端回归 `uai-cli/tests/cli_integration.rs`（7 条）＋ `uai-cli/tests/api_cli_integration.rs`（12 条）＋ `main.rs` 单元（8 条）。**CASE-129 已满足**（2026-12-11 第 9 轮 B-23：`submit` 子命令存在 ⇒ 缺失文件返回 `UAI-E-4001` 友好提示、非 panic / 非栈）。**未满足**：CASE-125 期望产出 `skeleton.fbx`，当前 `--format skeleton` 产出 JSON（**B-24**）⇒ 判定维持 `Partial`，未满足项由 2 条收敛为 **1 条**。**2026-12-10 由 `Implemented` 降级**：原判定把 2 条未满足的 CASE 列为依据 |
+| UAI-BD-FUNC-012 | API／CLI 要求処理 | **`Partial`** | **已实装**：`uai-cli/src/main.rs:202` `ApiResponse`（三段式 `{status,data,error}`）＋ `:222` `ApiResponse::error` ＋ `:237` `to_api_error` ＋ `:251` `error_response`；子命令 `parse` / `validate` / `rig` / `export` ＋ `submit`（`:328`）/ `status`（`:334`）/ `correct`（`:339`）/ `batch-submit`（`:362`）。**CASE-127 满足**（成功/错误两分支 `data`·`error` 互斥；错误带 `code`/`message`/`stage`/`field`），端到端回归 `uai-cli/tests/cli_integration.rs`（**10 条**）＋ `uai-cli/tests/api_cli_integration.rs`（12 条）＋ `main.rs` 单元（8 条）。**CASE-129 已满足**（第 9 轮 B-23：缺失文件返回 `UAI-E-4001` 友好提示、非 panic / 非栈）。**CASE-125 已满足**（第 10 轮 B-24：`--format fbx` 缺省产出本地文件 `skeleton.fbx`，含 Universal Rig 子集；写出器 `uai-core/src/fbx.rs`，变异 M-FBX-1~6 **6/6 有牙齿**）。**未验证**：`UAI-IT-CASE-068` 的「可被 Maya / Blender 读取」**未实测**（本环境无 DCC 工具）⇒ 登记 **B-29**；判定维持 `Partial`（未满足 0 条 / 未验证 1 条）。**2026-12-10 由 `Implemented` 降级**：原判定把 2 条未满足的 CASE 列为依据 |
 | UAI-BD-FUNC-013 | 入力検証（Ingestion） | **`Implemented`** | `uai-core/src/mesh.rs:110` `from_file` / `:312` `validate` / `:355` `parse` |
 | UAI-BD-ERR-001〜003 | 統一エラー型 | **`Implemented`** | `uai-core/src/error.rs:51` `UaiError`（**24 变体 / 24 错误码** 1:1）＋ `ErrorCategory` 8 分类。**逐码状态见** `docs/03-detailed-design/UAI-Error-Code-Catalog.md` §6.9（目录全集 50 码 ＝ 24 实装 ＋ 24 未实装 ＋ 2 基础设施层） |
 | UAI-API-001〜005 | API 設計 | `Unknown` | `http` 出現 0 件。設計文書のみ |
@@ -67,7 +67,7 @@
 
 **集計**（本表 **16 行**の範囲）：`Implemented` **13** / `Partial` **1** / `Designed` 0 / `Absent` 0 / `Unknown` 2
 
-> 📌 **口径の注意**：本表の 16 行は「機能 13 ＋ 統一エラー型 1 ＋ API 1 ＋ データモデル 1」。機能 13 件のうち **FUNC-012 は `Partial`**（CASE-125 未満足 / B-24；CASE-129 は第 9 輪 B-23 で満足）⇒ `Implemented` 13 行は「機能 12 ＋ 統一エラー型 1」。
+> 📌 **口径の注意**：本表の 16 行は「機能 13 ＋ 統一エラー型 1 ＋ API 1 ＋ データモデル 1」。機能 13 件のうち **FUNC-012 は `Partial`**（CASE-129 は第 9 輪 B-23、CASE-125 は第 10 輪 B-24 で満足；残るは `UAI-IT-CASE-068` の外部 DCC 可読性**未検証** / B-29）⇒ `Implemented` 13 行は「機能 12 ＋ 統一エラー型 1」。
 > 一方 `docs/14-gemarc-5d-atlas-v10.0/00-source/0D-Existence-Assessment.md` の
 > `Implemented = 2` は**機能 13 件の範圍**で数えた値であり、双方の母集団が違う。
 > **矛盾ではないが、比較する際は母集団を必ず確認すること。**
@@ -77,9 +77,9 @@
 | 項目 | 実測 |
 |---|---|
 | コマンド | `cargo test --all-features --no-fail-fast` ＋ `cargo test --doc`（cargo/rustc 1.98.0） |
-| 結果（**第 9 輪 2026-12-11 実測**） | **265 passed / 0 failed / 0 ignored**（`uai-core` **210** / `uai-mock-providers` 19 / `uai-cli` **27**（单元 8 ＋ api 集成 12 ＋ CLI 集成 7）/ `uai-tests` **8** / doctest 1） |
-| `#[test]` 総数 / `#[ignore]` | **264** / **0**（265 は doctest 1 件を含む；`#[ignore]` 属性 0、源码内 3 处字面量均在文档注释中） |
-| 第 8 輪 → 第 9 輪 増分 | **+34**（`uai-core` 190 → 210 ＝ `api.rs` 19 ＋ `error.rs` 1；`uai-cli` 13 → 27 ＝ api 集成 12 ＋ 单元 +2） |
+| 結果（**第 10 輪 2026-12-12 実測**） | **276 passed / 0 failed / 0 ignored**（`uai-core` **218** / `uai-mock-providers` 19 / `uai-cli` **30**（单元 8 ＋ api 集成 12 ＋ CLI 集成 10）/ `uai-tests` **8** / doctest 1） |
+| `#[test]` 総数 / `#[ignore]` | **275** / **0**（276 は doctest 1 件を含む；`#[ignore]` 属性 0、源码内 3 处字面量均在文档注释中） |
+| 第 9 輪 → 第 10 輪 増分 | **+11**（`uai-core` 210 → 218 ＝ `fbx.rs` 8；`uai-cli` 27 → 30 ＝ FBX 端到端 3） |
 | 意味 | `ignored` は **0 件** —— 旧 9 件の占位用例は本輪の実装で**実断言に置き換え済み**（空壳ではない） |
 | 引用 | 対抗審查第 7 輪 §7.5 ＋ 第 8 輪 §7.9.4（`docs/14-gemarc-5d-atlas-v10.0/ADVERSARIAL_AUDIT.md`） |
 
@@ -104,7 +104,10 @@
 | 方法（第三組） | B-23 の 4 条（M-API-1~4）を**1 条ずつ単独施加**。合并施加は**互相掩盖**するため隔离が必須；回滚は `edit` 逐字 ＋ SHA256 校验（`api.rs` = `B2DA7FF5…794D7` / `main.rs` = `AAD5945B…82831A`） |
 | 結果（第三組・B-23 自做 4 条） | **4 条全部有牙齿**：M-API-1（`asset_type` 必填校验削除）⇒ **2 RED**；M-API-2（`std::fs::metadata` 探测削除）⇒ **4 RED**；M-API-3（`deterministic_run_id` の `seq` 無視）⇒ **2 RED**；M-API-4（`to_api_error` の `field: None` 化）⇒ **4 RED** |
 | **掩盖事例（本輪の重要所見）** | 4 条合并施加時、`test_case_126_invalid_request_creates_no_run` は**変紅しなかった**；M-API-1 を**単独**施加して初めて変紅。根因：`api.rs:563-568` に**第二層 `asset_type` 兜底校验**が存在し、M-API-2 が文件探测を削ると実行流が第二層に流れ、断言が依然成立する ⇒ **合并施加の RED 集合は「各変異の RED 集合の和集合」より小さくなり得る** |
-| 合計 | 第三組 4 条 ＝ 有牙齿 **4** ／ 空転 **0**。累計 **17 条** ＝ 有牙齿 **13** ／ 空転 **4**（空転 4 条は既に新增断言で閉環済み） |
+| 結果（第 8 輪・M-CLI 4 条） | **4 条全部有牙齿**（M-CLI-1 两种 export 格式退化 / M-CLI-2 错误响应同时带 `data` / M-CLI-3 `to_api_error` 写死错误码 / M-CLI-4 移除 `lowercase` 序列化）—— 详见审计 §7.9.3。**本行是第 10 輪補記**：第 9 輪の集計が本組を**漏算**していた（17 条 vs 21 条）⇒ ここで是正 |
+| 方法（第四組） | B-24 の 6 条（M-FBX-1~6）を**1 条ずつ単独施加**（第三組の教训：合并施加は互相掩盖する）；回滚は `edit` 逐字 ＋ SHA256 校验（`fbx.rs` = `B2869C98…8E85E` / `main.rs` = `35EF1550…FA3C8F4`） |
+| 結果（第四組・B-24 自做 6 条） | **6 条全部有牙齿**（各 1 RED）：M-FBX-1 局部平移改世界坐标 ⇒ `test_fbx_local_translation_is_relative_to_parent`；M-FBX-2 连接一律指向场景根 ⇒ `test_fbx_emits_one_model_and_connection_per_joint`；M-FBX-3 派生类型写死 `fixed` ⇒ `test_fbx_derived_kind_does_not_replace_raw_dof`；M-FBX-4 名称不净化 ⇒ `test_fbx_sanitizes_joint_names`；M-FBX-5 不登记悬挂父节点 ⇒ `test_fbx_dangling_parent_falls_back_to_root_and_is_reported`；M-FBX-6 FBX 缺省输出改回 stdout ⇒ `test_export_fbx_writes_default_skeleton_fbx_in_cwd` |
+| 合計 | 第一/二組 13（9／4）＋ 第 8 輪 4（4／0）＋ 第三組 4（4／0）＋ 第四組 6（6／0）＝ **累計 27 条 ＝ 有牙齿 23 ／ 空転 4**（空転 4 条は既に新增断言で閉環済み） |
 
 > 📌 **なぜ重要か**：「実装が内容寻址である」ことと「**断言が**内容寻址を証明している」ことは別物。
 > 後者，只能由変異検証が**証拠**を与える —— 本表の `Implemented` 判定は、

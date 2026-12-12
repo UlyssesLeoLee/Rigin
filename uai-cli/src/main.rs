@@ -42,12 +42,16 @@ use uai_core::api::{
     AssetType, CorrectRequest, RunStore, StatusRequest, SubmitRequest, SubmitStatus,
 };
 use uai_core::error::UaiError;
+use uai_core::fbx::skeleton_to_fbx;
 use uai_core::observability;
 use uai_core::pipeline::{run_pipeline_with, PipelineConfig, PipelineOutput, PipelineProviders};
 use uai_core::{Mesh, MeshInput};
 
 /// run 存储的缺省根目录（相对当前工作目录）
 const DEFAULT_STORE: &str = ".uai";
+
+/// `--format fbx` 且未给 `--out` 时的缺省输出文件（`UAI-UT-CASE-125` 期望 `skeleton.fbx`）
+const DEFAULT_FBX_OUT: &str = "skeleton.fbx";
 
 #[derive(Parser, Debug)]
 #[command(
@@ -419,12 +423,12 @@ fn cmd_rig(path: &str, json: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// `export` 子命令：`skeleton`（Universal Rig 子集）或 `json`（完整产物）
+/// `export` 子命令：`skeleton`（Universal Rig 子集）/ `json`（完整产物）/ `fbx`（ASCII FBX 7.4）
 fn cmd_export(path: &str, format: &str, out: Option<PathBuf>) -> anyhow::Result<()> {
-    if format != "skeleton" && format != "json" {
+    if format != "skeleton" && format != "json" && format != "fbx" {
         let response: ApiResponse<()> =
             ApiResponse::error("UAI-E-5002", "unsupported export format", "export");
-        eprintln!("Error: unsupported format '{format}' (supported: skeleton, json)");
+        eprintln!("Error: unsupported format '{format}' (supported: skeleton, json, fbx)");
         eprintln!("{}", serde_json::to_string(&response)?);
         std::process::exit(2);
     }
@@ -433,15 +437,23 @@ fn cmd_export(path: &str, format: &str, out: Option<PathBuf>) -> anyhow::Result<
         Ok(v) => v,
         Err(response) => return exit_with_error(&response),
     };
-    // 两种格式**语义不同**（不得产出同一份东西）：
-    // - `skeleton` = Universal Rig 子集（CASE-125 期望的导出物）
+    // 三种格式**语义不同**（不得产出同一份东西）：
+    // - `skeleton` = Universal Rig 子集（JSON）
     // - `json`     = 完整流水线产物（骨架 + 假设 + 置信度 + 分区图）
-    let payload = if format == "skeleton" {
-        serde_json::to_string_pretty(&out_value.skeleton)?
-    } else {
-        serde_json::to_string_pretty(&out_value)?
+    // - `fbx`      = ASCII FBX 7.4 骨架文件（CASE-125 期望的 `skeleton.fbx`）
+    let payload = match format {
+        "skeleton" => serde_json::to_string_pretty(&out_value.skeleton)?,
+        "json" => serde_json::to_string_pretty(&out_value)?,
+        _ => skeleton_to_fbx(&out_value.skeleton),
     };
-    match out {
+    // FBX 是**文件格式**：CASE-125 期望产出本地文件 `skeleton.fbx`，
+    // 故未给 `--out` 时默认写当前目录的 `skeleton.fbx`（其余格式仍走 stdout）。
+    let default_target = if format == "fbx" {
+        Some(PathBuf::from(DEFAULT_FBX_OUT))
+    } else {
+        None
+    };
+    match out.or(default_target) {
         Some(target) => {
             std::fs::write(&target, payload)?;
             println!("exported {format} → {}", target.display());

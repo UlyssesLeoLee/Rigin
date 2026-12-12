@@ -255,10 +255,13 @@ fn test_export_skeleton_and_json_have_different_top_level_keys() {
 }
 
 /// 非法 `--format` 必须被拒绝（退出码 2 + 结构化错误 + 友好提示）。
+///
+/// 注：`fbx` 自 B-24 起**已是合法格式**，故此处改用仍不支持的 `gltf`；
+/// 同时钉住提示语必须列出**全部**受支持格式（新增格式若忘了同步提示语，本测试变红）。
 #[test]
 fn test_export_rejects_unsupported_format() {
     let path = fixture("cube.obj");
-    let out = run(&["export", &path.to_string_lossy(), "--format", "fbx"]);
+    let out = run(&["export", &path.to_string_lossy(), "--format", "gltf"]);
 
     assert_eq!(out.status.code(), Some(2), "unsupported format must exit 2");
     let err_text = stderr_of(&out);
@@ -267,6 +270,12 @@ fn test_export_rejects_unsupported_format() {
         err_text.contains("unsupported format"),
         "must print a friendly hint: {err_text}"
     );
+    for supported in ["skeleton", "json", "fbx"] {
+        assert!(
+            err_text.contains(supported),
+            "hint must list supported format `{supported}`: {err_text}"
+        );
+    }
 
     let body = parse_last_json_line(&err_text, "unsupported-format stderr");
     assert_eq!(body["status"], "error");
@@ -360,4 +369,145 @@ fn test_rig_json_is_byte_identical_across_runs() {
         stdout_of(&b),
         "rig --json must be deterministic across runs"
     );
+}
+
+/// 在指定工作目录运行 CLI（FBX 缺省输出落在 CWD，故必须可控）。
+fn run_in(dir: &Path, args: &[&str]) -> Output {
+    Command::new(BIN)
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .expect("uai-cli binary must be executable")
+}
+
+/// `--format fbx` 未给 `--out` 时必须产出**本地文件 `skeleton.fbx`**（CASE-125）。
+///
+/// 断言的是「文件真的落在 CWD 且是 FBX 文本」，而不是「命令跑通了」。
+#[test]
+fn test_export_fbx_writes_default_skeleton_fbx_in_cwd() {
+    let path = fixture("cube.obj");
+    let dir = std::env::temp_dir().join("uai-cli-fbx-default-out");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir must be creatable");
+
+    let out = run_in(
+        &dir,
+        &["export", &path.to_string_lossy(), "--format", "fbx"],
+    );
+    assert!(
+        out.status.success(),
+        "export --format fbx must exit 0: {}",
+        stderr_of(&out)
+    );
+
+    let target = dir.join("skeleton.fbx");
+    assert!(
+        target.exists(),
+        "CASE-125 expects a local skeleton.fbx; got stdout: {}",
+        stdout_of(&out)
+    );
+    let text = std::fs::read_to_string(&target).expect("skeleton.fbx must be readable");
+    for section in [
+        "FBXHeaderExtension:",
+        "GlobalSettings:",
+        "Documents:",
+        "Definitions:",
+        "Objects:",
+        "Connections:",
+    ] {
+        assert!(text.contains(section), "fbx must contain {section}");
+    }
+    assert!(text.contains("FBXVersion: 7400"), "must declare FBX 7.4");
+    assert!(
+        stdout_of(&out).contains("exported fbx"),
+        "stdout must report the written file: {}",
+        stdout_of(&out)
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// FBX 载荷必须**不是** JSON，且必须携带关节模型与父子连接。
+///
+/// 防止「三种格式其实产出同一份东西」这一退化（第 7 轮修过的同族缺陷）。
+#[test]
+fn test_export_fbx_payload_is_fbx_not_json_and_carries_joints() {
+    let path = fixture("cube.obj");
+    let dir = std::env::temp_dir().join("uai-cli-fbx-payload");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir must be creatable");
+    let target = dir.join("out.fbx");
+
+    let out = run_in(
+        &dir,
+        &[
+            "export",
+            &path.to_string_lossy(),
+            "--format",
+            "fbx",
+            "--out",
+            &target.to_string_lossy(),
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "export --format fbx --out must exit 0: {}",
+        stderr_of(&out)
+    );
+
+    let text = std::fs::read_to_string(&target).expect("out.fbx must be readable");
+    assert!(
+        !text.trim_start().starts_with('{'),
+        "fbx payload must not be JSON"
+    );
+    assert!(
+        text.contains("\"LimbNode\""),
+        "fbx must carry joint models: {text}"
+    );
+    assert!(
+        text.contains("C: \"OO\""),
+        "fbx must carry parent/child connections: {text}"
+    );
+    assert!(
+        text.contains("UAIJointKind"),
+        "fbx must carry the derived joint kind property"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// FBX 导出必须**确定**：两次导出逐字节一致（无时间戳 / 无随机 ID）。
+#[test]
+fn test_export_fbx_is_byte_identical_across_runs() {
+    let path = fixture("cube.obj");
+    let dir = std::env::temp_dir().join("uai-cli-fbx-determinism");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir must be creatable");
+    let a_target = dir.join("a.fbx");
+    let b_target = dir.join("b.fbx");
+
+    for target in [&a_target, &b_target] {
+        let out = run_in(
+            &dir,
+            &[
+                "export",
+                &path.to_string_lossy(),
+                "--format",
+                "fbx",
+                "--out",
+                &target.to_string_lossy(),
+            ],
+        );
+        assert!(
+            out.status.success(),
+            "export must exit 0: {}",
+            stderr_of(&out)
+        );
+    }
+
+    let a = std::fs::read(&a_target).expect("a.fbx must be readable");
+    let b = std::fs::read(&b_target).expect("b.fbx must be readable");
+    assert_eq!(a, b, "fbx export must be byte-identical across runs");
+
+    let _ = std::fs::remove_dir_all(&dir);
 }
