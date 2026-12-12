@@ -28,7 +28,7 @@
 | **B-19** | **Provider 端口的可写方法未实现**：`UAI-Class-Hierarchy-Design` §5.1 的 `VectorProvider::index` / `GraphProvider::upsert` 依赖 V1+ 的 `EvidenceId` / `Vector` / `TopologyGraph` 域类型 | `GAP_BUSINESS_DECISION` | Provider 写侧能力 | 中 | 域类型落地后随端口一并补齐；当前端口**只读**（偏离已登记于 `uai-core/src/providers/mod.rs`） | 待决策 |
 | **B-20** | **两份设计文档的抽象层次差异**：`UAI-Class-Hierarchy-Design` §5（trait 层）与 `UAI-MOCK-001` §C.1-§C.3（mock 层）对同一能力给出不同签名 | `GAP_SOURCE_DOCUMENT` | 端口签名的权威性 | 中 | 确认以哪份为准，或发布统一后的合并版；当前实现**分层取用**（trait 名/线程安全/name() 取 §5，签名取 §C）并已在代码与追踪矩阵中登记 | 待确认 |
 | **B-21** | **CI 的 lint 门禁在 `main` 上曾为红**：`RUSTFLAGS: -D warnings` + 122 条 `doc_markdown` 警告（未改动文件亦有，证明是既有问题） | 既存缺陷 | 仓库 CI 绿灯 | — | 2026-10-24 已修绿（clippy 警告 0，`cargo fmt --check` 通过）；保留此条以便回溯 | **已关闭** |
-| **B-22** | **`MockConfigError → UaiError` 的 `From` 转换缺失**（`UAI-E-5001` / `UAI-E-5021` 在 `uai-mock-providers` 实现，未汇入统一错误通道） | `GAP_BUSINESS_DECISION` | 错误类型归属 / `ErrorCategory::Config` 可达性 | 中 | 确认 mock 配置错误属基础设施层还是域层，并在 `uai-core` 落地 `From` 转换（或在目录 §6.9 明确判定 `Config` 分类为死枚举值并删除） | 待决策 |
+| **B-22** | **`MockConfigError → UaiError` 的 `From` 转换缺失**（`UAI-E-5001` / `UAI-E-5021` 在 `uai-mock-providers` 实现，未汇入统一错误通道） | `GAP_BUSINESS_DECISION` | 错误类型归属 / `ErrorCategory::Config` 可达性 | 中 | 确认 mock 配置错误属基础设施层还是域层，并在 `uai-core` 落地 `From` 转换（或在目录 §6.9 明确判定 `Config` 分类为死枚举值并删除） | **已关闭**（2026-12-12 第 11 轮：`UaiError` 增 `MissingConfig` / `ConfigParseError` 两变体，`From<MockConfigError> for UaiError` 落在 `uai-mock-providers`（孤儿规则），`ErrorCategory::Config` 由死枚举值转为可达；变异 M-CFG-1~3 **3/3 有牙齿**） |
 | **B-23** | **CLI 缺 `submit` / `status` / `correct` / `batch-submit` 子命令**（MOD-013 完整形态） | 规格治理 | CLI 需求契约覆盖度 | 中 | 落地 run 存储与请求路由层后补齐 4 个子命令（当前已实装 `parse` / `validate` / `rig` / `export`） | **已关闭**（2026-12-11 第 9 轮） |
 | **B-24** | **FBX 导出未实装**（CASE-125 期望产出 `skeleton.fbx`；当前 `--format skeleton` 产出 JSON） | 规格扩展 | 导出格式覆盖度 | 低 | 引入 FBX 写库（或确认 JSON 为 PoC 阶段唯一交付格式并登记偏离） | **已关闭**（2026-12-12 第 10 轮：自写 ASCII FBX 7.4 写出器，**零新依赖**；`--format fbx` 缺省产出 `skeleton.fbx`） |
 | **B-25** | **`insta` snapshot 黄金测试未落地**（CASE-080） | `GAP_SOURCE_DOCUMENT` | 回归基线资产 | 低 | 补 golden 输入资产并用 `insta` 落快照断言 | 待取证 |
@@ -50,13 +50,13 @@
 | 待构建 | 2 | B-01、B-06 |
 | 待修正 | 2 | B-07、B-08 |
 | 待投入 | 2 | B-05、B-26 |
-| 待决策 | 5 | B-10、B-12、B-13、B-19、B-22 |
+| 待决策 | 4 | B-10、B-12、B-13、B-19 |
 | 待取证 | 4 | B-11、B-14、B-25、B-29 |
 | 待取证（远程） | 1 | B-17 |
 | 待实施 | 1 | B-15 |
 | 待确认 | 2 | B-18、B-20 |
 | 部分关闭 | 1 | B-03 |
-| **已关闭** | **7** | B-02、B-04、B-09、B-16、B-21、B-23、B-24 |
+| **已关闭** | **8** | B-02、B-04、B-09、B-16、B-21、B-22、B-23、B-24 |
 | **合计** | **27** | B-01 ~ B-29 |
 
 **本轮（2026-12-12 第 10 轮）关闭 1 件**：B-24（自写 ASCII FBX 7.4 导出）。

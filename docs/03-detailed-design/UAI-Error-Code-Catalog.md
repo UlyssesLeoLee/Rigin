@@ -204,23 +204,25 @@
 > 核查命令（2026-12-03 实测）:
 > `Select-String -Path uai-core/src/error.rs -Pattern '"UAI-E-\d+"'`
 >
-> 复核命令（2026-12-11 实测，按 `code()` 分支机械计数，避免 `\{` 形态漏计）:
-> `[regex]::Matches((Get-Content uai-core/src/error.rs -Raw), '=>\s*"UAI-E-(\d{4})"').Count` → **24**
+> 复核命令（2026-12-12 实测，按 `code()` 分支机械计数，避免 `\{` 形态漏计）:
+> `[regex]::Matches(([System.IO.File]::ReadAllText('uai-core/src/error.rs')), '=>\s*"UAI-E-(\d{4})"').Count` → **26**（互异码同为 26）
 >
-> **三行互斥，合计 = 目录全集 50 码**（2026-12-11 实测复核）：
-> `uai-core/src/error.rs` 的 `code()` 分支 **24** 条 ⇔ 24 个错误码（1:1）；
-> 基础设施层 2 码；其余 **24** 码仅登记未实装。
-> `5001` 只出现在「基础设施层实现」行，**不得**在「未实装」行重复登记。
+> **三行互斥，合计 = 目录全集 50 码**（2026-12-12 实测复核）：
+> `uai-core/src/error.rs` 的 `code()` 分支 **26** 条 ⇔ 26 个错误码（1:1）；
+> 基础设施层 **0** 码（第 11 轮 B-22 已全部汇入 `UaiError`）；其余 **24** 码仅登记未实装。
+> `5001` / `5021` 只出现在「已实装」行，**不得**在「未实装」行或「基础设施层」行重复登记。
 
 | 状态 | 错误码 | 说明 |
 |---|---|---|
-| **已实装**（24） | `1001` `1002` `1003` `1004` `1021` `2030` `2010` `2012` `2020` `3001` `3010` `3011` `3012` `3020` `3021` `3031` `4001` `4003` `6001` `6002` `7001` `7002` `9001` `9003` | `uai-core/src/error.rs` 有对应变体 + `code()` + `category()` + UT |
+| **已实装**（26） | `1001` `1002` `1003` `1004` `1021` `2030` `2010` `2012` `2020` `3001` `3010` `3011` `3012` `3020` `3021` `3031` `4001` `4003` `5001` `5021` `6001` `6002` `7001` `7002` `9001` `9003` | `uai-core/src/error.rs` 有对应变体 + `code()` + `category()` + UT |
 | **目录已登记，代码未实装（V1+）**（24） | `1005` `1010` `1020` `2001` `2002` `2003` `2011` `2021` `2022` `2023` `3002` `3030` `3040` `3041` `4002` `4004` `4010` `5002` `5003` `5010` `5020` `9002` `9004` `9999` | 目录保留登记；触发它们的代码路径尚未落地 |
-| **基础设施层实现**（2） | `5001` `5021` | 在 `uai-mock-providers` 实现（`MockConfigError`），**未**汇入 `UaiError`（尚未有 `From` 转换） |
+| **基础设施层实现**（0） | — | 原 `5001` / `5021`（`uai-mock-providers` 的 `MockConfigError`）已于第 11 轮 B-22 经 `From<MockConfigError> for UaiError` 汇入 `UaiError`，本行归零 |
 
-> **未汇入 `UaiError` 的已知缺口**：`MockConfigError`（`5001` / `5021`）当前是独立错误类型，
-> 不参与 `ErrorCategory` 分类。V1+ 需补 `From<MockConfigError> for UaiError`
-> （`UAI-Coding-Standards` §5.4 要求错误转换用 `From` 实现）。
+> **原「未汇入 `UaiError` 的已知缺口」已闭环**（B-22）：`MockConfigError` 现经
+> `From<MockConfigError> for UaiError` 汇入统一错误通道，参与 `ErrorCategory::Config` 分类
+> （`UAI-Coding-Standards` §5.4「错误转换用 `From` 实现」）。
+> 该 `From` 落在 `uai-mock-providers` 而非 `uai-core`：`MockConfigError` 是该 crate 的本地类型，
+> 孤儿规则不允许在 `uai-core` 为它实现外部 trait；语义归属不变（配置错误仍由基础设施层产生）。
 
 ---
 
@@ -299,6 +301,21 @@ impl From<serde_json::Error> for UaiError {
 }
 ```
 
+> 基础设施层错误同样用 `From` 汇入（第 11 轮 B-22 实装，落在 `uai-mock-providers`，
+> 受孤儿规则约束）：
+>
+> ```rust
+> // uai-mock-providers/src/lib.rs
+> impl From<MockConfigError> for UaiError {
+>     fn from(e: MockConfigError) -> Self {
+>         match e {
+>             MockConfigError::ConfigParse { reason } => Self::ConfigParseError { reason },
+>             MockConfigError::MissingConfig { scenario_id } => Self::MissingConfig { scenario_id },
+>         }
+>     }
+> }
+> ```
+
 ---
 
 ## 8. 错误码到模块的映射
@@ -333,9 +350,12 @@ impl From<serde_json::Error> for UaiError {
 **完整性**: ✓ 30+ 错误码覆盖 8 大类（2026-12-03 新增 DSL 6xxx / Learning 7xxx）
 **可扩展性**: ✓ 编号段预留 (1xxx / 2xxx / 3xxx / 4xxx / 5xxx / 6xxx / 7xxx / 9xxx)
 **可操作性**: ✓ 每个错误码有严重度 + 恢复策略
-**实装状态 (2026-12-11 第 9 轮 B-23)**: `UaiError` enum 位于 `uai-core/src/error.rs`，
-当前实装 **24 个变体**（对应 24 个错误码，1:1；详见 §6.9 実装状態）。
-本轮新增 `UAI-E-1021 JsonSchemaError`（请求字段级校验失败，`UAI-DD-MOD-013` / CASE-126），
+**实装状态 (2026-12-12 第 11 轮 B-22)**: `UaiError` enum 位于 `uai-core/src/error.rs`，
+当前实装 **26 个变体**（对应 26 个错误码，1:1；详见 §6.9 実装状態）。
+本轮新增 `UAI-E-5001 MissingConfig` 与 `UAI-E-5021 ConfigParseError` 两变体，
+并由「基础设施层实现」转为**已实装**（经 `From<MockConfigError> for UaiError` 汇入统一错误通道）。
+`ErrorCategory::Config` 自此不再是死枚举值。
+上一轮（第 9 轮 B-23）新增 `UAI-E-1021 JsonSchemaError`（请求字段级校验失败，`UAI-DD-MOD-013` / CASE-126），
 由「目录已登记未实装」转为已实装。
 v0.2 / v0.3 记录的「实装 9 个变体」**已过期**，且当时未登记
 「目录已登记 ≠ 代码已实装」这一关键区别 —— §6.9 为此设立。
@@ -351,3 +371,4 @@ v0.2 / v0.3 记录的「实装 9 个变体」**已过期**，且当时未登记
 | v0.4 | 2026-12-03 | 对抗审查第 7 轮：① 新增 §6.6 DSL (6xxx: `6001` 语法 / `6002` 语义) 与 §6.7 Learning (7xxx: `7001` / `7002`) 两段 —— 原目录**没有 DSL / 编译 / 学习类错误码落点**，导致 `UAI-DD-DSL-006` 的「语法错误与语义错误须有不同错误码」无法落地；② 新增 §6.9「実装状態」表，显式登记**目录已登记 ≠ 代码已实装**（23 实装 / 25 目录已登记未实装 / 2 基础设施层实现，合计 = 目录全集 50 码，三行互斥）；③ 分类表 6 大类 → 8 大类；④ §10 实装数由「9 个变体」更正为 23 | Mavis |
 | v0.5 | 2026-12-03 | 复核修正：§6.9「目录已登记未实装」行原把 `5001` 与「基础设施层实现」行**重复登记**（导致该行 26 码、三行合计 51 ≠ 全集 50）；已移除 `5001` ⇒ 该行 25 码，三行合计 50。§10 实装数由「24 个变体」更正为 **23**（实测 `error.rs` 的 `code()` 分支 23 条，`PhysicsNaN` 是单元变体、易被 `\{` 形态的正则漏计） | Mavis |
 | v0.6 | 2026-12-11 | 第 9 轮 B-23：`UAI-E-1021 JsonSchemaError`（请求字段级校验失败）随 `UAI-DD-MOD-013` `RequestSchemaValidator` 实装，由「目录已登记未实装」转为**已实装**。§6.9 由 23 实装 / 25 未实装 / 2 基础设施层 ⇒ **24 / 24 / 2**，三行合计仍 = 全集 50（互斥不变）；§10 实装数 23 → 24。复核改用按 `code()` 分支的机械计数正则（实测 24 分支 / 24 互异码） | Mavis |
+| v0.7 | 2026-12-12 | 第 11 轮 B-22：`UAI-E-5001 MissingConfig` 与 `UAI-E-5021 ConfigParseError` 增为 `UaiError` 变体，并经 `From<MockConfigError> for UaiError`（落在 `uai-mock-providers`，孤儿规则）汇入统一错误通道；`ErrorCategory::Config` 由死枚举值转为有变体。§6.9 由 24 实装 / 24 未实装 / 2 基础设施层 ⇒ **26 / 24 / 0**，三行合计仍 = 全集 50（互斥不变）；「未汇入 `UaiError` 的已知缺口」段落随缺口闭环删除；§7.4 补基础设施层 `From` 示例；§10 实装数 24 → 26。机械计数实测 26 分支 / 26 互异码。**注**：v0.3 行称 5021 已在 `uai-core/src/error.rs` 实装，与 v0.6 §6.9 实测（此前仅存在于 `uai-mock-providers` 的 `MockConfigError`）不符，以本行为准 | Mavis |

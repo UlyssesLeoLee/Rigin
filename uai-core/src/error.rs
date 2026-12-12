@@ -153,6 +153,28 @@ pub enum UaiError {
     #[error("[UAI-E-3021] Physics simulation produced NaN")]
     PhysicsNaN,
 
+    // ===== 配置 (5xxx) =====
+    /// [UAI-E-5001] 必需配置缺失
+    ///
+    /// 目录 §6.9 原把本码登记为「基础设施层实现」（`uai-mock-providers` 的
+    /// `MockConfigError`），第 11 轮 B-22 随 `From<MockConfigError> for UaiError`
+    /// 汇入统一错误通道而转为**已实装**。
+    #[error("[UAI-E-5001] Missing config: scenario '{scenario_id}'")]
+    MissingConfig {
+        /// 缺失配置的场景 ID
+        scenario_id: String,
+    },
+
+    /// [UAI-E-5021] 配置文件解析失败
+    ///
+    /// 与 [`UaiError::MissingConfig`] **严格区分**：解析失败 = 配置文本不合法
+    /// （YAML 语法错误或未知字段）；缺失 = 文本合法但请求的场景不存在。
+    #[error("[UAI-E-5021] Config parse error: {reason}")]
+    ConfigParseError {
+        /// 附加上下文
+        reason: String,
+    },
+
     // ===== Internal (9xxx) =====
     /// [UAI-E-9001] 不变量违反
     #[error("[UAI-E-9001] Invariant violation: {msg}")]
@@ -215,6 +237,8 @@ impl UaiError {
                 ErrorCategory::Learning
             }
 
+            Self::MissingConfig { .. } | Self::ConfigParseError { .. } => ErrorCategory::Config,
+
             Self::InvariantViolation { .. } | Self::NumericalInstability { .. } => {
                 ErrorCategory::Internal
             }
@@ -242,6 +266,8 @@ impl UaiError {
             Self::VectorDimensionMismatch { .. } => "UAI-E-3031",
             Self::FileNotFound { .. } => "UAI-E-4001",
             Self::FileReadError { .. } => "UAI-E-4003",
+            Self::MissingConfig { .. } => "UAI-E-5001",
+            Self::ConfigParseError { .. } => "UAI-E-5021",
             Self::DslSyntaxError { .. } => "UAI-E-6001",
             Self::DslSemanticError { .. } => "UAI-E-6002",
             Self::InvalidCorrection { .. } => "UAI-E-7001",
@@ -365,5 +391,43 @@ mod tests {
             format: "unknown".into(),
         };
         assert_ne!(err.code(), mesh.code());
+    }
+
+    /// UAI-E-5001 / UAI-E-5021：mock 配置错误必须汇入统一错误通道（B-22）。
+    ///
+    /// 依据 `error.rs` 自身的登记规矩「每个变体 ≥ 1 happy path + 1 error path」：
+    /// - happy path：两码各自可取、`category()` 落在 `Config`、显示文本带上下文；
+    /// - error path：两码**必须互不相同**，且与 `Parse` / `Io` 类错误可区分
+    ///   （否则调用方无法区分「配置缺失」与「配置解析失败」，也分不清配置问题与输入问题）。
+    #[test]
+    fn test_error_config_variants_are_distinct_and_categorized() {
+        let missing = UaiError::MissingConfig {
+            scenario_id: "ghost".into(),
+        };
+        let parse = UaiError::ConfigParseError {
+            reason: "unknown field `preset_overall_pas`".into(),
+        };
+
+        assert_eq!(missing.code(), "UAI-E-5001");
+        assert_eq!(parse.code(), "UAI-E-5021");
+        assert_eq!(missing.category(), ErrorCategory::Config);
+        assert_eq!(parse.category(), ErrorCategory::Config);
+        assert_ne!(missing.code(), parse.code());
+
+        assert_eq!(
+            missing.to_string(),
+            "[UAI-E-5001] Missing config: scenario 'ghost'"
+        );
+        assert!(parse.to_string().contains("preset_overall_pas"));
+
+        // 配置类与解析 / IO 类必须可区分
+        let mesh = UaiError::InvalidMeshFormat {
+            format: "unknown".into(),
+        };
+        let io_err = UaiError::FileNotFound {
+            path: "x.obj".into(),
+        };
+        assert_ne!(missing.category(), mesh.category());
+        assert_ne!(missing.category(), io_err.category());
     }
 }

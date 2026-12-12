@@ -787,6 +787,8 @@ verifier 扫描全仓 `CASE-\d{3}` 字面量：**覆盖 76 / 130**，缺 54 条�
   **B-23 已于第 9 轮关闭**（见 §7.10）—— MOD-013 域层 ＋ CLI 四子命令已落地，
   `UAI-BD-FUNC-012` 的未满足项由 2 条收敛为 **1 条**（仅剩 CASE-125 / B-24），判定维持 `Partial`。
   F-2 的处置是**把判定改成 `Partial`**，**不是**把缺口假装掉。
+  **后续补记**：B-24 已于第 10 轮关闭（见 §7.11），B-22 已于第 11 轮关闭（见 §7.12）；
+  **B-27 仍未闭环**（MOD-003 / MOD-008，范围待 Ulysses 拍板）。
 - **§7.5「218 条里有 13 条是本轮新增的回归测试」已复核（2026-12-10）**：
   按 `fn test_*` / `fn prop_*` 命名做 `8f149d7` ↔ `HEAD` 差集 —— 基线 **69** 个测试函数，
   HEAD **223** 个，**净增 154**。§7.6.1 / §7.8.2 **点名的 9 条**回归测试
@@ -801,7 +803,7 @@ verifier 扫描全仓 `CASE-\d{3}` 字面量：**覆盖 76 / 130**，缺 54 条�
   **全部确认为新增**（基线中不存在）。
   ⚠️ 但「**13** 条」这个数字本身**仍不可完整审计** —— 审计正文只点名了 9 条，
   余下 4 条未列名，第三方无法核对 13 这个计数。**结论：9 条实证成立，13 这一计数待补名单。**
-- 变异覆盖仍是**抽样**（第 7 轮 13 条 ＋ 第 8 轮 4 条 ＋ 第 9 轮 4 条 ＋ 第 10 轮 6 条 ＝ **27 条**），不是全量。
+- 变异覆盖仍是**抽样**（第 7 轮 13 条 ＋ 第 8 轮 4 条 ＋ 第 9 轮 4 条 ＋ 第 10 轮 6 条 ＋ 第 11 轮 3 条 ＝ **30 条**），不是全量。
 
 ### 7.10 第 9 轮 B-23（MOD-013 域层 ＋ CLI 四子命令，2026-12-11）
 
@@ -954,3 +956,62 @@ verifier 扫描全仓 `CASE-\d{3}` 字面量：**覆盖 76 / 130**，缺 54 条�
 **本环境无 DCC 工具，未做导入实测** —— 只保证 ASCII FBX 7.4 六段文本结构与确定性。
 已登记为 **BACKLOG B-29（待取证）**；`UAI-BD-FUNC-012` 因此**维持 `Partial`**
 （未满足 0 条 / 未验证 1 条）。
+
+---
+
+### 7.12 第 11 轮 B-22（`MockConfigError → UaiError` 的 `From` 转换，2026-12-12）
+
+> 方向由 `ask_user` **推荐项 60 秒超时自动选中**（`responseSource: automatic_timeout`，
+> `explicitUserConfirmation: false`）—— **非用户本人确认**，用户可随时改选。
+
+#### 7.12.1 落地范围
+
+| 项 | 落点 |
+|---|---|
+| `UaiError` 新增两变体 | `uai-core/src/error.rs`：`MissingConfig { scenario_id }`（`UAI-E-5001`）＋ `ConfigParseError { reason }`（`UAI-E-5021`） |
+| `category()` | 两变体归入 `ErrorCategory::Config` —— 该分类此前是**死枚举值**（无任何变体映射到它），本轮起可达 |
+| `code()` | 增两条分支；机械计数 `=>\s*"UAI-E-(\d{4})"` 由 24 → **26**（互异码同为 26，1:1） |
+| `From` 转换 | `uai-mock-providers/src/lib.rs`：`impl From<MockConfigError> for UaiError`，两变体一一对应 |
+| 单元回归 | `error.rs` 1 条（`test_error_config_variants_are_distinct_and_categorized`）＋ `uai-mock-providers` 1 条（`test_mock_config_error_converts_into_uai_error`） |
+
+#### 7.12.2 归属决策（孤儿规则）
+
+BACKLOG B-22 原要求「在 `uai-core` 落地 `From` 转换」。**实测不可行**：`MockConfigError` 是
+`uai-mock-providers` 的本地类型，孤儿规则不允许在 `uai-core` 为它实现外部 trait。
+故 `From` 落在**基础设施层**。语义归属不变（配置错误仍由基础设施层产生），只是**汇入统一错误通道**，
+使调用方可用同一套 `code()` / `category()` 处理。该偏离已在代码注释与错误码目录 §6.9 / §7.4 登记。
+
+#### 7.12.3 变异验证（M-CFG-1~3，**逐条隔离**）
+
+| 变异 | 内容 | 变红的测试 | RED 数 |
+|---|---|---|---|
+| M-CFG-1 | `code()` 把 5001 / 5021 互换 | `test_error_config_variants_are_distinct_and_categorized` ＋ `test_mock_config_error_converts_into_uai_error` | 2 |
+| M-CFG-2 | `category()` 把两配置变体归到 `Parse` | 同上两条 | 2 |
+| M-CFG-3 | `From` 映射串：`ConfigParse → MissingConfig` | `test_mock_config_error_converts_into_uai_error` | 1 |
+
+**3 条全部有牙齿，空转 0 条**。回滚后 `error.rs`（`B1534F12…CA5748`）与
+`uai-mock-providers/src/lib.rs`（`34511864…A6D45F7`）SHA256 与变异前基线逐字节一致。
+
+#### 7.12.4 门禁
+
+| # | CI 步骤 | 结果 |
+|---|---|---|
+| 1 | `cargo fmt --all -- --check` | **exit 0** |
+| 2 | `cargo clippy --all-targets --all-features -- -D warnings` | **exit 0**，0 diagnostic |
+| 3 | `cargo test --all-features --no-fail-fast` | **exit 0**（**278 passed / 0 failed / 0 ignored**） |
+| 4 | `cargo test --doc` | **exit 0** |
+| 5 | `cargo build --release --workspace` | **exit 0** |
+
+#### 7.12.5 文档同步
+
+- `UAI-Error-Code-Catalog.md` **v0.7**：§6.9 由 24 实装 / 24 未实装 / 2 基础设施层 ⇒ **26 / 24 / 0**
+  （合计仍 = 全集 50，三行互斥）；删除「未汇入 `UaiError` 的已知缺口」段落（缺口已闭环）；
+  §7.4 补基础设施层 `From` 示例；§10 实装数 24 → 26。
+- `17-traceability-matrix.md`：§17.1.1 计数更新（278 / 静态 `#[test]` 277）；
+  `UAI-BD-ERR-001〜003` 行更新为 26 变体 / 26 错误码；§17.1.2 补第五组并更新累计
+  （27 → **30 条 ＝ 有牙齿 26 ／ 空转 4**）。
+- `BACKLOG.md`：**B-22 关闭**。
+
+> **v0.3 行的既往表述**：错误码目录 v0.3 曾称 `5021` 已在 `uai-core/src/error.rs` 实装，
+> 与 v0.6 §6.9 的实测（此前仅存在于 `uai-mock-providers` 的 `MockConfigError`）不符。
+> 本轮不改写历史行，在 v0.7 修订行中注明「以本行为准」。

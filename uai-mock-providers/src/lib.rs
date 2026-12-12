@@ -28,6 +28,7 @@ pub mod vector;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use uai_core::error::UaiError;
 
 pub use graph::{MockGraphStore, PetgraphGraphProvider};
 pub use llm::MockLlmProvider;
@@ -84,6 +85,23 @@ impl std::fmt::Display for MockConfigError {
 }
 
 impl std::error::Error for MockConfigError {}
+
+/// mock 配置错误统一汇入 `UaiError`（`ErrorCategory::Config`）
+///
+/// 依据 `UAI-Coding-Standards` §5.4「错误转换用 `From` 实现」。
+///
+/// **本 impl 落在基础设施层（本 crate）而非 `uai-core`**：`MockConfigError` 是本 crate 的
+/// 本地类型，孤儿规则不允许在 `uai-core` 里为它实现外部 trait。
+/// 语义归属不变（配置错误仍由基础设施层产生），只是**汇入统一错误通道**，
+/// 使调用方可以用同一套 `code()` / `category()` 处理。
+impl From<MockConfigError> for UaiError {
+    fn from(e: MockConfigError) -> Self {
+        match e {
+            MockConfigError::ConfigParse { reason } => Self::ConfigParseError { reason },
+            MockConfigError::MissingConfig { scenario_id } => Self::MissingConfig { scenario_id },
+        }
+    }
+}
 
 /// LLM 响应模式
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -215,5 +233,27 @@ scenarios:
         let err =
             MockProviderConfig::from_yaml(yaml).expect_err("unknown root key must be rejected");
         assert!(matches!(err, MockConfigError::ConfigParse { .. }));
+    }
+
+    /// B-22：两个变体都必须**汇入统一错误通道**，且码 / 分类与转换前一致。
+    ///
+    /// happy path：`from_yaml` 失败 ⇒ `UAI-E-5021`；`scenario()` 缺失 ⇒ `UAI-E-5001`。
+    /// error path：两者**不得互相串码**（否则调用方无法区分「配置缺失」与「解析失败」）。
+    #[test]
+    fn test_mock_config_error_converts_into_uai_error() {
+        let parse_err = MockProviderConfig::from_yaml("scenarios: {}\nunknown_root: 1\n")
+            .expect_err("unknown root key must be rejected");
+        let converted: UaiError = parse_err.into();
+        assert_eq!(converted.code(), "UAI-E-5021");
+        assert_eq!(converted.category(), uai_core::error::ErrorCategory::Config);
+        assert!(converted.to_string().contains("unknown_root"));
+
+        let missing_err = cfg()
+            .scenario("definitely-absent")
+            .expect_err("absent scenario must be rejected");
+        let converted: UaiError = missing_err.into();
+        assert_eq!(converted.code(), "UAI-E-5001");
+        assert_eq!(converted.category(), uai_core::error::ErrorCategory::Config);
+        assert!(converted.to_string().contains("definitely-absent"));
     }
 }

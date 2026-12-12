@@ -61,7 +61,7 @@
 | UAI-BD-FUNC-011 | Rig 結果出力 | **`Implemented`** | `uai-core/src/rig.rs:173` `export_skeleton` ＋ `uai-core/src/pipeline.rs:403` `skeleton_content_hash`（内容寻址）。CASE-071~079 |
 | UAI-BD-FUNC-012 | API／CLI 要求処理 | **`Partial`** | **已实装**：`uai-cli/src/main.rs:202` `ApiResponse`（三段式 `{status,data,error}`）＋ `:222` `ApiResponse::error` ＋ `:237` `to_api_error` ＋ `:251` `error_response`；子命令 `parse` / `validate` / `rig` / `export` ＋ `submit`（`:328`）/ `status`（`:334`）/ `correct`（`:339`）/ `batch-submit`（`:362`）。**CASE-127 满足**（成功/错误两分支 `data`·`error` 互斥；错误带 `code`/`message`/`stage`/`field`），端到端回归 `uai-cli/tests/cli_integration.rs`（**10 条**）＋ `uai-cli/tests/api_cli_integration.rs`（12 条）＋ `main.rs` 单元（8 条）。**CASE-129 已满足**（第 9 轮 B-23：缺失文件返回 `UAI-E-4001` 友好提示、非 panic / 非栈）。**CASE-125 已满足**（第 10 轮 B-24：`--format fbx` 缺省产出本地文件 `skeleton.fbx`，含 Universal Rig 子集；写出器 `uai-core/src/fbx.rs`，变异 M-FBX-1~6 **6/6 有牙齿**）。**未验证**：`UAI-IT-CASE-068` 的「可被 Maya / Blender 读取」**未实测**（本环境无 DCC 工具）⇒ 登记 **B-29**；判定维持 `Partial`（未满足 0 条 / 未验证 1 条）。**2026-12-10 由 `Implemented` 降级**：原判定把 2 条未满足的 CASE 列为依据 |
 | UAI-BD-FUNC-013 | 入力検証（Ingestion） | **`Implemented`** | `uai-core/src/mesh.rs:110` `from_file` / `:312` `validate` / `:355` `parse` |
-| UAI-BD-ERR-001〜003 | 統一エラー型 | **`Implemented`** | `uai-core/src/error.rs:51` `UaiError`（**24 变体 / 24 错误码** 1:1）＋ `ErrorCategory` 8 分类。**逐码状态见** `docs/03-detailed-design/UAI-Error-Code-Catalog.md` §6.9（目录全集 50 码 ＝ 24 实装 ＋ 24 未实装 ＋ 2 基础设施层） |
+| UAI-BD-ERR-001〜003 | 統一エラー型 | **`Implemented`** | `uai-core/src/error.rs:51` `UaiError`（**26 变体 / 26 错误码** 1:1）＋ `ErrorCategory` 8 分类（第 11 輪 B-22：`5001` / `5021` 增为变体，`ErrorCategory::Config` 由死枚举值转为有变体；`From<MockConfigError> for UaiError` 落在 `uai-mock-providers`，孤儿规则）。**逐码状态见** `docs/03-detailed-design/UAI-Error-Code-Catalog.md` §6.9（目录全集 50 码 ＝ 26 实装 ＋ 24 未实装 ＋ 0 基础设施层） |
 | UAI-API-001〜005 | API 設計 | `Unknown` | `http` 出現 0 件。設計文書のみ |
 | UAI-DATA-001〜004 | データモデル | `Unknown` | DB 系依存・schema・マイグレーション不在 |
 
@@ -77,9 +77,9 @@
 | 項目 | 実測 |
 |---|---|
 | コマンド | `cargo test --all-features --no-fail-fast` ＋ `cargo test --doc`（cargo/rustc 1.98.0） |
-| 結果（**第 10 輪 2026-12-12 実測**） | **276 passed / 0 failed / 0 ignored**（`uai-core` **218** / `uai-mock-providers` 19 / `uai-cli` **30**（单元 8 ＋ api 集成 12 ＋ CLI 集成 10）/ `uai-tests` **8** / doctest 1） |
-| `#[test]` 総数 / `#[ignore]` | **275** / **0**（276 は doctest 1 件を含む；`#[ignore]` 属性 0、源码内 3 处字面量均在文档注释中） |
-| 第 9 輪 → 第 10 輪 増分 | **+11**（`uai-core` 210 → 218 ＝ `fbx.rs` 8；`uai-cli` 27 → 30 ＝ FBX 端到端 3） |
+| 結果（**第 11 輪 2026-12-12 実測**） | **278 passed / 0 failed / 0 ignored**（`uai-core` **219** / `uai-mock-providers` **20** / `uai-cli` **30**（单元 8 ＋ api 集成 12 ＋ CLI 集成 10）/ `uai-tests` **8** / doctest 1） |
+| `#[test]` 総数 / `#[ignore]` | **277** / **0**（278 は doctest 1 件を含む；`#[ignore]` 属性 0、源码内 3 处字面量均在文档注释中） |
+| 第 10 輪 → 第 11 輪 増分 | **+2**（`uai-core` 218 → 219 ＝ B-22 配置错误变体 1；`uai-mock-providers` 19 → 20 ＝ `From<MockConfigError>` 转换 1） |
 | 意味 | `ignored` は **0 件** —— 旧 9 件の占位用例は本輪の実装で**実断言に置き換え済み**（空壳ではない） |
 | 引用 | 対抗審查第 7 輪 §7.5 ＋ 第 8 輪 §7.9.4（`docs/14-gemarc-5d-atlas-v10.0/ADVERSARIAL_AUDIT.md`） |
 
@@ -107,7 +107,9 @@
 | 結果（第 8 輪・M-CLI 4 条） | **4 条全部有牙齿**（M-CLI-1 两种 export 格式退化 / M-CLI-2 错误响应同时带 `data` / M-CLI-3 `to_api_error` 写死错误码 / M-CLI-4 移除 `lowercase` 序列化）—— 详见审计 §7.9.3。**本行是第 10 輪補記**：第 9 輪の集計が本組を**漏算**していた（17 条 vs 21 条）⇒ ここで是正 |
 | 方法（第四組） | B-24 の 6 条（M-FBX-1~6）を**1 条ずつ単独施加**（第三組の教训：合并施加は互相掩盖する）；回滚は `edit` 逐字 ＋ SHA256 校验（`fbx.rs` = `B2869C98…8E85E` / `main.rs` = `35EF1550…FA3C8F4`） |
 | 結果（第四組・B-24 自做 6 条） | **6 条全部有牙齿**（各 1 RED）：M-FBX-1 局部平移改世界坐标 ⇒ `test_fbx_local_translation_is_relative_to_parent`；M-FBX-2 连接一律指向场景根 ⇒ `test_fbx_emits_one_model_and_connection_per_joint`；M-FBX-3 派生类型写死 `fixed` ⇒ `test_fbx_derived_kind_does_not_replace_raw_dof`；M-FBX-4 名称不净化 ⇒ `test_fbx_sanitizes_joint_names`；M-FBX-5 不登记悬挂父节点 ⇒ `test_fbx_dangling_parent_falls_back_to_root_and_is_reported`；M-FBX-6 FBX 缺省输出改回 stdout ⇒ `test_export_fbx_writes_default_skeleton_fbx_in_cwd` |
-| 合計 | 第一/二組 13（9／4）＋ 第 8 輪 4（4／0）＋ 第三組 4（4／0）＋ 第四組 6（6／0）＝ **累計 27 条 ＝ 有牙齿 23 ／ 空転 4**（空転 4 条は既に新增断言で閉環済み） |
+| 方法（第五組） | B-22 の 3 条（M-CFG-1~3）を**1 条ずつ単独施加**（第三組の教训：合并施加は互相掩盖する）；回滚は `edit` 逐字 ＋ SHA256 校验（`error.rs` = `B1534F12…CA5748` / `uai-mock-providers/src/lib.rs` = `34511864…A6D45F7`） |
+| 結果（第五組・B-22 自做 3 条） | **3 条全部有牙齿**：M-CFG-1（`code()` 的 5001/5021 互换）⇒ **2 RED**（`test_error_config_variants_are_distinct_and_categorized` ＋ `test_mock_config_error_converts_into_uai_error`）；M-CFG-2（`category()` 把两配置变体归到 `Parse`）⇒ **2 RED**（同上两条）；M-CFG-3（`From` 映射串：`ConfigParse → MissingConfig`）⇒ **1 RED**（`test_mock_config_error_converts_into_uai_error`） |
+| 合計 | 第一/二組 13（9／4）＋ 第 8 輪 4（4／0）＋ 第三組 4（4／0）＋ 第四組 6（6／0）＋ 第五組 3（3／0）＝ **累計 30 条 ＝ 有牙齿 26 ／ 空転 4**（空転 4 条は既に新增断言で閉環済み） |
 
 > 📌 **なぜ重要か**：「実装が内容寻址である」ことと「**断言が**内容寻址を証明している」ことは別物。
 > 後者，只能由変異検証が**証拠**を与える —— 本表の `Implemented` 判定は、
