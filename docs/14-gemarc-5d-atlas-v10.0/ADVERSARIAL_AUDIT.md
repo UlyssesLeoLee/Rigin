@@ -692,6 +692,9 @@ verifier 扫描全仓 `CASE-\d{3}` 字面量：**覆盖 76 / 130**，缺 54 条�
 > 规格文档声称覆盖这些 CASE，而仓库既无实现、也无偏离登记。
 > 本轮**不擅自删除规格条目**，也不假装已实现 ⇒ 登记为 BACKLOG **B-27**（需产品决策）。
 > 诚实结论：**「功能全部完善」在 MOD-003 / MOD-008 / MOD-013 的完整形态上尚未达成**。
+>
+> 📌 **后续补记（不改写上表历史记录）**：021~030 段已于第 12 轮补实现（见 §7.13）；
+> 121~124/126/128 段已于第 9 轮补实现（见 §7.10）；**071~080 段（MOD-008）仍缺**。
 
 ### 7.9 验收复核（第 8 轮，2026-12-10）
 
@@ -788,7 +791,8 @@ verifier 扫描全仓 `CASE-\d{3}` 字面量：**覆盖 76 / 130**，缺 54 条�
   `UAI-BD-FUNC-012` 的未满足项由 2 条收敛为 **1 条**（仅剩 CASE-125 / B-24），判定维持 `Partial`。
   F-2 的处置是**把判定改成 `Partial`**，**不是**把缺口假装掉。
   **后续补记**：B-24 已于第 10 轮关闭（见 §7.11），B-22 已于第 11 轮关闭（见 §7.12）；
-  **B-27 仍未闭环**（MOD-003 / MOD-008，范围待 Ulysses 拍板）。
+  B-27 于第 12 轮**部分关闭**（MOD-003 段 CASE-021~030 已补实现，见 §7.13）；
+  **B-27 的 MOD-008 段（CASE-071~080）仍未闭环**（含 skin weight 与 golden snapshot，依赖 B-25）。
 - **§7.5「218 条里有 13 条是本轮新增的回归测试」已复核（2026-12-10）**：
   按 `fn test_*` / `fn prop_*` 命名做 `8f149d7` ↔ `HEAD` 差集 —— 基线 **69** 个测试函数，
   HEAD **223** 个，**净增 154**。§7.6.1 / §7.8.2 **点名的 9 条**回归测试
@@ -803,7 +807,7 @@ verifier 扫描全仓 `CASE-\d{3}` 字面量：**覆盖 76 / 130**，缺 54 条�
   **全部确认为新增**（基线中不存在）。
   ⚠️ 但「**13** 条」这个数字本身**仍不可完整审计** —— 审计正文只点名了 9 条，
   余下 4 条未列名，第三方无法核对 13 这个计数。**结论：9 条实证成立，13 这一计数待补名单。**
-- 变异覆盖仍是**抽样**（第 7 轮 13 条 ＋ 第 8 轮 4 条 ＋ 第 9 轮 4 条 ＋ 第 10 轮 6 条 ＋ 第 11 轮 3 条 ＝ **30 条**），不是全量。
+- 变异覆盖仍是**抽样**（第 7 轮 13 条 ＋ 第 8 轮 4 条 ＋ 第 9 轮 4 条 ＋ 第 10 轮 6 条 ＋ 第 11 轮 3 条 ＋ 第 12 轮 8 条 ＝ **38 条**），不是全量。
 
 ### 7.10 第 9 轮 B-23（MOD-013 域层 ＋ CLI 四子命令，2026-12-11）
 
@@ -1015,3 +1019,98 @@ BACKLOG B-22 原要求「在 `uai-core` 落地 `From` 转换」。**实测不可
 > **v0.3 行的既往表述**：错误码目录 v0.3 曾称 `5021` 已在 `uai-core/src/error.rs` 实装，
 > 与 v0.6 §6.9 的实测（此前仅存在于 `uai-mock-providers` 的 `MockConfigError`）不符。
 > 本轮不改写历史行，在 v0.7 修订行中注明「以本行为准」。
+
+---
+
+### 7.13 第 12 轮 B-27（MOD-003 Topology Feature Engine，2026-12-15）
+
+> 方向由 `ask_user` **推荐项 60 秒超时自动选中**（`responseSource: automatic_timeout`，
+> `explicitUserConfirmation: false`）—— **非用户本人确认**，用户可随时改选。
+> 选中的范围是「**先补 MOD-003（CASE-021~030），MOD-008 留后**」；
+> 故 B-27 只能**部分关闭**，MOD-008 段（CASE-071~080）仍未闭环。
+
+#### 7.13.1 落地范围
+
+| 项 | 落点 |
+|---|---|
+| 引擎模块 | `uai-core/src/topology_features.rs`（**新增**，**零新依赖**）：`extract_topology(mesh, regions, config) -> TopologyExtraction`（`UAI-DD-MOD-003` 处理契约） |
+| 五个规格组件 | `ConnectivityAnalyzer` / `BoundarySeamDetector` / `BranchLoopDetector` / `BottleneckScorer` / `RegionAdjacencyBuilder`（此前全仓库 grep **0 命中**） |
+| 证据结构 | `TopologyEvidence`（`UAI-DD-DATA` §3.2 的 15 个字段，**不含** `is_joint` / `joint_type`）＋ `RegionAdjacencyGraph`（`RelationType` 五枚举，`UAI-DD-REL-001`） |
+| 夹具 | `tests/fixtures/edge_cases/*.obj` **8 个**（规格「前置条件」点名）：`dumbbell` / `cylinder_unifrom_thickness` / `two_disconnected_components` / `y_branch` / `closed_loop` / `open_mesh` / `closed_sphere` / `branch_detection_fail`；生成器 `scripts/gen_edge_case_fixtures.py`（确定性，**实测重跑逐字节一致**） |
+| 回归测试 | 12 条：CASE-021~030 各 1 条 ＋ 未知节点区域 ＋ 确定性 |
+| `topology.rs` 增量 | `PositionKey` / `quantize` 改 `pub(crate)`（供区域三角形反查节点 ID）；`CurvatureStats` / `MedialSummary` 补 `Serialize` / `Deserialize`（进入 `TopologyEvidence`）。**无行为变更** |
+
+#### 7.13.2 规格未锁定、本实现固定的口径（可断言 / 可复现）
+
+| 量 | 本实现口径 | 依据 / 说明 |
+|---|---|---|
+| 分支 / 环路 | 区域三角形沿主轴分箱 → 箱内按共享顶点分组件 → 跨相邻箱连边得 **Reeb 图**；`branch_count` = 度 ≥ 3 的节点数，`loop_count` = `E − V + C` | 规格只给「度数分析、环检测」；Reeb 图使两者可断言 |
+| 瓶颈分数 | `UAI-DD-ALG-001`：`clamp(1 − 本区最小截面积 / 邻区平均最小截面积, 0, 1)`；**无邻居 ⇒ 0.0** | 无邻域即无「相对收缩」证据 |
+| 最小截面积 | 沿主轴分箱，箱内顶点到**过质心主轴**的最大距离 `r` ⇒ `π r²`；**两端极值箱不计入** | 球/柱端面天然收缩，不构成瓶颈 |
+| 区域邻接 | `CONNECTS` 取原始邻接的**生成森林**（无环）；原始邻接保留在 `raw_neighbors`，丢弃的环边数记入 `omitted_cycle_edges` | CASE-027 要求邻接图无环；信息不静默丢失 |
+| 伸长度 | 归一化 `√(λ2/λ0)` ∈ (0,1]（`1` = 各向同性） | `UAI-DD-DATA` §3.2 写 `0~1`，而 `topology::elongation` 是 `≥1` 的比值 |
+| 体积 | 区域三角面有向体积之和 | 仅闭合区域为真实体积 |
+
+#### 7.13.3 变异验证（M-TOP-1~8，**逐条隔离**，8/8 有牙齿）
+
+| 变异 | 内容 | 变红的测试 | RED |
+|---|---|---|---|
+| M-TOP-1 | `BottleneckScorer::score` 恒 `0.5` | CASE-021 / CASE-022 | 2 |
+| M-TOP-2 | `BoundarySeamDetector::detect` 恒 `false` | CASE-028 | 1 |
+| M-TOP-3 | 边界判定忽略 `EdgeKind::Boundary` | CASE-029 / CASE-030 | 2 |
+| M-TOP-4 | `RegionAdjacencyBuilder` 不去环（输出全部原始邻接） | CASE-027 | 1 |
+| M-TOP-5 | `cycle_count` 恒 `0` | CASE-026 | 1 |
+| M-TOP-6 | `ConnectivityAnalyzer` 返回空表（分量恒 `0`） | CASE-024 | 1 |
+| M-TOP-7 | 区域分析失败不再标记 `evidence_incomplete` | CASE-030 | 1 |
+| M-TOP-8 | `branch_count` 恒 `0` | CASE-025 | 1 |
+
+累计 **10 RED**，空转 0 条；回滚后 `topology_features.rs` SHA256 与变异前基线
+（`440D1463…C9B2CB`）逐字节一致。
+
+> 过程记录 ①：M-TOP-2 首版写法使 `EdgeKind` 变为未使用导入 ⇒ `-D warnings` 下**编译失败**
+> （拿到的是编译错误而非断言失败），改写为语义相同且可编译的形式后才取得有效证据
+> —— 与第 10 轮 M-FBX-2 同一教训。
+> 过程记录 ②：**CASE-023 无对应变异**。该契约断言「`is_joint` / `joint_type` 字段不存在」，
+> 任何新增字段的变异都会让测试里的**穷举结构体字面量**编译失败 —— 契约由编译期强制，
+> 故不计入变异统计（如实登记，不虚增「有牙齿」计数）。
+
+#### 7.13.4 过程记录：本轮被规格测试抓出的实现缺陷
+
+`cycle_count` 初版写成 `edges.saturating_sub(nodes).saturating_add(components)`：
+树状结构 `E = V − 1` 时 `E − V` 被饱和钳成 `0`，再加 `C = 1` 得到 **1**，
+于是 CASE-025（Y 形，`loop_count` 应为 0）实测为 1 而**变红**。
+诊断确认 Reeb 图本身正确（Y：V=10 / E=9 / C=1），修正为
+`edges.saturating_add(components).saturating_sub(nodes)` 后 12 条测试全绿。
+—— 这正是「断言必须指向机制独有的那句话」的价值：公式写错被 CASE-025 当场抓住。
+
+#### 7.13.5 门禁
+
+| # | CI 步骤 | 结果 |
+|---|---|---|
+| 1 | `cargo fmt --all -- --check` | **exit 0** |
+| 2 | `cargo clippy --all-targets --all-features -- -D warnings` | **exit 0**，0 diagnostic |
+| 3 | `cargo test --all-features --no-fail-fast` | **exit 0**（**290 passed / 0 failed / 0 ignored**） |
+| 4 | `cargo test --doc` | **exit 0** |
+| 5 | `cargo build --release --workspace` | **exit 0** |
+
+#### 7.13.6 偏离与已知局限（诚实登记）
+
+1. **错误码复用**：`BranchLoopDetector` 失败时返回 `UAI-E-9001 InvariantViolation`
+   （目录无「区域内部分析失败」专用码）⇒ 登记 **B-30**。
+2. **环面的 `branch_count`**：Reeb 口径下环面会同时出现分裂点与汇合点（`branch_count = 2`）；
+   `UAI-UT-CASE-026` 只断言 `loop_count >= 1`，与该表现一致，但语义上需知悉。
+3. **夹具名沿用规格笔误**：`cylinder_unifrom_thickness.obj`（规格原文 `unifrom`），
+   以保持「前置条件」字面可核对。
+4. **`PART_OF` 边不由 MOD-003 产出**：本轮区域集合是扁平的，层级关系由 MOD-004 产出；
+   故 CASE-027 的「PART_OF 边除外」在本轮为**空条件**（如实登记）。
+5. **MOD-008 段仍未闭环**：CASE-071~080（含 skin weight 与 golden snapshot，依赖 B-25）
+   ⇒ B-27 维持**部分关闭**。
+
+#### 7.13.7 文档同步
+
+- `17-traceability-matrix.md`：`UAI-BD-FUNC-002` 行补 `topology_features.rs` ＋ CASE-021~030 ＋
+  变异 M-TOP-1~8；§17.1.1 计数更新（290 / 静态 `#[test]` 289）；§17.1.2 补第六组并更新累计
+  （30 → **38 条 ＝ 有牙齿 34 ／ 空转 4**）。
+- `BACKLOG.md`：**B-27 部分关闭**（MOD-003 段）；新增 **B-30**；汇总表按逐条状态列重算
+  （`待决策` 6 件 —— 此前**漏计 B-28**，本轮更正；`合计` 27 → **30**）。
+- 本审计：§7.8.3 补记、§7.9.5 补记、变异抽样计数 30 → 38。

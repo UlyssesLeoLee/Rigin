@@ -33,9 +33,10 @@
 | **B-24** | **FBX 导出未实装**（CASE-125 期望产出 `skeleton.fbx`；当前 `--format skeleton` 产出 JSON） | 规格扩展 | 导出格式覆盖度 | 低 | 引入 FBX 写库（或确认 JSON 为 PoC 阶段唯一交付格式并登记偏离） | **已关闭**（2026-12-12 第 10 轮：自写 ASCII FBX 7.4 写出器，**零新依赖**；`--format fbx` 缺省产出 `skeleton.fbx`） |
 | **B-25** | **`insta` snapshot 黄金测试未落地**（CASE-080） | `GAP_SOURCE_DOCUMENT` | 回归基线资产 | 低 | 补 golden 输入资产并用 `insta` 落快照断言 | 待取证 |
 | **B-26** | **3 条结构语法规则不可求值**：`MotionIndependence` / `DeformationContinuity` / `PhysicsOverride`（`uai-core/src/partition.rs` 已显式登记为未实装，权重 0.0 且 `trigger=false`） | `GAP_BUSINESS_DECISION` | 规则集完整度 | 低 | 接入 V1+ 运动 / 形变 / 物理数据后实现评分口径 | 待投入 |
-| **B-27** | **规格声称覆盖、但仓库既无实现也无偏离登记的 CASE 段**：MOD-003（CASE-021~030 Topology Feature Engine）、MOD-008（CASE-071~080 Rig Compiler 四段式 + skin weight + golden snapshot）、MOD-013（CASE-121~124/126/128 CLI submit·status·result·correct·batch-submit + Router/Validator）。独立审核实测：相关组件名全仓库 grep **0 命中** | `GAP_SOURCE_DOCUMENT` | 规格覆盖度声明 | **高** | 二选一：① 补实现 ② 由 Ulysses 决定把这些 CASE 移出 MVP 范围并在规格文档中登记偏离（**不得默认已实现**） | 待决策 |
+| **B-27** | **规格声称覆盖、但仓库既无实现也无偏离登记的 CASE 段**：MOD-003（CASE-021~030 Topology Feature Engine）、MOD-008（CASE-071~080 Rig Compiler 四段式 + skin weight + golden snapshot）、MOD-013（CASE-121~124/126/128 CLI submit·status·result·correct·batch-submit + Router/Validator）。独立审核实测：相关组件名全仓库 grep **0 命中** | `GAP_SOURCE_DOCUMENT` | 规格覆盖度声明 | **高** | 二选一：① 补实现 ② 由 Ulysses 决定把这些 CASE 移出 MVP 范围并在规格文档中登记偏离（**不得默认已实现**） | **部分关闭**（2026-12-15 第 12 轮：**MOD-003 段已补实现** —— `uai-core/src/topology_features.rs` 落地 `ConnectivityAnalyzer` / `BoundarySeamDetector` / `BranchLoopDetector` / `BottleneckScorer` / `RegionAdjacencyBuilder` 五组件 ＋ `extract_topology` 契约入口，CASE-021~030 全部有实断言；夹具 `tests/fixtures/edge_cases/*.obj` 8 个。**MOD-008 段（CASE-071~080）仍未闭环**，含 skin weight 与 golden snapshot（依赖 B-25）⇒ 本条不得视为关闭） |
 | **B-28** | **`user_id` 脱敏只覆盖"邮箱形态 / 长度 > 32"**（CASE-106 字面只要求邮箱形态 ⇒ 规格符合）；`artist_001` 这类 id 仍**明文**入库 | 规格治理 | 提交者标识的隐私口径 | 中 | 确认口径：全部 id 一律 `user_<hash>`，或保留现状并登记"短 id 不脱敏"的业务理由 | 待决策 |
 | **B-29** | **FBX 产物的外部可读性未验证**：`UAI-IT-CASE-068` 期望 `skeleton.fbx`「可被外部工具读取（Maya / Blender）」；第 10 轮只保证 ASCII FBX 7.4 六段文本结构与确定性，**本环境无 DCC 工具，未做导入实测** | 规格治理 | 导出产物互操作性 | 中 | 在有 Maya / Blender 的环境做一次导入实测；若导入失败，按实际报错修写出器（**不得以"结构看起来对"替代实测**） | 待取证 |
+| **B-30** | **「区域内部分析失败」缺专用错误码**：第 12 轮 MOD-003 的 `BranchLoopDetector` 在区域无三角形 / 引用未知节点 / 主轴退化时返回错误，当前复用 `UAI-E-9001 InvariantViolation`（语义偏「不变量违反」，且与 `UAI-ERR-002` 的「证据不完整」降级口径不是同一件事） | 规格治理 | 错误码目录完整性 | 低 | 二选一：① 在 `UAI-ERR-001` 新增 2xxx/9xxx 专用码并同步显示格式 ＋ UT；② 确认复用 `UAI-E-9001` 可接受并在目录中登记该复用 | 待决策 |
 
 ---
 
@@ -50,17 +51,23 @@
 | 待构建 | 2 | B-01、B-06 |
 | 待修正 | 2 | B-07、B-08 |
 | 待投入 | 2 | B-05、B-26 |
-| 待决策 | 4 | B-10、B-12、B-13、B-19 |
+| 待决策 | 6 | B-10、B-12、B-13、B-19、B-28、B-30 |
 | 待取证 | 4 | B-11、B-14、B-25、B-29 |
 | 待取证（远程） | 1 | B-17 |
 | 待实施 | 1 | B-15 |
 | 待确认 | 2 | B-18、B-20 |
-| 部分关闭 | 1 | B-03 |
+| 部分关闭 | 2 | B-03、B-27 |
 | **已关闭** | **8** | B-02、B-04、B-09、B-16、B-21、B-22、B-23、B-24 |
-| **合计** | **27** | B-01 ~ B-29 |
+| **合计** | **30** | B-01 ~ B-30 |
 
-**本轮（2026-12-12 第 10 轮）关闭 1 件**：B-24（自写 ASCII FBX 7.4 导出）。
-**本轮新增 1 件**：B-29（FBX 外部可读性未验证 —— 如实登记，不得当作已验证）。
+> ⚠️ **汇总更正（2026-12-15 第 12 轮）**：此前汇总的「待决策」行**漏计 B-28**
+> （逐条状态列写 `待决策`，汇总未列）—— 属「汇总与明细脱钩」的同类失败模式，
+> 本轮按逐条状态列重算：`待决策` 6 件，`合计` 由 27 更正为 **30**（含本轮新增 B-30）。
+
+**本轮（2026-12-15 第 12 轮）部分关闭 1 件**：B-27（MOD-003 段 CASE-021~030 补实现；**MOD-008 段仍未闭环**）。
+**本轮新增 1 件**：B-30（区域内部分析失败缺专用错误码，当前复用 `UAI-E-9001`）。
+**2026-12-12 第 11 轮关闭 1 件**：B-22（`MockConfigError → UaiError` 的 `From` 转换）。
+**2026-12-12 第 10 轮关闭 1 件**：B-24（自写 ASCII FBX 7.4 导出）。
 **2026-12-11 第 9 轮关闭 1 件**：B-23（MOD-013 域层 ＋ CLI 四子命令）。
 **2026-12-03 关闭 1 件**：B-04（`run_pipeline` 恒返回 stub 错误 → 端到端实装）。
 其余 4 件已关闭（B-02 / B-09 / B-16 / B-21）是此前轮次关闭的，此处**不重复计入本轮**。

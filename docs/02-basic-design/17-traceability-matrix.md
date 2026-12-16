@@ -49,7 +49,7 @@
 | 設計 ID | 名称 | 実装状態 | 根拠（`path:line` / 実測） |
 |---|---|---|---|
 | UAI-BD-FUNC-001 | 幾何特徴抽取 | **`Implemented`** | `uai-core/src/topology.rs:176` `build_topology_graph` ＋ `uai-core/src/evidence.rs:82` `aggregate_overall`。CASE-011~016 有 UT（含**顶点量化 floor 语义**的回归防线） |
-| UAI-BD-FUNC-002 | 位相特徴抽出 | **`Implemented`** | `uai-core/src/topology.rs`（`build_nodes` / `build_edges` / `build_adjacency` / `assign_node_attributes`）＋ `uai-core/src/joint.rs` |
+| UAI-BD-FUNC-002 | 位相特徴抽出 | **`Implemented`** | `uai-core/src/topology.rs`（`build_nodes` / `build_edges` / `build_adjacency` / `assign_node_attributes`）＋ `uai-core/src/joint.rs`；**第 12 輪 B-27（MOD-003 段）追加** `uai-core/src/topology_features.rs`：`ConnectivityAnalyzer` / `BoundarySeamDetector` / `BranchLoopDetector` / `BottleneckScorer` / `RegionAdjacencyBuilder` 五組件 ＋ `extract_topology`（`UAI-DD-MOD-003` 処理契約）。**CASE-021~030 全部有実断言**（夹具 `tests/fixtures/edge_cases/*.obj` 8 個，生成器 `scripts/gen_edge_case_fixtures.py` 可逐字节重现）；`TopologyEvidence` **不含** `is_joint` / `joint_type`（`UAI-FR-TOP-006` 強約束，由穷举结构体字面量 ＋ 序列化键集合**完全相等**断言双重锁定）。変異 M-TOP-1~8 **8/8 有牙齿**（累計 10 RED）。**未閉環**：MOD-008 段（CASE-071~080）仍缺 ⇒ B-27 維持**部分关闭** |
 | UAI-BD-FUNC-003 | 階層的構造分割 | **`Implemented`** | `uai-core/src/partition.rs:361` `partition_graph`。CASE-031~040（加权求和 ＋ **严格**阈值 ＋ 层级不变量）＋ proptest 属性 2 条 |
 | UAI-BD-FUNC-004 | ベクトル＋グラフ検索 | **`Implemented`** | `uai-core/src/retrieval.rs:86` `retrieve`。CASE-046~050（Vector **先于** Graph、Graph 调用次数 ≤ Vector 候选数） |
 | UAI-BD-FUNC-005 | LLM 構造仮説生成 | **`Implemented`** | `uai-core/src/hypothesis.rs:104` `generate` ＋ `:175` `compose_prompt`。CASE-061~068（固定 key / 无凭据 / 降级不失败 / 主备选 ≥ 2） |
@@ -77,9 +77,9 @@
 | 項目 | 実測 |
 |---|---|
 | コマンド | `cargo test --all-features --no-fail-fast` ＋ `cargo test --doc`（cargo/rustc 1.98.0） |
-| 結果（**第 11 輪 2026-12-12 実測**） | **278 passed / 0 failed / 0 ignored**（`uai-core` **219** / `uai-mock-providers` **20** / `uai-cli` **30**（单元 8 ＋ api 集成 12 ＋ CLI 集成 10）/ `uai-tests` **8** / doctest 1） |
-| `#[test]` 総数 / `#[ignore]` | **277** / **0**（278 は doctest 1 件を含む；`#[ignore]` 属性 0、源码内 3 处字面量均在文档注释中） |
-| 第 10 輪 → 第 11 輪 増分 | **+2**（`uai-core` 218 → 219 ＝ B-22 配置错误变体 1；`uai-mock-providers` 19 → 20 ＝ `From<MockConfigError>` 转换 1） |
+| 結果（**第 12 輪 2026-12-15 実測**） | **290 passed / 0 failed / 0 ignored**（`uai-core` **231** / `uai-mock-providers` **20** / `uai-cli` **30**（单元 8 ＋ api 集成 12 ＋ CLI 集成 10）/ `uai-tests` **8** / doctest 1） |
+| `#[test]` 総数 / `#[ignore]` | **289** / **0**（290 は doctest 1 件を含む；`#[ignore]` 属性 0、源码内 3 处字面量均在文档注释中） |
+| 第 11 輪 → 第 12 輪 増分 | **+12**（`uai-core` 219 → 231 ＝ `topology_features.rs` 的 CASE-021~030 各 1 条 ＋ 未知节点区域 ＋ 确定性） |
 | 意味 | `ignored` は **0 件** —— 旧 9 件の占位用例は本輪の実装で**実断言に置き換え済み**（空壳ではない） |
 | 引用 | 対抗審查第 7 輪 §7.5 ＋ 第 8 輪 §7.9.4（`docs/14-gemarc-5d-atlas-v10.0/ADVERSARIAL_AUDIT.md`） |
 
@@ -109,7 +109,10 @@
 | 結果（第四組・B-24 自做 6 条） | **6 条全部有牙齿**（各 1 RED）：M-FBX-1 局部平移改世界坐标 ⇒ `test_fbx_local_translation_is_relative_to_parent`；M-FBX-2 连接一律指向场景根 ⇒ `test_fbx_emits_one_model_and_connection_per_joint`；M-FBX-3 派生类型写死 `fixed` ⇒ `test_fbx_derived_kind_does_not_replace_raw_dof`；M-FBX-4 名称不净化 ⇒ `test_fbx_sanitizes_joint_names`；M-FBX-5 不登记悬挂父节点 ⇒ `test_fbx_dangling_parent_falls_back_to_root_and_is_reported`；M-FBX-6 FBX 缺省输出改回 stdout ⇒ `test_export_fbx_writes_default_skeleton_fbx_in_cwd` |
 | 方法（第五組） | B-22 の 3 条（M-CFG-1~3）を**1 条ずつ単独施加**（第三組の教训：合并施加は互相掩盖する）；回滚は `edit` 逐字 ＋ SHA256 校验（`error.rs` = `B1534F12…CA5748` / `uai-mock-providers/src/lib.rs` = `34511864…A6D45F7`） |
 | 結果（第五組・B-22 自做 3 条） | **3 条全部有牙齿**：M-CFG-1（`code()` 的 5001/5021 互换）⇒ **2 RED**（`test_error_config_variants_are_distinct_and_categorized` ＋ `test_mock_config_error_converts_into_uai_error`）；M-CFG-2（`category()` 把两配置变体归到 `Parse`）⇒ **2 RED**（同上两条）；M-CFG-3（`From` 映射串：`ConfigParse → MissingConfig`）⇒ **1 RED**（`test_mock_config_error_converts_into_uai_error`） |
-| 合計 | 第一/二組 13（9／4）＋ 第 8 輪 4（4／0）＋ 第三組 4（4／0）＋ 第四組 6（6／0）＋ 第五組 3（3／0）＝ **累計 30 条 ＝ 有牙齿 26 ／ 空転 4**（空転 4 条は既に新增断言で閉環済み） |
+| 方法（第六組） | B-27（MOD-003 段）の 8 条（M-TOP-1~8）を**1 条ずつ単独施加**（第三組の教训：合并施加は互相掩盖する）；回滚は `edit` 逐字 ＋ SHA256 校验（`topology_features.rs` = `440D1463…C9B2CB`） |
+| 結果（第六組・B-27 自做 8 条） | **8 条全部有牙齿**：M-TOP-1（`BottleneckScorer::score` 恒 `0.5`）⇒ **2 RED**（CASE-021 / CASE-022）；M-TOP-2（`BoundarySeamDetector::detect` 恒 `false`）⇒ **1 RED**（CASE-028）；M-TOP-3（边界判定忽略 `EdgeKind::Boundary`）⇒ **2 RED**（CASE-029 / CASE-030）；M-TOP-4（`RegionAdjacencyBuilder` 不去环、输出全部原始邻接）⇒ **1 RED**（CASE-027）；M-TOP-5（`cycle_count` 恒 `0`）⇒ **1 RED**（CASE-026）；M-TOP-6（`ConnectivityAnalyzer` 返回空表 ⇒ 分量恒 `0`）⇒ **1 RED**（CASE-024）；M-TOP-7（区域分析失败不再标记 `evidence_incomplete`）⇒ **1 RED**（CASE-030）；M-TOP-8（`branch_count` 恒 `0`）⇒ **1 RED**（CASE-025）。累計 **10 RED** |
+| 第六組の注意点 | ① M-TOP-2 首版写法导致 `EdgeKind` 未使用 ⇒ `-D warnings` 下**编译失败**（拿到的是编译错误而非断言失败），改写为语义相同且可编译的形式后才取得有效证据（第 10 輪 M-FBX-2 同一教训）。② **CASE-023 无对应变异**：该契约断言「字段不存在」，任何新增字段的变异都会让**穷举结构体字面量**编译失败 —— 契约由编译期强制，故不列入变异统计 |
+| 合計 | 第一/二組 13（9／4）＋ 第 8 輪 4（4／0）＋ 第三組 4（4／0）＋ 第四組 6（6／0）＋ 第五組 3（3／0）＋ 第六組 8（8／0）＝ **累計 38 条 ＝ 有牙齿 34 ／ 空転 4**（空転 4 条は既に新增断言で閉環済み） |
 
 > 📌 **なぜ重要か**：「実装が内容寻址である」ことと「**断言が**内容寻址を証明している」ことは別物。
 > 後者，只能由変異検証が**証拠**を与える —— 本表の `Implemented` 判定は、

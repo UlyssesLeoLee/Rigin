@@ -6,6 +6,7 @@
 //!
 //! - [`mesh`]        — 输入解析 + 几何计算 (Phase 13)
 //! - [`topology`]    — 拓扑图构建 + 区域划分 (Phase 16-17)
+//! - [`topology_features`] — Topology Feature Engine（`UAI-DD-MOD-003` / CASE-021~030）
 //! - [`evidence`]    — 结构证据生成 + 特征提取 (Phase 19-20)
 //! - [`joint`]       — 关节假设生成 + DOF 表达 (Phase 23)
 //! - [`partition`]   — 层级化结构拆分（Structural Grammar）(FUNC-003)
@@ -61,6 +62,7 @@ pub mod rig;
 pub mod rig_types;
 pub mod skeleton;
 pub mod topology;
+pub mod topology_features;
 pub mod validation;
 
 // 预留 (PoC 后续实现)

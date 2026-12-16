@@ -22,6 +22,7 @@
 use std::collections::{btree_map::Entry, BTreeMap, BTreeSet, VecDeque};
 
 use nalgebra::SymmetricEigen;
+use serde::{Deserialize, Serialize};
 
 use crate::mesh::{Mesh, Vec3};
 use crate::numeric::{count_to_f32, saturating_floor_to_i64};
@@ -153,13 +154,13 @@ impl TopologyGraph {
 
 /// 位置量化键（顶点合并用）
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct PositionKey {
+pub(crate) struct PositionKey {
     x: i64,
     y: i64,
     z: i64,
 }
 
-fn quantize(v: Vec3, eps: f32) -> PositionKey {
+pub(crate) fn quantize(v: Vec3, eps: f32) -> PositionKey {
     let inv = 1.0 / eps.max(f32::MIN_POSITIVE);
     let inv64 = f64::from(inv);
     PositionKey {
@@ -369,7 +370,7 @@ fn compute_node_curvature(graph: &mut TopologyGraph) {
 }
 
 /// 曲率统计（`UAI-UT-001` CASE-011 期望的结构）
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct CurvatureStats {
     /// 曲率均值
     pub mean: f32,
@@ -598,7 +599,7 @@ impl SpatialRelationBuilder {
 ///
 /// 定义：沿主轴切片，**中轴半径 = 该切片内顶点到主轴的最大距离**
 /// （凸截面下即该处的半径），再统计其均值与标准差。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MedialSummary {
     /// 各切片的中轴半径
     pub radii: Vec<f32>,
