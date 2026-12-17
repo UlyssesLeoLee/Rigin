@@ -23,7 +23,7 @@
 | **B-14** | **`docs/` 247 份的逐份版本未核**（现仅抽样 `UAI-BD-001 v0.3`） | `GAP_SOURCE_DOCUMENT` | 文档 ID 与版本的权威表 | 低 | 批量提取版本并登记 | 待取证 |
 | **B-15** | **认知受容实验未做**（v10 要求至少 3 个任务型实验） | `GAP_SOURCE_DOCUMENT` | P6 验收 | 低 | 图集可用后组织人手实验 | 待实施 |
 | **B-16** | **Mock Provider 未实现** → **已关闭 (2026-10-24)**：6 个实现（4 mock + 2 参考实现）落地并附 19 个测试；L9 两个文档链接已修正 | — | — | — | **已关闭** |
-| **B-17** | **远程真实状态不可知**：本轮无网络权限未 `fetch`；本地 `main` 已知领先 `origin/main` 2 个提交（均为本会话之前） | `GAP_SOURCE_DOCUMENT` | 「未 push」的论证 | 中 | 获得网络权限后 `git fetch --dry-run` 或 `git ls-remote` 核实 | 待取证 |
+| **B-17** | **远程真实状态不可知**：本轮无网络权限未 `fetch`；本地 `main` 领先 `origin/main` **12** 个提交（2026-12-17 实测 `git rev-list --count origin/main..main` = 12；**`origin/main` 是本地引用，未 `fetch` 核实**，故该数字只证明「本地引用意义上的领先」，不证明远端真实状态） | `GAP_SOURCE_DOCUMENT` | 「未 push」的论证 | 中 | 获得网络权限后 `git fetch --dry-run` 或 `git ls-remote` 核实 | 待取证（远程） |
 | **B-18** | **2D 流程动画属规格扩展**：v10 原文未要求，实现须服从 `not_deliverable`（预制动画故事板不可交付）| 规格治理 | P2 实现时的验收判据 | 中 | 扩展提案经评审确认，或明确撤回该需求 | 待确认 |
 | **B-19** | **Provider 端口的可写方法未实现**：`UAI-Class-Hierarchy-Design` §5.1 的 `VectorProvider::index` / `GraphProvider::upsert` 依赖 V1+ 的 `EvidenceId` / `Vector` / `TopologyGraph` 域类型 | `GAP_BUSINESS_DECISION` | Provider 写侧能力 | 中 | 域类型落地后随端口一并补齐；当前端口**只读**（偏离已登记于 `uai-core/src/providers/mod.rs`） | 待决策 |
 | **B-20** | **两份设计文档的抽象层次差异**：`UAI-Class-Hierarchy-Design` §5（trait 层）与 `UAI-MOCK-001` §C.1-§C.3（mock 层）对同一能力给出不同签名 | `GAP_SOURCE_DOCUMENT` | 端口签名的权威性 | 中 | 确认以哪份为准，或发布统一后的合并版；当前实现**分层取用**（trait 名/线程安全/name() 取 §5，签名取 §C）并已在代码与追踪矩阵中登记 | 待确认 |
