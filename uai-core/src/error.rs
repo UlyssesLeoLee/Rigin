@@ -196,6 +196,21 @@ pub enum UaiError {
     #[error("[UAI-E-6002] DSL semantic error: {reason}")]
     DslSemanticError { reason: String },
 
+    /// [UAI-E-6010] Rig 编译失败（`UAI-DD-MOD-008` 四段式编译链）
+    ///
+    /// 与 `6001` / `6002` **严格区分**：后两者是 DSL **文本**不合法；本码表示
+    /// DSL 文本合法、但**编译子阶段**失败（引用无效 / 缺可追溯信息等）。
+    /// `stage` 为失败子阶段，`dsl_fragment_ref` 指向出错的 DSL 片段。
+    #[error("[UAI-E-6010] Rig compile failed at stage '{stage}': {reason} (fragment: {dsl_fragment_ref})")]
+    RigCompileFailed {
+        /// 失败子阶段标识
+        stage: String,
+        /// 失败原因
+        reason: String,
+        /// 出错的 DSL 片段引用
+        dsl_fragment_ref: String,
+    },
+
     // ===== 经验回写 / 规律挖掘 (7xxx) =====
     /// [UAI-E-7001] 人工修正非法
     #[error("[UAI-E-7001] Invalid correction: {msg}")]
@@ -231,7 +246,9 @@ impl UaiError {
             | Self::ProviderNotFound { .. }
             | Self::VectorDimensionMismatch { .. } => ErrorCategory::Provider,
 
-            Self::DslSyntaxError { .. } | Self::DslSemanticError { .. } => ErrorCategory::Dsl,
+            Self::DslSyntaxError { .. }
+            | Self::DslSemanticError { .. }
+            | Self::RigCompileFailed { .. } => ErrorCategory::Dsl,
 
             Self::InvalidCorrection { .. } | Self::PatternVersionConflict { .. } => {
                 ErrorCategory::Learning
@@ -270,6 +287,7 @@ impl UaiError {
             Self::ConfigParseError { .. } => "UAI-E-5021",
             Self::DslSyntaxError { .. } => "UAI-E-6001",
             Self::DslSemanticError { .. } => "UAI-E-6002",
+            Self::RigCompileFailed { .. } => "UAI-E-6010",
             Self::InvalidCorrection { .. } => "UAI-E-7001",
             Self::PatternVersionConflict { .. } => "UAI-E-7002",
             Self::InvariantViolation { .. } => "UAI-E-9001",
@@ -316,6 +334,20 @@ impl From<crate::providers::PhysicsError> for UaiError {
                 Self::PhysicsSimulationFailed { reason }
             }
             crate::providers::PhysicsError::NotANumber => Self::PhysicsNaN,
+        }
+    }
+}
+
+/// Rig 编译链的结构化错误汇入 `UaiError`（`ErrorCategory::Dsl`）。
+///
+/// 依据 `UAI-Coding-Standards` §5.4「错误转换用 `From` 实现」，并保持
+/// `UAI-DD-MOD-008` 的 `CompileError{stage, reason, dsl_fragment_ref}` 三字段不丢。
+impl From<crate::rig_compiler::CompileError> for UaiError {
+    fn from(e: crate::rig_compiler::CompileError) -> Self {
+        Self::RigCompileFailed {
+            stage: e.stage.as_str().to_string(),
+            reason: e.reason,
+            dsl_fragment_ref: e.dsl_fragment_ref,
         }
     }
 }
@@ -429,5 +461,46 @@ mod tests {
         };
         assert_ne!(missing.category(), mesh.category());
         assert_ne!(missing.category(), io_err.category());
+    }
+
+    /// UAI-E-6010：Rig 编译失败必须与 DSL 文本错误可区分，且三字段不丢。
+    ///
+    /// - happy path：`From<CompileError>` 后 `stage` / `reason` / `dsl_fragment_ref`
+    ///   三者都能从变体与显示文本读出；
+    /// - error path：与 `6001` / `6002` 码必须不同（否则调用方无法区分
+    ///   「DSL 文本不合法」与「编译子阶段失败」）。
+    #[test]
+    fn test_error_rig_compile_failed_keeps_three_fields() {
+        let compile_err = crate::rig_compiler::CompileError::new(
+            crate::rig_compiler::CompileStage::ArticulationToRig,
+            "joint references unknown PART",
+            "trunk.0",
+        );
+        let err: UaiError = compile_err.into();
+
+        assert_eq!(err.code(), "UAI-E-6010");
+        assert_eq!(err.category(), ErrorCategory::Dsl);
+        match &err {
+            UaiError::RigCompileFailed {
+                stage,
+                reason,
+                dsl_fragment_ref,
+            } => {
+                assert_eq!(stage, "articulation_to_rig");
+                assert_eq!(reason, "joint references unknown PART");
+                assert_eq!(dsl_fragment_ref, "trunk.0");
+            }
+            other => panic!("expected RigCompileFailed, got {other:?}"),
+        }
+        let text = err.to_string();
+        assert!(text.starts_with("[UAI-E-6010]"));
+        assert!(text.contains("articulation_to_rig"));
+        assert!(text.contains("trunk.0"));
+
+        // 与 DSL 文本错误必须可区分
+        let syntax = UaiError::DslSyntaxError { reason: "x".into() };
+        let semantic = UaiError::DslSemanticError { reason: "x".into() };
+        assert_ne!(err.code(), syntax.code());
+        assert_ne!(err.code(), semantic.code());
     }
 }

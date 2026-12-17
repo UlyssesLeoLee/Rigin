@@ -17,6 +17,7 @@
 //! - [`confidence`]  — 置信度与解释汇总 (FUNC-008)
 //! - [`experience`]  — 人工修正录入 + 规律挖掘 (FUNC-009/010)
 //! - [`rig`]         — Rig 骨架导出 (FUNC-011)
+//! - [`rig_compiler`] — Rig 编译器四段式 + Skeleton/Skinning/Constraint 导出（`UAI-DD-MOD-008` / CASE-071~079）
 //! - [`fbx`]         — ASCII FBX 7.4 写出器（`UAI-UT-CASE-125` / B-24）
 //! - [`skeleton`]    — 骨架摘要 DTO
 //! - [`pipeline`]    — 主流程编排 (Phase 53-58)
@@ -59,6 +60,7 @@ pub mod pipeline;
 pub mod providers;
 pub mod retrieval;
 pub mod rig;
+pub mod rig_compiler;
 pub mod rig_types;
 pub mod skeleton;
 pub mod topology;

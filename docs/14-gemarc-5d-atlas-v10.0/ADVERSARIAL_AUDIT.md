@@ -1114,3 +1114,103 @@ BACKLOG B-22 原要求「在 `uai-core` 落地 `From` 转换」。**实测不可
 - `BACKLOG.md`：**B-27 部分关闭**（MOD-003 段）；新增 **B-30**；汇总表按逐条状态列重算
   （`待决策` 6 件 —— 此前**漏计 B-28**，本轮更正；`合计` 27 → **30**）。
 - 本审计：§7.8.3 补记、§7.9.5 补记、变异抽样计数 30 → 38。
+
+---
+
+### 7.14 第 13 轮 B-27（MOD-008 Rig Compiler 四段式 + skin weight，2026-12-16）
+
+> 方向与 CASE-079 口径均由 `ask_user` **推荐项 60 秒超时自动选中**
+> （`responseSource: automatic_timeout`，`explicitUserConfirmation: false`）——
+> **非用户本人确认**，用户可随时改选。选中的口径是
+> 「`ConstraintExporter` 按 `JointType` 派生缺省 axis/limits ＋ 登记新 BACKLOG 项」，
+> 而**不是**扩展 DSL 语法；CASE-080 golden snapshot 本轮**留后**（`insta` 未授权）。
+
+#### 7.14.1 落地范围
+
+| 项 | 落点 |
+|---|---|
+| 编译链模块 | `uai-core/src/rig_compiler.rs`（**新增**，**零新依赖**） |
+| 第 1 段 | `DslToStructuralGraphCompiler::compile`：`CompiledRig` → `StructuralGraph`（节点 = PART + SEGMENT；边 = `PartOf` + `SymmetricWith`；关节以 `joint_annotations` 挂在图上，**不占节点**） |
+| 第 2 段 | `StructuralToArticulationCompiler::compile` → `ArticulationGraph`（关节类型**一一对应**） |
+| 第 3 段 | `ArticulationToRigCompiler::compile` → `UniversalRigGraph`（`instance_id` 唯一；`RigPrimitive` 与 `JointType` 一一对应，`rotational` **不折叠**进 `hinge`） |
+| 第 4 段 | `SkeletonExporter` / `SkinningRegionEstimator` / `ConstraintExporter` |
+| 链式入口 | `compile_rig`（1→2→3）与 `compile_dsl_text`（DSL 文本直编） |
+| 错误 | `CompileError{stage, reason, dsl_fragment_ref}` ＋ `From<CompileError> for UaiError`（新错误码 **`UAI-E-6010`**） |
+| 夹具 | `tests/fixtures/dsl/valid_arm_with_hinge.dsl`（**新增**，3 PART / 5 SEGMENT / 3 JOINT：hinge / ball / fixed，含 `extremity` 对称部件） |
+| 回归测试 | **16 条**（CASE-071~079 各覆盖 ＋ 确定性 ＋ 缺 refs 拒绝 ＋ 重复 `instance_id` 拒绝 ＋ 无关节拒绝 ＋ 反距离有效性）；`error.rs` 另增 1 条 `UAI-E-6010` UT |
+
+#### 7.14.2 规格未锁定、本实现固定的口径
+
+| 量 | 本实现口径 | 依据 / 说明 |
+|---|---|---|
+| `PartOf` 边 | 每个 `SEGMENT` 一条，`from = SEGMENT`、`to = 所属 PART` | `Hierarchy` 约束的 `targets` 是**全部 part 的声明顺序列表**，无父子序 ⇒ **不**据此发明 part→part 层级 |
+| `SymmetricWith` 边 | `role ∈ {hub, extremity}` 的 part 内**相邻 SEGMENT 两两成对** | 与 `dsl::symmetry_constraints` 同规则，但**按 part 上下文解析**段名（段名只在 part 内唯一） |
+| 原语映射 | `JointType` → `RigPrimitive` 一一对应；每个 PART / SEGMENT 各一个 `Bone` | 折叠 `rotational` 会丢失可追溯性 |
+| 关节轴 | 缺省表：hinge/rotational/fixed → `+Y`、ball → `+Z`、slider → `+X` | DSL 无几何输入；真实几何绑定由 `rig.rs` 完成（本段**不重复实现**） |
+| 活动范围 | `RangeOfMotion::default_for(joint_type)` | 与 `rig.rs` 同一真值来源；DSL 无 limits 语法 ⇒ **B-31** |
+| 蒙皮权重 | 每顶点取**最近 K = 2** 个关节实例（距离并列取 `instance_id` 小者），权重 `1/(d+ε)` 在选中项上归一化 | 保证每顶点 Σ = 1、权重 ∈ [0,1]、且顶点至少落在一个 region（无 orphan） |
+| 失败语义 | 所有入口返回 `Result<_, CompileError>`，**无**「部分成功 + 诊断字段」旁路 | `UAI-FR-DSL-003` |
+
+#### 7.14.3 变异验证（M-RC-1~11，**逐条隔离**，11/11 有牙齿）
+
+| 变异 | 内容 | 变红的测试 | RED |
+|---|---|---|---|
+| M-RC-1 | `PartOf` 边方向反转 | CASE-071 | 1 |
+| M-RC-2 | 对称边只对 `hub` 生效（漏 `extremity`） | CASE-071 | 1 |
+| M-RC-3 | 第 2 段把关节类型一律映射为 `Fixed` | CASE-072 / 073 / 074 / 079 | 4 |
+| M-RC-4 | 段实例不再递增 `instance_id` | CASE-073（唯一性）/ CASE-074（导出器拒绝） | 2 |
+| M-RC-5 | 骨骼实例的 `source_rule_refs` 守卫失效 | CASE-076 补（缺 refs 必须被拒） | 1 |
+| M-RC-6 | 第 3 段把「关节引用未知 PART」改为静默兜底 | CASE-075 | 1 |
+| M-RC-7 | 蒙皮权重不再归一化到 1 | CASE-078 | 1 |
+| M-RC-8 | 最近邻排序反转（取最远关节） | CASE-078 补（反距离有效性） | 1 |
+| M-RC-9 | `ConstraintExporter` 上限退化为下限 | CASE-079 | 1 |
+| M-RC-10 | `SkeletonExporter` 重复 `instance_id` 守卫失效 | 重复 ID 拒绝用例 | 1 |
+| M-RC-11 | `From<CompileError>` 把 `stage` 写成固定值 | `error.rs` 的 `UAI-E-6010` UT | 1 |
+
+累计 **15 RED**，空转 **0** 条；回滚后 `rig_compiler.rs`（`2CF7B24F…3087E6E`）与
+`error.rs`（`24C63463…C9C7A50`）SHA256 均与变异前基线逐字节一致。
+
+> 过程记录：M-RC-9 首版写成 `RangeOfMotion::default_for(JointType::Fixed)`，
+> 使 `joint_type` 变为未使用变量 ⇒ `-D warnings` 下**编译失败**（拿到的是编译错误而非断言失败），
+> 改写为「上限退化为下限」的等价破坏后才取得有效证据 —— 与第一组 M7 / 第六组 M-TOP-2 同一教训。
+
+#### 7.14.4 门禁
+
+| # | CI 步骤 | 结果 |
+|---|---|---|
+| 1 | `cargo fmt --all -- --check` | **exit 0**（2026-12-16 20:01 实测） |
+| 2 | `cargo clippy --all-targets --all-features -- -D warnings` | **exit 0**，0 diagnostic |
+| 3 | `cargo test --all-features --no-fail-fast` | **exit 0**（**307 passed / 0 failed / 0 ignored**） |
+| 4 | `cargo test --doc` | **exit 0** |
+| 5 | `cargo build --release --workspace` | **exit 0** |
+
+> ⚠️ **并发改动声明（2026-12-16 实测）**：上表是 20:01 在当时工作树上的实测。提交前复核时，
+> 工作树出现**非本会话**的在途改动（`uai-core/src/pipeline.rs` / `uai-core/src/api.rs` /
+> `uai-cli/src/main.rs` / `uai-cli/tests/api_cli_integration.rs`，以及 `lib.rs` 中一处
+> `StageRecord` / `StageStatus` 导出 hunk），且这些改动使**当前**工作树的
+> `cargo fmt --all -- --check` 变红（diff 全部落在对方文件内）。
+> 本轮**不替对方修、不提交对方文件**：本轮自有文件（`rig_compiler.rs` / `error.rs` /
+> `lib.rs` 的本轮两处 hunk / 新夹具）单独 `rustfmt --edition 2021 --check` 均 **exit 0**，
+> 且 `rig_compiler` 模块测试 16/16 与 `error.rs` UT 在变异回滚后复测通过。
+
+#### 7.14.5 偏离与已知局限（诚实登记）
+
+1. **CASE-079 的「limits 符合 DSL 标注」无法按字面满足**：DSL 语法无 axis / limits
+   ⇒ 本轮断言的是「limits 与 `RangeOfMotion::default_for(joint_type)` 一致」，
+   **不是**「与 DSL 标注一致」⇒ 登记 **B-31**（二选一：扩展语法 / 改写 CASE-079 表述）。
+2. **本段无几何**：`SkeletonExporter` 产出的 `position` / `head` / `tail` 恒为原点、
+   `length` 恒 0、`parent` / `parent_joint` / `child_joint` 恒 `None`；
+   层级与几何绑定由 `rig.rs` 按 `part_<region_id>` / `seg_<node_id>` 命名约定完成。
+3. **`Hierarchy` 约束不产出 part→part 边**（见 §7.14.2），故结构图的层级信息仅来自 SEGMENT 归属。
+4. **CASE-080 golden snapshot 仍未闭环**（依赖 B-25 的 `insta`，未授权）⇒ B-27 仍为**部分关闭**。
+5. **蒙皮权重是 MVP 简化**：K = 2 的反距离分配，不含平滑 / 连续性约束
+   （`UAI-FR-PHY-006` 的 weight discontinuity 仅有归一化与取值区间断言）。
+
+#### 7.14.6 文档同步
+
+- `UAI-Error-Code-Catalog.md` v0.8：登记 `UAI-E-6010`；§6.9 由 26 / 24 / 0 ⇒ **27 / 24 / 0**，
+  目录全集 **50 → 51 码**；§10 实装数 26 → 27。
+- `17-traceability-matrix.md`：`UAI-BD-FUNC-002` / `006` / `011` 三行补 `rig_compiler.rs`；
+  §17.1.2 补第七组并更新累计（38 → **49 条 ＝ 有牙齿 45 ／ 空转 4**）。
+- `BACKLOG.md`：**B-27 推进**（MOD-008 段 CASE-071~079 已补，CASE-080 仍缺 ⇒ 维持部分关闭）；
+  新增 **B-31**；汇总 `待决策` 6 → 7、`合计` 30 → **31**。

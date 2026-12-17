@@ -171,9 +171,13 @@
 |---|---|---|---|---|
 | `UAI-E-6001` | `DslSyntaxError` | Error | DSL **语法**错误（未知关键字 / 缺 `}` / 非法 role 值 / 非法标识符） | 终止该候选假设的编译, 降级或换下一候选 |
 | `UAI-E-6002` | `DslSemanticError` | Error | DSL **语义**错误（PART 无 SEGMENT / JOINT 无相邻 SEGMENT / 名称重复） | 同上 |
+| `UAI-E-6010` | `RigCompileFailed` | Error | **Rig 编译子阶段**失败（`UAI-DD-MOD-008` 四段式：引用无效 / 缺 `source_rule_refs` 等），携带 `stage` 与 `dsl_fragment_ref` | 终止本次编译, 不产出部分 Rig; 换下一候选或回退规则驱动 |
 
 > **语义边界**：`6001` = 结构不合法；`6002` = 结构合法但违反约束。二者**必须**可区分
 > （`UAI-DD-DSL-006`）。
+> `6010` 与前两者**再区分一层**：DSL **文本合法**（已通过 `6001` / `6002`），
+> 失败发生在**编译子阶段**（`UAI-DD-MOD-008` §2.8 的 `CompileError{stage, reason, dsl_fragment_ref}`）。
+> 三码互不相同，调用方据此区分「文本不合法」与「编译阶段失败」。
 
 ### 6.7 Learning (7xxx)
 
@@ -204,17 +208,17 @@
 > 核查命令（2026-12-03 实测）:
 > `Select-String -Path uai-core/src/error.rs -Pattern '"UAI-E-\d+"'`
 >
-> 复核命令（2026-12-12 实测，按 `code()` 分支机械计数，避免 `\{` 形态漏计）:
-> `[regex]::Matches(([System.IO.File]::ReadAllText('uai-core/src/error.rs')), '=>\s*"UAI-E-(\d{4})"').Count` → **26**（互异码同为 26）
+> 复核命令（2026-12-16 实测，按 `code()` 分支机械计数，避免 `\{` 形态漏计）:
+> `[regex]::Matches(([System.IO.File]::ReadAllText('uai-core/src/error.rs')), '=>\s*"UAI-E-(\d{4})"').Count` → **27**（互异码同为 27）
 >
-> **三行互斥，合计 = 目录全集 50 码**（2026-12-12 实测复核）：
-> `uai-core/src/error.rs` 的 `code()` 分支 **26** 条 ⇔ 26 个错误码（1:1）；
+> **三行互斥，合计 = 目录全集 51 码**（2026-12-16 实测复核；第 13 轮新增 `6010` 后全集由 50 增至 51）：
+> `uai-core/src/error.rs` 的 `code()` 分支 **27** 条 ⇔ 27 个错误码（1:1）；
 > 基础设施层 **0** 码（第 11 轮 B-22 已全部汇入 `UaiError`）；其余 **24** 码仅登记未实装。
 > `5001` / `5021` 只出现在「已实装」行，**不得**在「未实装」行或「基础设施层」行重复登记。
 
 | 状态 | 错误码 | 说明 |
 |---|---|---|
-| **已实装**（26） | `1001` `1002` `1003` `1004` `1021` `2030` `2010` `2012` `2020` `3001` `3010` `3011` `3012` `3020` `3021` `3031` `4001` `4003` `5001` `5021` `6001` `6002` `7001` `7002` `9001` `9003` | `uai-core/src/error.rs` 有对应变体 + `code()` + `category()` + UT |
+| **已实装**（27） | `1001` `1002` `1003` `1004` `1021` `2030` `2010` `2012` `2020` `3001` `3010` `3011` `3012` `3020` `3021` `3031` `4001` `4003` `5001` `5021` `6001` `6002` `6010` `7001` `7002` `9001` `9003` | `uai-core/src/error.rs` 有对应变体 + `code()` + `category()` + UT |
 | **目录已登记，代码未实装（V1+）**（24） | `1005` `1010` `1020` `2001` `2002` `2003` `2011` `2021` `2022` `2023` `3002` `3030` `3040` `3041` `4002` `4004` `4010` `5002` `5003` `5010` `5020` `9002` `9004` `9999` | 目录保留登记；触发它们的代码路径尚未落地 |
 | **基础设施层实现**（0） | — | 原 `5001` / `5021`（`uai-mock-providers` 的 `MockConfigError`）已于第 11 轮 B-22 经 `From<MockConfigError> for UaiError` 汇入 `UaiError`，本行归零 |
 
@@ -350,9 +354,13 @@ impl From<serde_json::Error> for UaiError {
 **完整性**: ✓ 30+ 错误码覆盖 8 大类（2026-12-03 新增 DSL 6xxx / Learning 7xxx）
 **可扩展性**: ✓ 编号段预留 (1xxx / 2xxx / 3xxx / 4xxx / 5xxx / 6xxx / 7xxx / 9xxx)
 **可操作性**: ✓ 每个错误码有严重度 + 恢复策略
-**实装状态 (2026-12-12 第 11 轮 B-22)**: `UaiError` enum 位于 `uai-core/src/error.rs`，
-当前实装 **26 个变体**（对应 26 个错误码，1:1；详见 §6.9 実装状態）。
-本轮新增 `UAI-E-5001 MissingConfig` 与 `UAI-E-5021 ConfigParseError` 两变体，
+**实装状态 (2026-12-16 第 13 轮 MOD-008)**: `UaiError` enum 位于 `uai-core/src/error.rs`，
+当前实装 **27 个变体**（对应 27 个错误码，1:1；详见 §6.9 実装状態）。
+本轮新增 `UAI-E-6010 RigCompileFailed`（`UAI-DD-MOD-008` 四段式编译子阶段失败，
+携带 `stage` / `reason` / `dsl_fragment_ref`），经
+`From<crate::rig_compiler::CompileError> for UaiError` 汇入统一错误通道，
+与 `6001` / `6002`（DSL 文本不合法）**严格区分**。
+上一轮（第 11 轮 B-22）新增 `UAI-E-5001 MissingConfig` 与 `UAI-E-5021 ConfigParseError` 两变体，
 并由「基础设施层实现」转为**已实装**（经 `From<MockConfigError> for UaiError` 汇入统一错误通道）。
 `ErrorCategory::Config` 自此不再是死枚举值。
 上一轮（第 9 轮 B-23）新增 `UAI-E-1021 JsonSchemaError`（请求字段级校验失败，`UAI-DD-MOD-013` / CASE-126），
@@ -372,3 +380,4 @@ v0.2 / v0.3 记录的「实装 9 个变体」**已过期**，且当时未登记
 | v0.5 | 2026-12-03 | 复核修正：§6.9「目录已登记未实装」行原把 `5001` 与「基础设施层实现」行**重复登记**（导致该行 26 码、三行合计 51 ≠ 全集 50）；已移除 `5001` ⇒ 该行 25 码，三行合计 50。§10 实装数由「24 个变体」更正为 **23**（实测 `error.rs` 的 `code()` 分支 23 条，`PhysicsNaN` 是单元变体、易被 `\{` 形态的正则漏计） | Mavis |
 | v0.6 | 2026-12-11 | 第 9 轮 B-23：`UAI-E-1021 JsonSchemaError`（请求字段级校验失败）随 `UAI-DD-MOD-013` `RequestSchemaValidator` 实装，由「目录已登记未实装」转为**已实装**。§6.9 由 23 实装 / 25 未实装 / 2 基础设施层 ⇒ **24 / 24 / 2**，三行合计仍 = 全集 50（互斥不变）；§10 实装数 23 → 24。复核改用按 `code()` 分支的机械计数正则（实测 24 分支 / 24 互异码） | Mavis |
 | v0.7 | 2026-12-12 | 第 11 轮 B-22：`UAI-E-5001 MissingConfig` 与 `UAI-E-5021 ConfigParseError` 增为 `UaiError` 变体，并经 `From<MockConfigError> for UaiError`（落在 `uai-mock-providers`，孤儿规则）汇入统一错误通道；`ErrorCategory::Config` 由死枚举值转为有变体。§6.9 由 24 实装 / 24 未实装 / 2 基础设施层 ⇒ **26 / 24 / 0**，三行合计仍 = 全集 50（互斥不变）；「未汇入 `UaiError` 的已知缺口」段落随缺口闭环删除；§7.4 补基础设施层 `From` 示例；§10 实装数 24 → 26。机械计数实测 26 分支 / 26 互异码。**注**：v0.3 行称 5021 已在 `uai-core/src/error.rs` 实装，与 v0.6 §6.9 实测（此前仅存在于 `uai-mock-providers` 的 `MockConfigError`）不符，以本行为准 | Mavis |
+| v0.8 | 2026-12-16 | 第 13 轮 MOD-008：新增 `UAI-E-6010 RigCompileFailed`（Rig 编译子阶段失败，携带 `stage` / `reason` / `dsl_fragment_ref`），经 `From<crate::rig_compiler::CompileError> for UaiError` 汇入统一错误通道；§6.6 增行并写明与 `6001` / `6002` 的三层语义边界。§6.9 由 26 / 24 / 0 ⇒ **27 / 24 / 0**，**目录全集由 50 码增至 51 码**（新增即登记，未实装行不变，三行互斥）；§10 实装数 26 → 27。机械计数实测 27 分支 / 27 互异码 | Mavis |
