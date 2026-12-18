@@ -79,9 +79,11 @@
 | コマンド | `cargo test --all-features --no-fail-fast` ＋ `cargo test --doc`（cargo/rustc 1.98.0） |
 | 結果（**第 12 輪 2026-12-15 実測**） | **290 passed / 0 failed / 0 ignored**（`uai-core` **231** / `uai-mock-providers` **20** / `uai-cli` **30**（单元 8 ＋ api 集成 12 ＋ CLI 集成 10）/ `uai-tests` **8** / doctest 1） |
 | 結果（**第 13 輪 2026-12-16 20:01 実測**） | **307 passed / 0 failed / 0 ignored**（`uai-core` **248** / `uai-mock-providers` **20** / `uai-cli` **30**（单元 8 ＋ api 集成 12 ＋ CLI 集成 10）/ `uai-tests` **8**（3 ＋ 5）/ doctest 1）。逐二进制归属由**已编译测试二进制的 `--list`** 直接读出，非推算 |
-| `#[test]` 総数 / `#[ignore]` | 第 12 輪 **289** / **0** → 第 13 輪（本輪提交範囲）**306** / **0**（`rig_compiler.rs` 16 ＋ `error.rs` 1 を新增；`#[ignore]` 属性 0、源码内 3 处字面量均在文档注释中） |
+| 結果（**第 14 輪 2026-12-18 実測**） | **317 passed / 0 failed / 0 ignored**（`uai-core` **255** / `uai-mock-providers` **20** / `uai-cli` **33**（单元 8 ＋ api 集成 **15** ＋ CLI 集成 10）/ `uai-tests` **8**（3 ＋ 5）/ doctest 1）。逐二进制计数由**本次运行各测试二进制的 `running N tests` 行**直接读出，非推算；静态 `#[test]` **316** ＋ doctest **1** ＝ **317**，两者自洽 |
+| `#[test]` 総数 / `#[ignore]` | 第 12 輪 **289** / **0** → 第 13 輪 **306** / **0** → 第 14 輪（本輪提交範囲）**309** / **0**（`rig_compiler.rs` 16 → **19**；`#[ignore]` 属性 0、源码内 3 处字面量均在文档注释中） |
 | 第 12 輪 → 第 13 輪 増分 | **+17**（`rig_compiler.rs` 16 条：CASE-071~079 ＋ 确定性 ＋ 缺 refs 拒绝 ＋ 重复 `instance_id` 拒绝 ＋ 无关节拒绝 ＋ 反距离有效性；`error.rs` 1 条 `UAI-E-6010` UT） |
-| ⚠️ 静的计数と実行時计数の差（2026-12-16 実測） | 当前工作树静态 `#[test]` 为 **313**，比第 13 輪実測的 306 多 **7** 条 —— 经 `--list` 与二进制字符串检索定位，全部属**另一会话的在途改动**（`uai-core/src/pipeline.rs` 4 条 ＋ `uai-cli/tests/api_cli_integration.rs` 3 条），**不在本輪提交範囲内**；本輪不替对方修，也不把它们计入本輪数字 |
+| 第 13 輪 → 第 14 輪 増分 | **+10**：本輪提交範囲 **+3**（`rig_compiler.rs` 16 → 19：CASE-080 golden 基线比对 ＋ 字节确定性 ＋ 四段产物覆盖）；**另 +7 属另一会话的在途改动**（`uai-core/src/pipeline.rs` ＋4 ＋ `uai-cli/tests/api_cli_integration.rs` ＋3），**不在本輪提交範囲内** |
+| ⚠️ 静的计数と実行時计数の差（2026-12-18 実測） | 当前工作树静态 `#[test]` 为 **316**，比第 14 輪提交範囲的 **309** 多 **7** 条 —— 经逐文件统计与运行归属比对，全部属**另一会话的在途改动**（`pipeline.rs` ＋4 ＋ `api_cli_integration.rs` ＋3），**不在本輪提交範囲内**；本輪不替对方修，也不把它们计入本輪数字。运行总数 317 ＝ 静态 316 ＋ doctest 1，**`#[ignore]` 仍为 0** |
 | 第 11 輪 → 第 12 輪 増分 | **+12**（`uai-core` 219 → 231 ＝ `topology_features.rs` 的 CASE-021~030 各 1 条 ＋ 未知节点区域 ＋ 确定性） |
 | 意味 | `ignored` は **0 件** —— 旧 9 件の占位用例は本輪の実装で**実断言に置き換え済み**（空壳ではない） |
 | 引用 | 対抗審查第 7 輪 §7.5 ＋ 第 8 輪 §7.9.4（`docs/14-gemarc-5d-atlas-v10.0/ADVERSARIAL_AUDIT.md`） |
@@ -118,7 +120,10 @@
 | 方法（第七組） | 第 13 輪（MOD-008 段）の 11 条（M-RC-1~11）を**1 条ずつ単独施加**；回滚は `edit` 逐字 ＋ SHA256 校验（`rig_compiler.rs` = `2CF7B24F…3087E6E` / `error.rs` = `24C63463…C9C7A50`） |
 | 結果（第七組・MOD-008 自做 11 条） | **11 条全部有牙齿**：M-RC-1（`PartOf` 辺方向反転）⇒ **1 RED**（CASE-071）；M-RC-2（対称辺を `hub` のみに縮小）⇒ **1 RED**（CASE-071）；M-RC-3（第 2 段が関節型を `Fixed` に固定）⇒ **4 RED**（CASE-072 / 073 / 074 / 079）；M-RC-4（segment 実例で `instance_id` を递增しない）⇒ **2 RED**（CASE-073 唯一性 ＋ CASE-074 輸出器が拒否）；M-RC-5（bone の `source_rule_refs` 守衛を無効化）⇒ **1 RED**（CASE-076 補）；M-RC-6（関節の未知 PART 参照を静默兜底）⇒ **1 RED**（CASE-075）；M-RC-7（skin weight を非正規化）⇒ **1 RED**（CASE-078）；M-RC-8（最近傍排序を反転）⇒ **1 RED**（CASE-078 補）；M-RC-9（`ConstraintExporter` の上限を下限に退化）⇒ **1 RED**（CASE-079）；M-RC-10（`SkeletonExporter` の重複 `instance_id` 守衛を無効化）⇒ **1 RED**；M-RC-11（`From<CompileError>` が `stage` を固定値に）⇒ **1 RED**（`error.rs` UT）。累計 **15 RED** |
 | 第七組の注意点 | M-RC-9 の初版（`RangeOfMotion::default_for(JointType::Fixed)`）は `joint_type` が未使用となり `-D warnings` 下で**編譯失敗**（断言失敗ではない）⇒ `joint_type` を使い続ける等価破壊に書き直して有効証拠を取得（第一組 M7 / 第六組 M-TOP-2 と同教訓） |
-| 合計 | 第一/二組 13（9／4）＋ 第 8 輪 4（4／0）＋ 第三組 4（4／0）＋ 第四組 6（6／0）＋ 第五組 3（3／0）＋ 第六組 8（8／0）＋ 第七組 11（11／0）＝ **累計 49 条 ＝ 有牙齿 45 ／ 空転 4**（空転 4 条は既に新增断言で閉環済み） |
+| 方法（第八組） | 第 14 輪（CASE-080 golden snapshot 段）の 3 条（M-GOLD-1~3）を**1 条ずつ単独施加**；回滚は `edit` 逐字 ＋ SHA256 校验。**2 回施加**：最初は基線更新スイッチ修正前（`rig_compiler.rs` = `2363AFC4…922A8`）、修正後に**最終コード**（`rig_compiler.rs` = `67955E13…F78847`）で全 3 条を再検証 —— 結果同一 |
+| 結果（第八組・golden 自做 3 条） | **3 条全部有牙齿**：M-GOLD-1（`default_axis` の ball を `+Z` → `+Y`）⇒ **1 RED**（`test_case_080_golden_snapshot_matches_baseline`）。**他 18 条は緑**（CASE-079 ＋ `covers_all_four_stages` を含む）⇒ 当該生成物の変更を捕まえられるのは **golden のみ**であることを实证；M-GOLD-2（`to_string_pretty` → `to_string`）⇒ **1 RED**（golden）。`byte_deterministic` / `covers_all_four_stages` は緑 ⇒ この 2 条は**整形形式に依存しない**ことが逆に確認された；M-GOLD-3（対称辺 `windows(2)` → `windows(3)`）⇒ **3 RED**（golden ＋ `covers_all_four_stages`（辺 7 ≠ 9）＋ CASE-071）⇒ **计数断言に歯がある**ことの实证。累計 **5 RED** |
+| 第八組の注意点 | ① M-GOLD-1 / M-GOLD-2 は「**golden だけが**変紅する」ケースであり、**他テストが緑であること自体が成果**（生成物の意味的ドリフトを既存断言は検出しない ＝ golden を置く理由）。② M-GOLD-3 は逆に「**golden 以外も**変紅する」ケースで、`covers_all_four_stages` の计数断言が独立に歯を持つことを示す。③ 実行時に `link.exe` が `LNK1104`（テスト exe を打开できない）で 2 度失敗 ⇒ 相手プロジェクトの cargo/rustc とは無関係な**瞬時ロック**であり、再実行で成功（テスト結果には影響なし） |
+| 合計 | 第一/二組 13（9／4）＋ 第 8 輪 4（4／0）＋ 第三組 4（4／0）＋ 第四組 6（6／0）＋ 第五組 3（3／0）＋ 第六組 8（8／0）＋ 第七組 11（11／0）＋ 第八組 3（3／0）＝ **累計 52 条 ＝ 有牙齿 48 ／ 空転 4**（空転 4 条は既に新增断言で閉環済み） |
 
 > 📌 **なぜ重要か**：「実装が内容寻址である」ことと「**断言が**内容寻址を証明している」ことは別物。
 > 後者，只能由変異検証が**証拠**を与える —— 本表の `Implemented` 判定は、

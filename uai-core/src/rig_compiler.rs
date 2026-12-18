@@ -87,6 +87,8 @@ pub enum CompileStage {
     SkinningEstimate,
     /// 第 4 段：约束导出
     ConstraintExport,
+    /// golden 快照序列化（CASE-080）
+    Snapshot,
 }
 
 impl CompileStage {
@@ -99,6 +101,7 @@ impl CompileStage {
             Self::SkeletonExport => "skeleton_export",
             Self::SkinningEstimate => "skinning_estimate",
             Self::ConstraintExport => "constraint_export",
+            Self::Snapshot => "snapshot",
         }
     }
 }
@@ -1104,6 +1107,59 @@ pub fn compile_dsl_text(text: &str) -> Result<UniversalRigGraph, CompileError> {
     compile_rig(&compiled)
 }
 
+// ==================== golden 快照（CASE-080） ====================
+
+/// 四段编译的**完整产物**快照（`UAI-UT-CASE-080`）
+///
+/// 字段顺序即序列化顺序；所有内部容器均为 `Vec` / `BTreeMap`（无 `HashMap`），
+/// 且不含时间戳 / 随机数 ⇒ **跨平台字节级一致**（`UAI-FR-DSL-003` 确定性）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RigSnapshot {
+    /// 第 1 段产物
+    pub structural: StructuralGraph,
+    /// 第 2 段产物
+    pub articulation: ArticulationGraph,
+    /// 第 3 段产物
+    pub rig: UniversalRigGraph,
+    /// 第 4 段：Skeleton
+    pub skeleton: Skeleton,
+    /// 第 4 段：Constraints
+    pub constraints: Vec<Constraint>,
+}
+
+/// 端到端编译并序列化为**规范化 JSON**（golden 快照）
+///
+/// 浮点确定性：本快照中的浮点全部来自编译期常量（原点、`RangeOfMotion::default_for`
+/// 的 `±π/2` / `±π`、缺省轴分量），不经过任何平台相关的三角函数或累加；
+/// `serde_json` 以 ryu 输出最短可往返表示 ⇒ 同一输入在不同平台产出相同字节。
+///
+/// # Errors
+/// 任一编译子阶段失败返回对应阶段的 [`CompileError`]；序列化失败返回
+/// [`CompileStage::Snapshot`] 阶段错误。
+pub fn compile_snapshot(text: &str) -> Result<String, CompileError> {
+    let compiled = crate::dsl::compile_dsl(text)
+        .map_err(|e| CompileError::new(CompileStage::DslToStructural, e.to_string(), "<dsl>"))?;
+    let structural = DslToStructuralGraphCompiler::compile(&compiled)?;
+    let articulation = StructuralToArticulationCompiler::compile(&structural)?;
+    let rig = ArticulationToRigCompiler::compile(&articulation)?;
+    let skeleton = SkeletonExporter::export(&rig)?;
+    let constraints = ConstraintExporter::export(&rig)?;
+    let snapshot = RigSnapshot {
+        structural,
+        articulation,
+        rig,
+        skeleton,
+        constraints,
+    };
+    serde_json::to_string_pretty(&snapshot).map_err(|e| {
+        CompileError::new(
+            CompileStage::Snapshot,
+            format!("snapshot serialization failed: {e}"),
+            "<snapshot>",
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1548,5 +1604,112 @@ mod tests {
         rig.instances[1].instance_id = rig.instances[0].instance_id;
         let err = SkeletonExporter::export(&rig).expect_err("duplicate id must fail");
         assert_eq!(err.stage, CompileStage::SkeletonExport);
+    }
+
+    // ==================== CASE-080 golden snapshot ====================
+
+    /// golden 夹具目录（相对**仓库根**）
+    const GOLDEN_DIR: &str = "tests/fixtures/golden";
+
+    /// golden 文件路径（缺失即测试失败，不做内联回退）
+    fn golden_path(name: &str) -> std::path::PathBuf {
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let candidates = [
+            manifest.join(GOLDEN_DIR).join(name),
+            manifest.join("..").join(GOLDEN_DIR).join(name),
+        ];
+        for path in &candidates {
+            if path.exists() {
+                return path.clone();
+            }
+        }
+        panic!(
+            "golden file '{name}' not found; looked in: {}",
+            candidates
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
+
+    /// CASE-080：端到端编译产物与提交的 baseline **字节级一致**
+    ///
+    /// 基线更新**不是**默认路径：仅当显式设置 `UAI_UPDATE_GOLDEN=1` 时才重写基线文件
+    /// （重写后仍走同一条断言），常规 CI 路径只比对、不写。
+    #[test]
+    fn test_case_080_golden_snapshot_matches_baseline() {
+        let text = std::fs::read_to_string(golden_path("standard_human_arm.dsl"))
+            .expect("golden DSL input must be readable");
+        let actual = compile_snapshot(&text).expect("golden compile must succeed");
+        let baseline_path = golden_path("standard_human_arm.snapshot.json");
+
+        if matches!(std::env::var("UAI_UPDATE_GOLDEN").as_deref(), Ok("1")) {
+            std::fs::write(&baseline_path, &actual).expect("baseline must be writable");
+        }
+
+        let baseline =
+            std::fs::read_to_string(&baseline_path).expect("baseline snapshot must be readable");
+        assert_eq!(
+            actual, baseline,
+            "golden snapshot drift —— 若为**预期**变更，用 UAI_UPDATE_GOLDEN=1 重写基线并**逐行审阅 diff**"
+        );
+    }
+
+    /// CASE-080 补：同一输入两次快照**逐字节相同**（`UAI-FR-DSL-003` 确定性）
+    #[test]
+    fn test_case_080_snapshot_is_byte_deterministic() {
+        let text = std::fs::read_to_string(golden_path("standard_human_arm.dsl"))
+            .expect("golden DSL input must be readable");
+        let first = compile_snapshot(&text).expect("first snapshot");
+        let second = compile_snapshot(&text).expect("second snapshot");
+        assert_eq!(first.as_bytes(), second.as_bytes());
+    }
+
+    /// CASE-080 补：快照必须包含四段的**全部**产物（防「只快照了一部分」的假基线）
+    #[test]
+    fn test_case_080_snapshot_covers_all_four_stages() {
+        let text = std::fs::read_to_string(golden_path("standard_human_arm.dsl"))
+            .expect("golden DSL input must be readable");
+        let snapshot = compile_snapshot(&text).expect("snapshot must compile");
+        let value: serde_json::Value =
+            serde_json::from_str(&snapshot).expect("snapshot must be valid JSON");
+        let object = value.as_object().expect("snapshot must be a JSON object");
+        for key in [
+            "structural",
+            "articulation",
+            "rig",
+            "skeleton",
+            "constraints",
+        ] {
+            assert!(
+                object.contains_key(key),
+                "snapshot must carry stage product '{key}'"
+            );
+        }
+
+        // 结构图节点数 = 4 PART + 7 SEGMENT
+        let nodes = object["structural"]["nodes"]
+            .as_array()
+            .expect("structural.nodes must be an array");
+        assert_eq!(nodes.len(), 11);
+        // 边 = 7 条 PartOf + 2 条 SymmetricWith（shoulder=hub、hand=extremity 各 1 对）
+        let edges = object["structural"]["edges"]
+            .as_array()
+            .expect("structural.edges must be an array");
+        assert_eq!(edges.len(), 9);
+        // 实例 = 4 part bone + 7 segment bone + 4 关节
+        let instances = object["rig"]["instances"]
+            .as_array()
+            .expect("rig.instances must be an array");
+        assert_eq!(instances.len(), 15);
+        // 关节 4 个（ball / hinge / hinge / fixed）
+        let joints = instances.iter().filter(|i| i["kind"] != "Bone").count();
+        assert_eq!(joints, 4);
+        // 约束与关节一一对应
+        let constraints = object["constraints"]
+            .as_array()
+            .expect("constraints must be an array");
+        assert_eq!(constraints.len(), 4);
     }
 }

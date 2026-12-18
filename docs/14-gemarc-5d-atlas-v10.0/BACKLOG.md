@@ -31,9 +31,9 @@
 | **B-22** | **`MockConfigError → UaiError` 的 `From` 转换缺失**（`UAI-E-5001` / `UAI-E-5021` 在 `uai-mock-providers` 实现，未汇入统一错误通道） | `GAP_BUSINESS_DECISION` | 错误类型归属 / `ErrorCategory::Config` 可达性 | 中 | 确认 mock 配置错误属基础设施层还是域层，并在 `uai-core` 落地 `From` 转换（或在目录 §6.9 明确判定 `Config` 分类为死枚举值并删除） | **已关闭**（2026-12-12 第 11 轮：`UaiError` 增 `MissingConfig` / `ConfigParseError` 两变体，`From<MockConfigError> for UaiError` 落在 `uai-mock-providers`（孤儿规则），`ErrorCategory::Config` 由死枚举值转为可达；变异 M-CFG-1~3 **3/3 有牙齿**） |
 | **B-23** | **CLI 缺 `submit` / `status` / `correct` / `batch-submit` 子命令**（MOD-013 完整形态） | 规格治理 | CLI 需求契约覆盖度 | 中 | 落地 run 存储与请求路由层后补齐 4 个子命令（当前已实装 `parse` / `validate` / `rig` / `export`） | **已关闭**（2026-12-11 第 9 轮） |
 | **B-24** | **FBX 导出未实装**（CASE-125 期望产出 `skeleton.fbx`；当前 `--format skeleton` 产出 JSON） | 规格扩展 | 导出格式覆盖度 | 低 | 引入 FBX 写库（或确认 JSON 为 PoC 阶段唯一交付格式并登记偏离） | **已关闭**（2026-12-12 第 10 轮：自写 ASCII FBX 7.4 写出器，**零新依赖**；`--format fbx` 缺省产出 `skeleton.fbx`） |
-| **B-25** | **`insta` snapshot 黄金测试未落地**（CASE-080） | `GAP_SOURCE_DOCUMENT` | 回归基线资产 | 低 | 补 golden 输入资产并用 `insta` 落快照断言 | 待取证 |
+| **B-25** | **`insta` snapshot 黄金测试未落地**（CASE-080）→ **已关闭 (2026-12-18 第 14 轮)**：CASE-080 已闭环 —— 复用既有依赖 `serde_json` 产出 pretty JSON 快照，与入库基线 `tests/fixtures/golden/standard_human_arm.snapshot.json` **字节级比对**（详见审计 §7.15）。**前提更正**：本条及第 13 轮审计所记的「`insta` 未授权」**与事实不符** —— `Cargo.toml:47` 早已声明 `insta = { version = "1", features = ["yaml"] }`，且 `uai-core/Cargo.toml:35` 与 `uai-tests/Cargo.toml:22` 均已把它列为 dev-dependency，只是**全仓 `.rs` 0 处使用**。故原处置「用 `insta` 落快照断言」本**无需新增任何 crate**；本轮未改用它，理由是不引入对一条既未使用 dev-dependency 的实际依赖面，**不是**「`insta` 不可用」 | — | — | — | **已关闭** |
 | **B-26** | **3 条结构语法规则不可求值**：`MotionIndependence` / `DeformationContinuity` / `PhysicsOverride`（`uai-core/src/partition.rs` 已显式登记为未实装，权重 0.0 且 `trigger=false`） | `GAP_BUSINESS_DECISION` | 规则集完整度 | 低 | 接入 V1+ 运动 / 形变 / 物理数据后实现评分口径 | 待投入 |
-| **B-27** | **规格声称覆盖、但仓库既无实现也无偏离登记的 CASE 段**：MOD-003（CASE-021~030 Topology Feature Engine）、MOD-008（CASE-071~080 Rig Compiler 四段式 + skin weight + golden snapshot）、MOD-013（CASE-121~124/126/128 CLI submit·status·result·correct·batch-submit + Router/Validator）。独立审核实测：相关组件名全仓库 grep **0 命中** | `GAP_SOURCE_DOCUMENT` | 规格覆盖度声明 | **高** | 二选一：① 补实现 ② 由 Ulysses 决定把这些 CASE 移出 MVP 范围并在规格文档中登记偏离（**不得默认已实现**） | **部分关闭**（2026-12-15 第 12 轮：**MOD-003 段已补实现** —— `uai-core/src/topology_features.rs` 五组件 ＋ `extract_topology`，CASE-021~030 全部有实断言，夹具 8 个。2026-12-16 第 13 轮：**MOD-008 段 CASE-071~079 已补实现** —— `uai-core/src/rig_compiler.rs` 四段式编译链 ＋ `SkeletonExporter` / `SkinningRegionEstimator` / `ConstraintExporter`，变异 M-RC-1~11 **11/11 有牙齿**。**仍未闭环**：CASE-080 golden snapshot（依赖 B-25 的 `insta`，未授权）⇒ 本条仍**不得**视为关闭） |
+| **B-27** | **规格声称覆盖、但仓库既无实现也无偏离登记的 CASE 段**：MOD-003（CASE-021~030 Topology Feature Engine）、MOD-008（CASE-071~080 Rig Compiler 四段式 + skin weight + golden snapshot）、MOD-013（CASE-121~124/126/128 CLI submit·status·result·correct·batch-submit + Router/Validator）。独立审核实测：相关组件名全仓库 grep **0 命中** | `GAP_SOURCE_DOCUMENT` | 规格覆盖度声明 | **高** | 二选一：① 补实现 ② 由 Ulysses 决定把这些 CASE 移出 MVP 范围并在规格文档中登记偏离（**不得默认已实现**） | **部分关闭**（2026-12-15 第 12 轮：**MOD-003 段已补实现** —— `uai-core/src/topology_features.rs` 五组件 ＋ `extract_topology`，CASE-021~030 全部有实断言，夹具 8 个。2026-12-16 第 13 轮：**MOD-008 段 CASE-071~079 已补实现** —— `uai-core/src/rig_compiler.rs` 四段式编译链 ＋ `SkeletonExporter` / `SkinningRegionEstimator` / `ConstraintExporter`，变异 M-RC-1~11 **11/11 有牙齿**。2026-12-18 第 14 轮：**MOD-008 段 CASE-080 golden snapshot 已补实现** —— 复用既有依赖 `serde_json` 产出 pretty JSON 快照，与入库基线 `tests/fixtures/golden/standard_human_arm.snapshot.json` 字节级比对，变异 M-GOLD-1~3 **3/3 有牙齿**；至此 MOD-008 段 CASE-071~080 **全部**有实断言。**仍未闭环**：MOD-013 段（CASE-121~124 / 126 / 128）—— 第 9 轮 B-23 已落地 CLI 四子命令，但该段逐条 CASE 与规格的对齐**本轮未取证**，故本条仍**不得**视为关闭） |
 | **B-28** | **`user_id` 脱敏只覆盖"邮箱形态 / 长度 > 32"**（CASE-106 字面只要求邮箱形态 ⇒ 规格符合）；`artist_001` 这类 id 仍**明文**入库 | 规格治理 | 提交者标识的隐私口径 | 中 | 确认口径：全部 id 一律 `user_<hash>`，或保留现状并登记"短 id 不脱敏"的业务理由 | 待决策 |
 | **B-29** | **FBX 产物的外部可读性未验证**：`UAI-IT-CASE-068` 期望 `skeleton.fbx`「可被外部工具读取（Maya / Blender）」；第 10 轮只保证 ASCII FBX 7.4 六段文本结构与确定性，**本环境无 DCC 工具，未做导入实测** | 规格治理 | 导出产物互操作性 | 中 | 在有 Maya / Blender 的环境做一次导入实测；若导入失败，按实际报错修写出器（**不得以"结构看起来对"替代实测**） | 待取证 |
 | **B-30** | **「区域内部分析失败」缺专用错误码**：第 12 轮 MOD-003 的 `BranchLoopDetector` 在区域无三角形 / 引用未知节点 / 主轴退化时返回错误，当前复用 `UAI-E-9001 InvariantViolation`（语义偏「不变量违反」，且与 `UAI-ERR-002` 的「证据不完整」降级口径不是同一件事） | 规格治理 | 错误码目录完整性 | 低 | 二选一：① 在 `UAI-ERR-001` 新增 2xxx/9xxx 专用码并同步显示格式 ＋ UT；② 确认复用 `UAI-E-9001` 可接受并在目录中登记该复用 | 待决策 |
@@ -53,21 +53,24 @@
 | 待修正 | 2 | B-07、B-08 |
 | 待投入 | 2 | B-05、B-26 |
 | 待决策 | 7 | B-10、B-12、B-13、B-19、B-28、B-30、B-31 |
-| 待取证 | 4 | B-11、B-14、B-25、B-29 |
+| 待取证 | 3 | B-11、B-14、B-29 |
 | 待取证（远程） | 1 | B-17 |
 | 待实施 | 1 | B-15 |
 | 待确认 | 2 | B-18、B-20 |
 | 部分关闭 | 2 | B-03、B-27 |
-| **已关闭** | **8** | B-02、B-04、B-09、B-16、B-21、B-22、B-23、B-24 |
+| **已关闭** | **9** | B-02、B-04、B-09、B-16、B-21、B-22、B-23、B-24、B-25 |
 | **合计** | **31** | B-01 ~ B-31 |
 
 > ⚠️ **汇总更正（2026-12-15 第 12 轮）**：此前汇总的「待决策」行**漏计 B-28**
 > （逐条状态列写 `待决策`，汇总未列）—— 属「汇总与明细脱钩」的同类失败模式，
 > 本轮按逐条状态列重算：`待决策` 6 件，`合计` 由 27 更正为 **30**（含本轮新增 B-30）。
 
-**本轮（2026-12-16 第 13 轮）部分关闭 1 件（推进）**：B-27 的 **MOD-008 段 CASE-071~079 已补实现**（`uai-core/src/rig_compiler.rs`）；CASE-080 golden 仍依赖 B-25，故 B-27 仍为「部分关闭」。
-**本轮新增 1 件**：B-31（DSL 无 `axis` / `limits` 语法 ⇒ `ConstraintExporter` 只能派生缺省值）。
-汇总随之更新：`待决策` 6 → **7** 件，`合计` 30 → **31**（逐条状态列与汇总表逐格对齐）。
+**本轮（2026-12-18 第 14 轮）关闭 1 件**：**B-25**（CASE-080 golden snapshot 以既有 `serde_json` 落地，字节级比对入库基线；并更正「`insta` 未授权」这一与事实不符的前提）。
+**本轮部分关闭 1 件（推进）**：B-27 的 **MOD-008 段 CASE-080 已补实现** ⇒ MOD-008 段 CASE-071~080 全部有实断言；B-27 因 **MOD-013 段本轮未取证**仍为「部分关闭」。
+汇总随之更新：`待取证` 4 → **3** 件，`已关闭` 8 → **9** 件，`合计` 维持 **31**（逐条状态列与汇总表逐格对齐）。
+**上一轮（2026-12-16 第 13 轮）部分关闭 1 件（推进）**：B-27 的 **MOD-008 段 CASE-071~079 已补实现**（`uai-core/src/rig_compiler.rs`）；CASE-080 golden 仍依赖 B-25，故 B-27 仍为「部分关闭」。
+**上一轮新增 1 件**：B-31（DSL 无 `axis` / `limits` 语法 ⇒ `ConstraintExporter` 只能派生缺省值）。
+汇总随之更新（第 13 轮）：`待决策` 6 → **7** 件，`合计` 30 → **31**（逐条状态列与汇总表逐格对齐）。
 **上一轮（2026-12-15 第 12 轮）部分关闭 1 件**：B-27（MOD-003 段 CASE-021~030 补实现）。
 **上一轮新增 1 件**：B-30（区域内部分析失败缺专用错误码，当前复用 `UAI-E-9001`）。
 **2026-12-12 第 11 轮关闭 1 件**：B-22（`MockConfigError → UaiError` 的 `From` 转换）。

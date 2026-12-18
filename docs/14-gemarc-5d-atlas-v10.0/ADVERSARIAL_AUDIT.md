@@ -1214,3 +1214,111 @@ BACKLOG B-22 原要求「在 `uai-core` 落地 `From` 转换」。**实测不可
   §17.1.2 补第七组并更新累计（38 → **49 条 ＝ 有牙齿 45 ／ 空转 4**）。
 - `BACKLOG.md`：**B-27 推进**（MOD-008 段 CASE-071~079 已补，CASE-080 仍缺 ⇒ 维持部分关闭）；
   新增 **B-31**；汇总 `待决策` 6 → 7、`合计` 30 → **31**。
+
+---
+
+### 7.15 第 14 轮 B-27 / B-25（CASE-080 golden snapshot，2026-12-18）
+
+> 方向由 `ask_user` **推荐项 60 秒超时自动选中**（`responseSource: automatic_timeout`，
+> `explicitUserConfirmation: false`）—— **非用户本人确认**，用户可随时改选。
+> 选中的方向是「零依赖实现 CASE-080 golden」。
+> **本轮更正了此前记录的前提**：「`insta` 未授权」与事实不符（见 §7.15.4 第 2 条）。
+
+#### 7.15.1 落地范围
+
+| 项 | 落点 |
+|---|---|
+| 快照入口 | `compile_snapshot(text) -> Result<String, CompileError>`（`uai-core/src/rig_compiler.rs`） |
+| 快照结构 | `RigSnapshot` —— 一次装入**五段产物**：`structural` / `articulation` / `rig` / `skeleton` / `constraints` |
+| 新增阶段 | `CompileStage::Snapshot`（`as_str()` = `"snapshot"`），序列化失败归入该阶段 |
+| 序列化 | `serde_json::to_string_pretty`（**既有依赖，未新增任何 crate**） |
+| 输入夹具 | `tests/fixtures/golden/standard_human_arm.dsl`（**新增**，969 字节，SHA256 `48F951BF…15CC42`；4 PART / 7 SEGMENT / 4 JOINT：ball / hinge / hinge / fixed） |
+| 基线 | `tests/fixtures/golden/standard_human_arm.snapshot.json`（**新增**，**19641 字节**，SHA256 `5DA76D70…14C6FD`） |
+| 回归测试 | **3 条**：`test_case_080_golden_snapshot_matches_baseline` / `test_case_080_snapshot_is_byte_deterministic` / `test_case_080_snapshot_covers_all_four_stages` |
+
+#### 7.15.2 本实现锁定的口径
+
+| 量 | 口径 | 说明 |
+|---|---|---|
+| 基线更新 | **不是默认路径**：仅当 `UAI_UPDATE_GOLDEN` 的取值**恰为 `"1"`** 时才重写基线文件（重写后仍走同一条断言）；常规 CI 路径**只比对、不写** | 避免「测试顺手把基线改了 ⇒ 永远绿」的自证循环。**该开关本身已实测有牙齿**：`UAI_UPDATE_GOLDEN=0` 运行后基线文件 `LastWriteTimeUtc` **未变**；`=1` 运行后 `LastWriteTimeUtc` 改变且 SHA256 与原基线**逐字节一致**（`5DA76D70…14C6FD`） |
+| 夹具缺失 | `panic!` 并打印全部候选路径，**不做内联回退** | 缺资产必须是失败，不是静默降级 |
+| 夹具定位 | `env!("CARGO_MANIFEST_DIR")` 下两个候选（crate 根 / 仓库根） | 不依赖进程 CWD |
+| 实测规模 | `structural.nodes` = **11**（4 PART + 7 SEGMENT）；`structural.edges` = **9**（7 `PartOf` + 2 `SymmetricWith`）；`rig.instances` = **15**（4 part bone + 7 segment bone + 4 关节）；`constraints` = **4** | 由**生成后的基线实测**得出，非推算 |
+
+> 过程记录：`covers_all_four_stages` 初版把节点数写成 10，**被生成基线的实测值 11 推翻**
+> （4 PART + 7 SEGMENT），已按实测改正并补全边 / 实例 / 约束断言 —— 断言数字必须来自
+> 实测产物，不得来自对规格的想象。
+
+#### 7.15.3 变异验证（M-GOLD-1~3，**逐条隔离**，3/3 有牙齿）
+
+| 变异 | 内容 | 变红的测试 | RED |
+|---|---|---|---|
+| M-GOLD-1 | `default_axis` 把 ball 的缺省轴 `+Z` 改为 `+Y` | `test_case_080_golden_snapshot_matches_baseline`（**其余 18 条全绿**，含 CASE-079 与 `covers_all_four_stages`） | 1 |
+| M-GOLD-2 | 快照序列化 `to_string_pretty` → `to_string` | `test_case_080_golden_snapshot_matches_baseline`（`byte_deterministic` / `covers_all_four_stages` 仍绿） | 1 |
+| M-GOLD-3 | 对称边 `part.segments.windows(2)` → `windows(3)` | golden ＋ `test_case_080_snapshot_covers_all_four_stages`（边 7 ≠ 9）＋ CASE-071 | 3 |
+
+累计 **5 RED**，空转 **0** 条。
+
+**两轮施加（过程记录）**：三条变异先在 `UAI_UPDATE_GOLDEN` 判定修正**之前**的代码上施加并取证
+（当时 `rig_compiler.rs` SHA256 = `2363AFC4…922A8`）；随后本轮修正了基线更新开关（见 §7.15.4 第 5 条），
+**在最终代码上把三条变异逐条重跑了一遍**，结果与上表完全一致（1 / 1 / 3 RED），
+最终代码 SHA256 = **`67955E13…F78847`**，回滚后与该基线逐字节一致，
+且 `rustfmt --edition 2021 --check` **exit 0**。
+
+> M-GOLD-1 / M-GOLD-2 的价值不在「变红」，而在**其余 18 条全绿**：
+> 这实证了「编译产物的语义漂移只有 golden 能捕到」—— 即 golden 不是第 20 条重复断言，
+> 而是**唯一**的捕手。M-GOLD-3 反过来证明 `covers_all_four_stages` 的计数断言**独立有牙齿**
+> （基线被 `UAI_UPDATE_GOLDEN=1` 重写后，golden 无法再发现「快照形状变了」，由该条兜底）。
+
+#### 7.15.4 偏离与更正（诚实登记）
+
+1. **CASE-080 前置条件偏离**：规格点名输入 `golden_inputs/standard_human_arm.dae`；
+   本仓 MOD-008 段的输入是 **DSL 文本**，无 COLLADA 资产 ⇒ 用**等价 DSL 夹具**表达同一结构。
+2. **前提更正（重要）**：第 13 轮与 B-25 记录的「`insta` 未授权」**与事实不符** ——
+   workspace `Cargo.toml:47` 早已声明 `insta = { version = "1", features = ["yaml"] }`，
+   且 `uai-core/Cargo.toml:35`、`uai-tests/Cargo.toml:22` 均已把它列为 dev-dependency，
+   只是**全仓 `.rs` 0 处使用**（实测 grep `insta::` / `assert_snapshot` / `assert_yaml_snapshot` 均 0 命中）。
+   故「用 `insta` 落快照」本**无需新增任何 crate**。本轮未改用它，理由是**不引入对一条既未使用
+   dev-dependency 的实际依赖面**，**不是**「`insta` 不可用」—— 该区别不得再被写成「未授权」。
+3. **golden 的覆盖面有界**：它只锁**本仓编译产物**的字节，不覆盖外部 DCC 可读性（B-29 仍开）。
+4. **快照键序**由结构体字段声明序决定；确定性另由 `test_case_080_snapshot_is_byte_deterministic`
+   与 `test_compile_is_deterministic` 断言（核心路径无 `HashMap` / `SystemTime` / 随机数）。
+5. **本轮自建代码的一处修正（过程记录）**：基线更新开关初版写成
+   `std::env::var("UAI_UPDATE_GOLDEN").is_ok()` —— 即**变量只要存在就重写基线**，
+   与本节口径「`=1` 才重写」不符（设成 `0` 也会重写），属「门禁自愈」隐患。
+   已改为 `matches!(std::env::var("UAI_UPDATE_GOLDEN").as_deref(), Ok("1"))`，
+   并按 §7.15.2 的方式**实测该开关有牙齿**。修正后三条变异已在最终代码上重跑（§7.15.3）。
+
+#### 7.15.5 门禁（**最终代码**上的实测，2026-12-18）
+
+| # | CI 步骤 | 结果 |
+|---|---|---|
+| 1 | `cargo fmt --all -- --check` | **exit 0** |
+| 2 | `cargo clippy --all-targets --all-features -- -D warnings` | **exit 101** —— **唯一**错误为 `uai-core\src\pipeline.rs:222:1: this function has too many lines (178/100)`，属**另一会话的在途改动**，**不在本轮提交范围** |
+| 2′ | 同上，但 `-A clippy::too_many_lines`（仅为**诊断**本轮代码，非门禁替代） | **exit 0**，`uai-core` `--all-targets` **0 diagnostic** |
+| 3 | `cargo test --all-features --no-fail-fast` | **exit 0**（**317 passed / 0 failed / 0 ignored**） |
+| 4 | `cargo test --doc` | **exit 0**（`uai_core` doctest 1 passed） |
+| 5 | `cargo build --release --workspace` | **exit 0** |
+
+> ⚠️ **门禁 2 未通过，且不得记为通过**：真实门禁在当前工作树上**无法**变绿，
+> 原因是对方的 `pipeline.rs`。本轮**不替对方修、不提交对方文件**；
+> 2′ 行只证明**本轮自有代码**在 `--all-targets` 下零诊断，**不能**当作门禁 2 的替代结论。
+>
+> ⚠️ **并发改动声明**：本轮工作树同时存在非本会话的在途改动
+> （`uai-cli/src/main.rs`、`uai-cli/tests/api_cli_integration.rs`、`uai-core/src/api.rs`、
+> `uai-core/src/lib.rs`、`uai-core/src/pipeline.rs`）。本轮**只暂存 / 提交自有文件**：
+> `uai-core/src/rig_compiler.rs`（+163）、`tests/fixtures/golden/`（2 个新文件）、
+> 以及三份文档。门禁 3 的 317 中有 **7 条**属对方在途测试（见追踪矩阵 §17.1.1）。
+>
+> ⚠️ **构建环境说明**：共享 `E:\DevCache\cargo\target` 被其他项目占用，本轮改用独立
+> `E:\DevCache\cargo\target-rigin`；期间 `link.exe` 出现 3 次 `LNK1104`（测试 exe 被瞬时占用），
+> 重跑即通过，**未影响任何测试结果**。
+
+#### 7.15.6 文档同步
+
+- `17-traceability-matrix.md`：§17.1.1 补**第 14 轮实测**（317 passed；静态 316 ＋ doctest 1）
+  与第 13 → 14 轮增量（本轮 +3、对方在途 +7）；§17.1.2 补**第八组**（M-GOLD-1~3）
+  并更新累计（49 → **52 条 ＝ 有牙齿 48 ／ 空转 4**）。
+- `BACKLOG.md`：**B-25 关闭**（并更正「`insta` 未授权」这一与事实不符的前提）；
+  **B-27 推进**（MOD-008 段 CASE-071~080 全段闭环；因 MOD-013 段本轮未取证，仍为部分关闭）；
+  汇总 `待取证` 4 → **3**、`已关闭` 8 → **9**、`合计` 维持 **31**（逐条状态列与汇总表已逐格复核）。
