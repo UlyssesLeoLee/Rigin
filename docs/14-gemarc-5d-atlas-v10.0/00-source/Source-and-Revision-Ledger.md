@@ -1,6 +1,6 @@
 # §00-1. 出典台帳 (Source and Revision Ledger)
 
-> 📄 **文档 ID**: `G5D10-SRC-001` ｜ **版本**: v10.1 ｜ **作成日**: 2026-10-22（v10.0）／ 最終改訂 2026-12-18 ｜ **作者**: Mavis
+> 📄 **文档 ID**: `G5D10-SRC-001` ｜ **版本**: v10.2 ｜ **作成日**: 2026-10-22（v10.0）／ 最終改訂 2026-12-19 ｜ **作者**: Mavis
 > 📑 **所属**: Universal GemArc 5D Design Atlas v10.0 设计资料集
 > ⬅️ [README](../README.md) ｜ ➡️ [0D 存在性判定](0D-Existence-Assessment.md)
 
@@ -12,6 +12,7 @@
 |---|---|---|---|
 | v10.0 | 2026-10-22 | 初版発行。Rigin を唯一の primary 出典として登録し、v10 `capture` 8 項の達成状況を判定 | Mavis |
 | v10.1 | 2026-12-18 | `capture` 7（デプロイ設定）を **Unknown → Present** に更新：`.github/workflows/ci.yml` を読了し CI 事実を §2.1 に登記（BACKLOG **B-11** の処置「読了して出典台帳に登記」を実行）。併せて CI 欠陥を **B-33** / **B-34** として登録。**他の capture 項は v10.0 時点のまま**（遡及改変しない） | Mavis |
+| v10.2 | 2026-12-19 | `capture` 8（設計ファイル版）を **Partial → Present** に更新：`docs/` 全 **271** `.md` を走査し、帰属文書 ID **60** 種の版本台帳を **§2.2** に登記（BACKLOG **B-14** の処置「批量提取版本并登记」を実行）。**ID を持たない 17 ファイル**を **B-35** として登録。**「60 種」と「全文走査 101 種」は別口径**であり比較禁止である旨を §2.2.1 に明記 | Mavis |
 
 ## 0.2 承認体系
 
@@ -75,9 +76,9 @@ v10 が要求する取得項目について、**実際に採れたか**だけを
 | 5 | インターフェースと DB Schema | **Unknown** | DB 系 crate 依存・schema ファイル・マイグレーションのいずれもリポジトリに存在しない。**Absent ではなく Unknown** |
 | 6 | テスト／実行トレース | **Present** | **実行済み**（§4）。`cargo 1.98.0` は PATH 外の固定パスに存在し、`cargo test --workspace --offline` の trace を取得（51 passed / 0 failed / 9 ignored） |
 | 7 | デプロイ設定 | **Present**（2026-12-18 実測） | `.github/workflows/ci.yml`（**唯一の CI 定義**）を読了し、CI 事実を **§2.1** に登記。v10.0 時点では `.github/` 未読のため `Unknown` だった（BACKLOG **B-11** の処置を実行） |
-| 8 | 設計ファイル版 | **Partial** | `docs/` は 247 ファイル・72 の `UAI-*` ID を確認。版の正は個別確認が必要（サンプリングで `UAI-BD-001 v0.3` を確認） |
+| 8 | 設計ファイル版 | **Present**（2026-12-19 実測） | `docs/` 全 **271** `.md` を走査し、**帰属文書 ID 60 種すべてが版本を持つ（欠落 0）** ことを確認。ID 別最新版本は **§2.2.3**。**ID を一切持たない 17 ファイル**は §2.2.4 ＋ BACKLOG **B-35**。v10.0 時点の記載（247 ファイル・72 ID・`UAI-BD-001 v0.3` サンプリング）は**遡及改変しない**（差の要因は未特定） |
 
-**取得率**：Present **5** / Partial 2 / Unknown **1**（8 項目中）。v10.0 時点の 4 / 2 / 2 から、項目 7 のみ Present へ更新。
+**取得率**：Present **6** / Partial 1 / Unknown **1**（8 項目中）。v10.0 時点の 4 / 2 / 2 から、項目 7（CI）と項目 8（設計ファイル版）が Present へ更新。
 
 ## 2.1 CI 事実（`.github/workflows/ci.yml` 読了、2026-12-18 実測）
 
@@ -108,6 +109,118 @@ v10 が要求する取得項目について、**実際に採れたか**だけを
 2. **B-34（門禁の加固項目）**：`--locked` 不在（`Cargo.lock` の整合を検証しない）／
    依存セキュリティスキャン不在（`cargo audit` 等なし）／`timeout-minutes` 未設定／
    release workflow 不在。
+
+## 2.2 文書バージョン台帳（`docs/` 全量走査、2026-12-19 実測）
+
+BACKLOG **B-14**（「`docs/` 247 份の逐份版本未核」）の処置「批量提取版本并登记」を実行。
+`docs/` 配下の **全 `.md` ＝ 271 ファイル**を走査し、**文書 ID 単位**でバージョンを集計した。
+
+### 2.2.1 口径（重要）
+
+| 項目 | 口径 |
+|---|---|
+| 集計単位 | **ファイルではなく文書 ID**（`UAI-XXX-NNN` / `G5D10-XXX-NNN`）。`docs/01-requirements/` 等は**分章レイアウト**で、版本は `00-document-mgmt.md` の改订履历に集約され、章ファイル自体は版本を持たない（設計通り） |
+| 版本の抽出 | ① ヘッダの `**版本**: vX.Y` ② 改订履历テーブル（`\| 版本 \| 日期 \|`）の**全データ行**。同一 ID の複数ファイルは**和集合**を取り、その**最大値**を「最新版本」とする |
+| **「60 種」の口径（混同禁止）** | 60 は**各ファイルの最初の ID（＝そのファイルの帰属文書 ID）**による集計。**全文走査で現れる ID（他文書からの参照を含む）は `UAI-*` 77 種 ＋ `G5D10-*` 24 種 ＝ 101 種** —— 別口径であり、**両者を比較してはならない** |
+| 走査範囲 | `D:\Rigin\docs` 配下を再帰（`target/` 等は含まない） |
+
+### 2.2.2 結果
+
+| 指標 | 実測 |
+|---|---|
+| `docs/` の `.md` 総数 | **271** |
+| 文書 ID の種類数 | **60** |
+| 版本を持つ ID | **60**（**欠落 0**） |
+| **文書 ID を一切持たないファイル** | **17**（下記 2.2.4） |
+| 全文走査で現れる ID（参考・**別口径**） | `UAI-*` **77** 種 ＋ `G5D10-*` **24** 種 ＝ **101** 種（他文書からの参照を含む。§2.2.1 の「60 種」と**比較禁止**） |
+| 旧記載との差（未特定） | 台帳 v10.0 §2 capture 8 は「247 ファイル・72 の `UAI-*` ID」、BACKLOG B-14 も「247 份」⇒ 実測は **271** ファイル。**差の要因は本輪では未特定**（v10.0 時点の走査範囲が記録されていない）。**旧数字は遡及改変しない** |
+
+### 2.2.3 文書 ID 別・最新版本
+
+| 文書 ID | 最新版本 | ファイル数 |
+|---|---|---|
+| `G5D10-ADV-000` | v10.0 | 1 |
+| `G5D10-ANM-001` | v10.0 | 1 |
+| `G5D10-BKL-000` | v10.0 | 1 |
+| `G5D10-DEL-001` | v10.0 | 1 |
+| `G5D10-DEP-001` | v10.0 | 1 |
+| `G5D10-DIM-001` | v10.0 | 1 |
+| `G5D10-DIM-002` | v10.0 | 1 |
+| `G5D10-DIM-003` | v10.0 | 1 |
+| `G5D10-DIM-004` | v10.0 | 1 |
+| `G5D10-DIM-005` | v10.0 | 1 |
+| `G5D10-DS-001` | v10.0 | 1 |
+| `G5D10-GOV-001` | v10.0 | 1 |
+| `G5D10-HND-001` | v10.0 | 1 |
+| `G5D10-IA-001` | v10.0 | 1 |
+| `G5D10-INP-001` | v10.0 | 1 |
+| `G5D10-INV-000` | v10.0 | 1 |
+| `G5D10-MDL-001` | v10.0 | 1 |
+| `G5D10-PRT-001` | v10.0 | 1 |
+| `G5D10-QA-000` | v10.0 | 1 |
+| `G5D10-REQ-001` | v10.0 | 1 |
+| `G5D10-SRC-001` | **v10.2**（本輪で v10.1 → v10.2 に更新。走査は更新**前**に実施したため表生成時の値は v10.1） | 1 |
+| `G5D10-SRC-002` | v10.0 | 1 |
+| `G5D10-SRC-003` | v10.0 | 1 |
+| `G5D10-TRU-001` | v10.0 | 1 |
+| `UAI-ADR-001` | v0.1 | 1 |
+| `UAI-API-001` | v0.1 | 1 |
+| `UAI-BD-001` | v0.3 | 23 |
+| `UAI-CHANGE-001` | v0.1 | 1 |
+| `UAI-CHANGELOG-001` | v0.1 | 1 |
+| `UAI-CHARTER-001` | v0.1 | 1 |
+| `UAI-CICD-001` | v0.1 | 1 |
+| `UAI-CLASS-001` | v0.1 | 1 |
+| `UAI-CLOSURE-001` | v0.1 | 1 |
+| `UAI-CODE-001` | v0.1 | 1 |
+| `UAI-DB-001` | v0.1 | 1 |
+| `UAI-DD-001` | v0.3 | 19 |
+| `UAI-DEPLOY-001` | v0.1 | 12 |
+| `UAI-DICT-001` | v0.1 | 1 |
+| `UAI-ERR-001` | v0.8 | 1 |
+| `UAI-INV-001` | v0.2 | 1 |
+| `UAI-IT-001` | v0.1 | 18 |
+| `UAI-LOG-001` | v0.1 | 1 |
+| `UAI-LOGIC-001` | v0.1 | 1 |
+| `UAI-MEETING-001` | v0.1 | 1 |
+| `UAI-MIG-001` | v0.1 | 2 |
+| `UAI-MNT-001` | v0.1 | 2 |
+| `UAI-MOCK-001` | v0.1 | 5 |
+| `UAI-OPS-001` | v0.1 | 1 |
+| `UAI-POC-001` | v0.1 | 13 |
+| `UAI-PROG-001` | v0.1 | 1 |
+| `UAI-QA-001` | v0.1 | 1 |
+| `UAI-REQ-001` | v0.3 | 53 |
+| `UAI-RETRO-001` | v0.1 | 1 |
+| `UAI-RISK-001` | v0.1 | 1 |
+| `UAI-ST-001` | v0.1 | 18 |
+| `UAI-STATUS-001` | v0.1 | 1 |
+| `UAI-TECH-001` | v0.1 | 23 |
+| `UAI-UAT-001` | v0.1 | 1 |
+| `UAI-UT-001` | v0.1 | 18 |
+| `UAI-WORKFLOW-001` | v0.1 | 1 |
+
+### 2.2.4 文書 ID を持たないファイル（17 件）
+
+これらは ID 級バージョン治理に**組み込めない**（BACKLOG **B-35** として登録）。
+
+- `docs\00-project-mgmt\README.md`
+- `docs\00-project-mgmt\UAI-Self-Review-2026-08-26.md`
+- `docs\13-gemarc-5d-atlas-v9.0\BACKLOG.md`
+- `docs\13-gemarc-5d-atlas-v9.0\QA_FINAL.md`
+- `docs\13-gemarc-5d-atlas-v9.0\README.md`
+- `docs\13-gemarc-5d-atlas-v9.0\00-reference\GemArc-5D-Reference-Index.md`
+- `docs\13-gemarc-5d-atlas-v9.0\01-input\GemArc-5D-Input-Profile.md`
+- `docs\13-gemarc-5d-atlas-v9.0\02-dimensions\GemArc-5D-D1-Layout.md`
+- `docs\13-gemarc-5d-atlas-v9.0\02-dimensions\GemArc-5D-D2-Color.md`
+- `docs\13-gemarc-5d-atlas-v9.0\02-dimensions\GemArc-5D-D3-Interaction.md`
+- `docs\13-gemarc-5d-atlas-v9.0\02-dimensions\GemArc-5D-D4-Engineering-Model-Pattern.md`
+- `docs\13-gemarc-5d-atlas-v9.0\02-dimensions\GemArc-5D-D5-Technology-Solution.md`
+- `docs\13-gemarc-5d-atlas-v9.0\03-guard\GemArc-5D-Borrow-Guard.md`
+- `docs\13-gemarc-5d-atlas-v9.0\04-output\GemArc-5D-Atlas-Output-Contract.md`
+- `docs\13-gemarc-5d-atlas-v9.0\05-governance\GemArc-5D-Governance-and-Task-Boundary.md`
+- `docs\13-gemarc-5d-atlas-v9.0\06-i18n\GemArc-5D-Language-Matrix.md`
+- `docs\13-gemarc-5d-atlas-v9.0\90-templates\GemArc-5D-Atlas-Card-Templates.md`
 
 ## 3. 規模の実測（設計 vs 実装）
 

@@ -20,7 +20,7 @@
 | **B-11** | **`.github/` CI 配置本轮未读取** → **已关闭 (2026-12-18 第 16 轮)**：唯一 CI 定义 `.github/workflows/ci.yml` 已读；「CI 门禁 5 条」与实配置**逐条一致**（fmt `:24` / clippy `:25` / test `:34` / doc `:35` / release `:44`）；工具链 `dtolnay/rust-toolchain@1.98.0` 与本机实测 `rustc 1.98.0` / `cargo 1.98.0` **一致**。事实已登记到来源台账 `00-source/Source-and-Revision-Ledger.md` **§2.1**（`capture` 7 由 `Unknown` → **`Present`**，台账 v10.0 → v10.1）。读出 2 项缺陷 ⇒ **B-33** / **B-34** | — | — | — | **已关闭** |
 | **B-12** | **NFR 目标值未定** | `GAP_BUSINESS_DECISION` | 性能/可用性/安全验收 | 中 | 由 Ulysses 给出目标或指定 TBD 负责人 | 待决策 |
 | **B-13** | **运行拓扑未定**（3D 楼宇/楼层投影依据） | `GAP_BUSINESS_DECISION` | 3D 语义层级 | 中 | 确定部署拓扑或允许 `Unknown` 表达 | 待决策 |
-| **B-14** | **`docs/` 247 份的逐份版本未核**（现仅抽样 `UAI-BD-001 v0.3`） | `GAP_SOURCE_DOCUMENT` | 文档 ID 与版本的权威表 | 低 | 批量提取版本并登记 | 待取证 |
+| **B-14** | **`docs/` 247 份的逐份版本未核**（现仅抽样 `UAI-BD-001 v0.3`）→ **已关闭 (2026-12-19 第 17 轮)**：`docs/` 全 **271** `.md` 走查，按**归属文档 ID** 聚合 —— **60 种 ID 全部有版本号（缺失 0）**，ID 別最新版本已登记到来源台账 **§2.2**（`capture` 8 由 `Partial` → `Present`，台账 v10.1 → v10.2）。**口径警示**：`docs/01-requirements/` 等为**分章布局**，版本集中在 `00-document-mgmt.md`，章节文件无版本属设计使然；台账 §2.2.1 已注明「60 种（归属 ID）」与「全文扫描 101 种（含引用）」**不可比较**。实测 271 与旧记 247 的差**未特定**（旧扫描范围未记录），旧数字不溯及改写。**遗留**：17 份文件无任何文档 ID ⇒ **B-35** | — | — | — | **已关闭** |
 | **B-15** | **认知受容实验未做**（v10 要求至少 3 个任务型实验） | `GAP_SOURCE_DOCUMENT` | P6 验收 | 低 | 图集可用后组织人手实验 | 待实施 |
 | **B-16** | **Mock Provider 未实现** → **已关闭 (2026-10-24)**：6 个实现（4 mock + 2 参考实现）落地并附 19 个测试；L9 两个文档链接已修正 | — | — | — | **已关闭** |
 | **B-17** | **远程真实状态不可知**：本轮无网络权限未 `fetch`；本地 `main` 领先 `origin/main` **12** 个提交（2026-12-17 实测 `git rev-list --count origin/main..main` = 12；**`origin/main` 是本地引用，未 `fetch` 核实**，故该数字只证明「本地引用意义上的领先」，不证明远端真实状态） | `GAP_SOURCE_DOCUMENT` | 「未 push」的论证 | 中 | 获得网络权限后 `git fetch --dry-run` 或 `git ls-remote` 核实 | 待取证（远程） |
@@ -41,6 +41,7 @@
 | **B-32** | **MOD-013 段逐条取证后暴露的断言缺口**（2026-12-18 第 15 轮，按 **HEAD 已提交内容**静态取证，详见审计 §7.16）。① **`result` 子命令在 HEAD 不存在**（规格 CASE-122 前置条件为 `uai status <run_id> / uai result <run_id>`；另一会话在途已新增 `cmd_result` / `query_run`，但**未提交，不得据此判定已实现**）；② **CASE-121 请求侧无任何断言** —— `asset_content_ref` / `asset_type=StaticMesh` 由 `main.rs:476-479` ＋ `--type` 缺省 `static_mesh`（`main.rs:103`）实现，但**无测试钉住该缺省**（默认被改成别的值，测试仍绿）；③ CASE-122 六字段**只断言非 null**（`api_cli_integration.rs:241-253`），未断言 `hypotheses` 摘要 / `validation_reports` / `confidence_data` 的形状；④ **CASE-124 规模为 2 个 `.obj`**（规格 10 个），且「不阻塞」无断言；⑤ CASE-121 / 122 / 123 / 124 / 128 **均无变异证据**（仅 CASE-126 有 M-API-1）；⑥ 口径：CASE-128 字面要求覆盖 `UAI-API-001~005`，实现只覆盖 001~004（005 = DCC 预留，COULD / Research-V1+，不在 MVP）；⑦ 本轮取证为**静态阅读 HEAD**，**纯净 HEAD 上的运行结果未取**（工作树含另一会话在途改动，不宜在其上跑） | 规格治理 | MOD-013 断言有效性 / 规格语义保真度 | 中 | 二选一：① 补实现（`result` 子命令）＋ 补断言（请求字段 / 字段形状 / 10 规模 / 不阻塞）＋ 补变异；② 改写规格把这些子句移出 CASE 字面或降级，并在规格中登记偏离（**不得默认已实现**） | 待决策 |
 | **B-33** | **CI 产物上传从未生效**（2026-12-18 第 16 轮读 `.github/workflows/ci.yml` 实证）：`build` job 为 `runs-on: ubuntu-latest`，但 `actions/upload-artifact@v4` 的 `path: target/release/uai-cli.exe`（`:48`）—— Linux 产物名**不带 `.exe`**（`uai-cli/Cargo.toml` 的 `[[bin]] name = "uai-cli"`）⇒ 该文件**必然不存在**；又因 `if-no-files-found: warn`（`:49`），步骤**不失败** ⇒ CI 始终绿，**可交付二进制从未被上传 / 归档**。属「步骤空转却报成功」类失败模式 | 既存缺陷 | 部署与交付事实 | 中 | ① `path` 改为 `target/release/uai-cli`（或 `target/release/uai-cli*`）；② `if-no-files-found` 改 `error`，使其不再静默通过；③ 修后须**实测**产物确实上传（**不得**以「配置看起来对」替代实测）。**已修正（2026-12-18 第 16 轮，本地）**：①② 已落地于 `.github/workflows/ci.yml:45-49`（`path: target/release/uai-cli` ＋ `if-no-files-found: error`；bin 名为 `uai-cli`，见 `uai-cli/Cargo.toml`）。**仍未闭环**：③ **未实测** —— 本机无法触发 GitHub Actions，产物是否真的上传须由一次真实 CI run 证实 | 待取证 |
 | **B-34** | **CI 门禁加固项**（第 16 轮同源取证）：① 全部 cargo 调用**无 `--locked`** ⇒ `Cargo.lock` 的整合性不被校验，CI 可能静默更新 lockfile；② **无依赖安全扫描**（无 `cargo audit` / Dependabot 配置）；③ 全 job **无 `timeout-minutes`**；④ **无 release workflow**（仅 `pull_request` / `push` 到 `main` 触发，无 `schedule`、无 tag 发布流） | 规格治理 | 交付与供应链可信度 | 低 | 逐项拍板是否引入：`--locked`（低成本，建议）／`cargo audit`（引入外部工具，需授权）／`timeout-minutes`／release workflow（涉及发布策略） | 待决策 |
+| **B-35** | **17 份文件无任何文档 ID，无法纳入 ID 级版本治理**（2026-12-19 第 17 轮走查 `docs/` 全 271 `.md` 实证，详见台账 §2.2.4）：15 份属 `docs/13-gemarc-5d-atlas-v9.0/`（v9 图集，已被 v10 取代）、2 份属 `docs/00-project-mgmt/`（`README.md`、`UAI-Self-Review-2026-08-26.md`） | 规格治理 | 文档 ID 与版本的权威表完整性 | 低 | 二选一：① 给这 17 份补文档 ID 并纳入治理；② 明确标记 v9 图集为「历史版本、不纳入治理范围」并登记偏离（**不得**默默留在无 ID 状态） | 待决策 |
 
 ---
 
@@ -55,20 +56,23 @@
 | 待构建 | 2 | B-01、B-06 |
 | 待修正 | 2 | B-07、B-08 |
 | 待投入 | 2 | B-05、B-26 |
-| 待决策 | 9 | B-10、B-12、B-13、B-19、B-28、B-30、B-31、B-32、B-34 |
-| 待取证 | 3 | B-14、B-29、B-33 |
+| 待决策 | 10 | B-10、B-12、B-13、B-19、B-28、B-30、B-31、B-32、B-34、B-35 |
+| 待取证 | 2 | B-29、B-33 |
 | 待取证（远程） | 1 | B-17 |
 | 待实施 | 1 | B-15 |
 | 待确认 | 2 | B-18、B-20 |
 | 部分关闭 | 2 | B-03、B-27 |
-| **已关闭** | **10** | B-02、B-04、B-09、B-11、B-16、B-21、B-22、B-23、B-24、B-25 |
-| **合计** | **34** | B-01 ~ B-34 |
+| **已关闭** | **11** | B-02、B-04、B-09、B-11、B-14、B-16、B-21、B-22、B-23、B-24、B-25 |
+| **合计** | **35** | B-01 ~ B-35 |
 
 > ⚠️ **汇总更正（2026-12-15 第 12 轮）**：此前汇总的「待决策」行**漏计 B-28**
 > （逐条状态列写 `待决策`，汇总未列）—— 属「汇总与明细脱钩」的同类失败模式，
 > 本轮按逐条状态列重算：`待决策` 6 件，`合计` 由 27 更正为 **30**（含本轮新增 B-30）。
 
-**本轮（2026-12-18 第 16 轮）关闭 1 件**：**B-11**（`.github/workflows/ci.yml` 读毕并登记到来源台账 §2.1；`capture` 7 由 `Unknown` → `Present`）。
+**本轮（2026-12-19 第 17 轮）关闭 1 件**：**B-14**（`docs/` 全 271 `.md` 走查，归属文档 ID **60 种全部有版本号、缺失 0**；ID 別最新版本登记到来源台账 §2.2，`capture` 8 由 `Partial` → `Present`，台账 v10.1 → v10.2）。
+**本轮新增 1 件**：**B-35**（17 份文件无任何文档 ID —— 15 份属 v9 图集、2 份属 `00-project-mgmt`，无法纳入 ID 级版本治理）。
+汇总随之更新：`待取证` 3 → **2**、`待决策` 9 → **10**、`已关闭` 10 → **11**、`合计` 34 → **35**（逐条状态列与汇总表逐格对齐）。
+**上一轮（2026-12-18 第 16 轮）关闭 1 件**：**B-11**（`.github/workflows/ci.yml` 读毕并登记到来源台账 §2.1；`capture` 7 由 `Unknown` → `Present`）。
 **本轮新增 2 件**：**B-33**（CI 产物上传从未生效，`ubuntu-latest` + `uai-cli.exe` + `if-no-files-found: warn` ⇒ 空转却报绿）；**B-34**（CI 加固项：`--locked` / 安全扫描 / `timeout-minutes` / release workflow）。
 **本轮修正 1 件（未关闭）**：B-33 的 ①② 已落地（`path: target/release/uai-cli` ＋ `if-no-files-found: error`），但 ③「产物确实上传」**本机无法实测** ⇒ B-33 状态由 `待修正` 转为 **`待取证`**，**不得**记为已关闭。
 汇总随之更新：`待决策` 8 → **9**、`待取证` 3 → **2** → 再 **3**（B-33 转入）、`已关闭` 9 → **10**、`合计` 32 → **34**（逐条状态列与汇总表逐格对齐）。
