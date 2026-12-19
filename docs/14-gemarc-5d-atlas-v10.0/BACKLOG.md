@@ -33,11 +33,12 @@
 | **B-24** | **FBX 导出未实装**（CASE-125 期望产出 `skeleton.fbx`；当前 `--format skeleton` 产出 JSON） | 规格扩展 | 导出格式覆盖度 | 低 | 引入 FBX 写库（或确认 JSON 为 PoC 阶段唯一交付格式并登记偏离） | **已关闭**（2026-12-12 第 10 轮：自写 ASCII FBX 7.4 写出器，**零新依赖**；`--format fbx` 缺省产出 `skeleton.fbx`） |
 | **B-25** | **`insta` snapshot 黄金测试未落地**（CASE-080）→ **已关闭 (2026-12-18 第 14 轮)**：CASE-080 已闭环 —— 复用既有依赖 `serde_json` 产出 pretty JSON 快照，与入库基线 `tests/fixtures/golden/standard_human_arm.snapshot.json` **字节级比对**（详见审计 §7.15）。**前提更正**：本条及第 13 轮审计所记的「`insta` 未授权」**与事实不符** —— `Cargo.toml:47` 早已声明 `insta = { version = "1", features = ["yaml"] }`，且 `uai-core/Cargo.toml:35` 与 `uai-tests/Cargo.toml:22` 均已把它列为 dev-dependency，只是**全仓 `.rs` 0 处使用**。故原处置「用 `insta` 落快照断言」本**无需新增任何 crate**；本轮未改用它，理由是不引入对一条既未使用 dev-dependency 的实际依赖面，**不是**「`insta` 不可用」 | — | — | — | **已关闭** |
 | **B-26** | **3 条结构语法规则不可求值**：`MotionIndependence` / `DeformationContinuity` / `PhysicsOverride`（`uai-core/src/partition.rs` 已显式登记为未实装，权重 0.0 且 `trigger=false`） | `GAP_BUSINESS_DECISION` | 规则集完整度 | 低 | 接入 V1+ 运动 / 形变 / 物理数据后实现评分口径 | 待投入 |
-| **B-27** | **规格声称覆盖、但仓库既无实现也无偏离登记的 CASE 段**：MOD-003（CASE-021~030 Topology Feature Engine）、MOD-008（CASE-071~080 Rig Compiler 四段式 + skin weight + golden snapshot）、MOD-013（CASE-121~124/126/128 CLI submit·status·result·correct·batch-submit + Router/Validator）。独立审核实测：相关组件名全仓库 grep **0 命中** | `GAP_SOURCE_DOCUMENT` | 规格覆盖度声明 | **高** | 二选一：① 补实现 ② 由 Ulysses 决定把这些 CASE 移出 MVP 范围并在规格文档中登记偏离（**不得默认已实现**） | **部分关闭**（2026-12-15 第 12 轮：**MOD-003 段已补实现** —— `uai-core/src/topology_features.rs` 五组件 ＋ `extract_topology`，CASE-021~030 全部有实断言，夹具 8 个。2026-12-16 第 13 轮：**MOD-008 段 CASE-071~079 已补实现** —— `uai-core/src/rig_compiler.rs` 四段式编译链 ＋ `SkeletonExporter` / `SkinningRegionEstimator` / `ConstraintExporter`，变异 M-RC-1~11 **11/11 有牙齿**。2026-12-18 第 14 轮：**MOD-008 段 CASE-080 golden snapshot 已补实现** —— 复用既有依赖 `serde_json` 产出 pretty JSON 快照，与入库基线 `tests/fixtures/golden/standard_human_arm.snapshot.json` 字节级比对，变异 M-GOLD-1~3 **3/3 有牙齿**；至此 MOD-008 段 CASE-071~080 **全部**有实断言。**仍未闭环**：MOD-013 段（CASE-121~124 / 126 / 128）—— 第 9 轮 B-23 已落地 CLI 四子命令，但该段逐条 CASE 与规格的对齐**本轮未取证**，故本条仍**不得**视为关闭） |
+| **B-27** | **规格声称覆盖、但仓库既无实现也无偏离登记的 CASE 段**：MOD-003（CASE-021~030 Topology Feature Engine）、MOD-008（CASE-071~080 Rig Compiler 四段式 + skin weight + golden snapshot）、MOD-013（CASE-121~124/126/128 CLI submit·status·result·correct·batch-submit + Router/Validator）。独立审核实测：相关组件名全仓库 grep **0 命中** | `GAP_SOURCE_DOCUMENT` | 规格覆盖度声明 | **高** | 二选一：① 补实现 ② 由 Ulysses 决定把这些 CASE 移出 MVP 范围并在规格文档中登记偏离（**不得默认已实现**） | **部分关闭**（2026-12-15 第 12 轮：**MOD-003 段已补实现** —— `uai-core/src/topology_features.rs` 五组件 ＋ `extract_topology`，CASE-021~030 全部有实断言，夹具 8 个。2026-12-16 第 13 轮：**MOD-008 段 CASE-071~079 已补实现** —— `uai-core/src/rig_compiler.rs` 四段式编译链 ＋ `SkeletonExporter` / `SkinningRegionEstimator` / `ConstraintExporter`，变异 M-RC-1~11 **11/11 有牙齿**。2026-12-18 第 14 轮：**MOD-008 段 CASE-080 golden snapshot 已补实现** —— 复用既有依赖 `serde_json` 产出 pretty JSON 快照，与入库基线 `tests/fixtures/golden/standard_human_arm.snapshot.json` 字节级比对，变异 M-GOLD-1~3 **3/3 有牙齿**；至此 MOD-008 段 CASE-071~080 **全部**有实断言。**仍未闭环**：MOD-013 段（CASE-121~124 / 126 / 128）—— 2026-12-18 第 15 轮已按 **HEAD 已提交内容**逐条取证（详见审计 §7.16）：CASE-126 **满足**（且有变异证据 M-API-1）、CASE-123 **满足**、CASE-128 **满足但有口径偏离**（规格字面要求覆盖 `UAI-API-001~005`，实现只覆盖 001~004；`UAI-API-005` 为 DCC 预留、需求侧 COULD / Research-V1+、**不在 MVP**）、CASE-121 / 122 / 124 **部分满足**（缺口已拆为 **B-32**）。故本条仍**不得**视为关闭） |
 | **B-28** | **`user_id` 脱敏只覆盖"邮箱形态 / 长度 > 32"**（CASE-106 字面只要求邮箱形态 ⇒ 规格符合）；`artist_001` 这类 id 仍**明文**入库 | 规格治理 | 提交者标识的隐私口径 | 中 | 确认口径：全部 id 一律 `user_<hash>`，或保留现状并登记"短 id 不脱敏"的业务理由 | 待决策 |
 | **B-29** | **FBX 产物的外部可读性未验证**：`UAI-IT-CASE-068` 期望 `skeleton.fbx`「可被外部工具读取（Maya / Blender）」；第 10 轮只保证 ASCII FBX 7.4 六段文本结构与确定性，**本环境无 DCC 工具，未做导入实测** | 规格治理 | 导出产物互操作性 | 中 | 在有 Maya / Blender 的环境做一次导入实测；若导入失败，按实际报错修写出器（**不得以"结构看起来对"替代实测**） | 待取证 |
 | **B-30** | **「区域内部分析失败」缺专用错误码**：第 12 轮 MOD-003 的 `BranchLoopDetector` 在区域无三角形 / 引用未知节点 / 主轴退化时返回错误，当前复用 `UAI-E-9001 InvariantViolation`（语义偏「不变量违反」，且与 `UAI-ERR-002` 的「证据不完整」降级口径不是同一件事） | 规格治理 | 错误码目录完整性 | 低 | 二选一：① 在 `UAI-ERR-001` 新增 2xxx/9xxx 专用码并同步显示格式 ＋ UT；② 确认复用 `UAI-E-9001` 可接受并在目录中登记该复用 | 待决策 |
 | **B-31** | **DSL 无 `axis` / `limits` 语法，MOD-008 只能派生缺省值**：`06-dsl-grammar.md` 的 `joint := "JOINT" joint_type` 不含轴与限位（lexer 亦无数字 token），故第 13 轮 `ConstraintExporter` 的 `axis` / `lower_limit` / `upper_limit` 全部**派生**：轴按关节类型查表（hinge/rotational/fixed → `+Y`、ball → `+Z`、slider → `+X`），限位取 `RangeOfMotion::default_for`。CASE-079 的「limits 符合 DSL 标注」子句因此**只能断言「与 `default_for` 一致」**，而非「与 DSL 标注一致」 | 规格治理 | CASE-079 语义保真度 / DSL 表达力 | 中 | 二选一：① 扩展 DSL 语法支持 joint axis/limits（须改 lexer 数字 token ＋ AST ＋ validator ＋ serializer ＋ EBNF 文档 ＋ 新错误码）；② 确认「按关节类型派生缺省」为 MVP 口径并在规格中改写 CASE-079 表述（**不得**继续声称 limits 来自 DSL 标注） | 待决策 |
+| **B-32** | **MOD-013 段逐条取证后暴露的断言缺口**（2026-12-18 第 15 轮，按 **HEAD 已提交内容**静态取证，详见审计 §7.16）。① **`result` 子命令在 HEAD 不存在**（规格 CASE-122 前置条件为 `uai status <run_id> / uai result <run_id>`；另一会话在途已新增 `cmd_result` / `query_run`，但**未提交，不得据此判定已实现**）；② **CASE-121 请求侧无任何断言** —— `asset_content_ref` / `asset_type=StaticMesh` 由 `main.rs:476-479` ＋ `--type` 缺省 `static_mesh`（`main.rs:103`）实现，但**无测试钉住该缺省**（默认被改成别的值，测试仍绿）；③ CASE-122 六字段**只断言非 null**（`api_cli_integration.rs:241-253`），未断言 `hypotheses` 摘要 / `validation_reports` / `confidence_data` 的形状；④ **CASE-124 规模为 2 个 `.obj`**（规格 10 个），且「不阻塞」无断言；⑤ CASE-121 / 122 / 123 / 124 / 128 **均无变异证据**（仅 CASE-126 有 M-API-1）；⑥ 口径：CASE-128 字面要求覆盖 `UAI-API-001~005`，实现只覆盖 001~004（005 = DCC 预留，COULD / Research-V1+，不在 MVP）；⑦ 本轮取证为**静态阅读 HEAD**，**纯净 HEAD 上的运行结果未取**（工作树含另一会话在途改动，不宜在其上跑） | 规格治理 | MOD-013 断言有效性 / 规格语义保真度 | 中 | 二选一：① 补实现（`result` 子命令）＋ 补断言（请求字段 / 字段形状 / 10 规模 / 不阻塞）＋ 补变异；② 改写规格把这些子句移出 CASE 字面或降级，并在规格中登记偏离（**不得默认已实现**） | 待决策 |
 
 ---
 
@@ -52,22 +53,25 @@
 | 待构建 | 2 | B-01、B-06 |
 | 待修正 | 2 | B-07、B-08 |
 | 待投入 | 2 | B-05、B-26 |
-| 待决策 | 7 | B-10、B-12、B-13、B-19、B-28、B-30、B-31 |
+| 待决策 | 8 | B-10、B-12、B-13、B-19、B-28、B-30、B-31、B-32 |
 | 待取证 | 3 | B-11、B-14、B-29 |
 | 待取证（远程） | 1 | B-17 |
 | 待实施 | 1 | B-15 |
 | 待确认 | 2 | B-18、B-20 |
 | 部分关闭 | 2 | B-03、B-27 |
 | **已关闭** | **9** | B-02、B-04、B-09、B-16、B-21、B-22、B-23、B-24、B-25 |
-| **合计** | **31** | B-01 ~ B-31 |
+| **合计** | **32** | B-01 ~ B-32 |
 
 > ⚠️ **汇总更正（2026-12-15 第 12 轮）**：此前汇总的「待决策」行**漏计 B-28**
 > （逐条状态列写 `待决策`，汇总未列）—— 属「汇总与明细脱钩」的同类失败模式，
 > 本轮按逐条状态列重算：`待决策` 6 件，`合计` 由 27 更正为 **30**（含本轮新增 B-30）。
 
-**本轮（2026-12-18 第 14 轮）关闭 1 件**：**B-25**（CASE-080 golden snapshot 以既有 `serde_json` 落地，字节级比对入库基线；并更正「`insta` 未授权」这一与事实不符的前提）。
-**本轮部分关闭 1 件（推进）**：B-27 的 **MOD-008 段 CASE-080 已补实现** ⇒ MOD-008 段 CASE-071~080 全部有实断言；B-27 因 **MOD-013 段本轮未取证**仍为「部分关闭」。
-汇总随之更新：`待取证` 4 → **3** 件，`已关闭` 8 → **9** 件，`合计` 维持 **31**（逐条状态列与汇总表逐格对齐）。
+**本轮（2026-12-18 第 15 轮）新增 1 件**：**B-32**（MOD-013 段按 HEAD 逐条取证后暴露的断言缺口：`result` 子命令缺失、CASE-121 请求字段无断言、CASE-122 字段仅断言非 null、CASE-124 规模 2≠10 且「不阻塞」无断言、五条 CASE 无变异证据、CASE-128 的 `UAI-API-005` 口径差、纯净 HEAD 运行证据未取）。
+**本轮部分关闭 1 件（取证推进）**：B-27 的 **MOD-013 段已取证** —— CASE-126 / 123 满足，CASE-128 满足但有口径偏离，CASE-121 / 122 / 124 部分满足 ⇒ B-27 仍为「部分关闭」。
+汇总随之更新：`待决策` 7 → **8** 件，`合计` 31 → **32**（逐条状态列与汇总表逐格对齐）。
+**上一轮（2026-12-18 第 14 轮）关闭 1 件**：**B-25**（CASE-080 golden snapshot 以既有 `serde_json` 落地，字节级比对入库基线；并更正「`insta` 未授权」这一与事实不符的前提）。
+**上一轮部分关闭 1 件（推进）**：B-27 的 **MOD-008 段 CASE-080 已补实现** ⇒ MOD-008 段 CASE-071~080 全部有实断言；B-27 因 MOD-013 段未取证仍为「部分关闭」。
+汇总随之更新（第 14 轮）：`待取证` 4 → **3** 件，`已关闭` 8 → **9** 件，`合计` 维持 **31**。
 **上一轮（2026-12-16 第 13 轮）部分关闭 1 件（推进）**：B-27 的 **MOD-008 段 CASE-071~079 已补实现**（`uai-core/src/rig_compiler.rs`）；CASE-080 golden 仍依赖 B-25，故 B-27 仍为「部分关闭」。
 **上一轮新增 1 件**：B-31（DSL 无 `axis` / `limits` 语法 ⇒ `ConstraintExporter` 只能派生缺省值）。
 汇总随之更新（第 13 轮）：`待决策` 6 → **7** 件，`合计` 30 → **31**（逐条状态列与汇总表逐格对齐）。

@@ -1322,3 +1322,40 @@ BACKLOG B-22 原要求「在 `uai-core` 落地 `From` 转换」。**实测不可
 - `BACKLOG.md`：**B-25 关闭**（并更正「`insta` 未授权」这一与事实不符的前提）；
   **B-27 推进**（MOD-008 段 CASE-071~080 全段闭环；因 MOD-013 段本轮未取证，仍为部分关闭）；
   汇总 `待取证` 4 → **3**、`已关闭` 8 → **9**、`合计` 维持 **31**（逐条状态列与汇总表已逐格复核）。
+
+---
+
+### 7.16 第 15 轮 B-27（MOD-013 段逐条取证，2026-12-18）
+
+> 本轮**无代码变更**，只做取证与台账。判定对象是 **HEAD 已提交内容**
+> （`git show HEAD:<path>`），**不是**工作树 —— 工作树含另一会话的在途改动，
+> 拿它判定会把未提交内容误算作「已实现」。
+>
+> 过程记录：原计划由独立 `verifier` 子代理取证，该子代理因 **Token Plan 用量上限**中断
+> （已产出部分结论：HEAD 的 `api.rs` 具备 `RequestSchemaValidator` / `RequestRouter` /
+> `RunStore` 且有多条以 CASE 命名的测试；CLI 无 `result` 子命令；审计 §7.10 记有 MOD-013 的 4 条变异）。
+> 本节结论由 Mavis 接手**静态阅读 HEAD** 完成，**未运行 cargo**（不干扰其他会话）。
+
+#### 7.16.1 逐条判定（HEAD）
+
+| CASE | 判定 | 实现落点（HEAD） | 断言落点（HEAD） | 未满足子句 / 缺口 | 变异证据 |
+|---|---|---|---|---|---|
+| 121 | **部分满足** | `uai-cli/src/main.rs:467-498` `cmd_submit`；`--type` 缺省 `static_mesh`（`main.rs:103`）；`uai-core/src/api.rs:528` `RunStore::submit` | CLI `uai-cli/tests/api_cli_integration.rs:100`；域层 `api.rs:951` | **请求侧无任何断言**：规格期望「请求字段 `asset_content_ref`、`asset_type=StaticMesh`」，实现由 `main.rs:476-479` ＋ 缺省值给出，但**无测试钉住该缺省** —— 默认被改成别的值，测试仍绿 | 仅 `run_id` 确定性有（M-API-3）；`status` / `run_id` 断言无 |
+| 122 | **部分满足** | `main.rs:501` `cmd_status`；`api.rs:628` `RunStore::status` | CLI `api_cli_integration.rs:220`（六字段非 null ＋ `LlmDegraded` 标出）；域层 `api.rs:1008` | ① **`result` 子命令在 HEAD 不存在**（规格前置条件为 `uai status <run_id>` / `uai result <run_id>`）；② 六字段**只断言非 null**，未断言 `hypotheses` 摘要 / `validation_reports` / `confidence_data` 的形状 | 无 |
+| 123 | **满足** | `main.rs:562` `cmd_correct`；`api.rs:686` `RunStore::correct` | CLI `api_cli_integration.rs:288`（`correction_id` 带 `cor_` 前缀 ＋ `accepted = true`）；域层 `api.rs:1095` | —（实现另带 `reason-tag` / `reason-text` / `by` / `now`，不与规格冲突） | 无 |
+| 124 | **部分满足** | `main.rs:605` `cmd_batch_submit`；`api.rs:612` `RunStore::batch_submit` | CLI `api_cli_integration.rs:408`（只提交 `.obj` ＋ 每项带 `run_id` ＋ 顺序确定）；域层 `api.rs:1217` | ① 规格规模为 **10 个 `.obj`**，测试用 **2 个 `.obj` ＋ 1 个非 `.obj`**；② 规格「不阻塞」**无断言** | 无 |
+| 126 | **满足** | `api.rs:267-322` `RequestSchemaValidator`（`validate_submit` / `validate_status` / `validate_correct`） | `api.rs:800`（`field = "asset_type"`、`reason = "required"`、`UAI-E-1021`）、`api.rs:820`（空 ref 在 IO 前被拒）、`api.rs:839`（**校验失败不创建 run** ＝「不进入内部模块」）；CLI `api_cli_integration.rs:189` | — | **有**（第三组 M-API-1：删除 `asset_type` 必填校验 ⇒ 2 RED） |
+| 128 | **满足（有口径偏离）** | `api.rs:373` `ROUTE_TABLE`（**静态 1:1**，4 项）＋ `api.rs:389` `RequestRouter`（纯查表，无业务逻辑） | `api.rs:900`（映射 1:1）、`api.rs:921`（`submit` → `Func001Ingestion`）、`api.rs:930`（每个 `ApiId` 均可解析） | 规格「覆盖需求 `UAI-API-001~005`」，实现只覆盖 **001~004**；`UAI-API-005` 为 **DCC 集成预留**，需求侧 **COULD / Research-V1+、不在 MVP**（`01-requirements/35-api-integration-requirements.md:16`）⇒ 属**规格字面与 MVP 范围的口径差**，不是实现缺口 | 无 |
+
+#### 7.16.2 结论
+
+1. **B-27 仍不得关闭**：MOD-013 段 6 条中 2 条满足、1 条满足但有口径偏离、3 条部分满足。
+2. 缺口已拆为 **B-32**（`待决策`）：`result` 子命令缺失、CASE-121 请求字段无断言、
+   CASE-122 字段仅非 null、CASE-124 规模 2≠10 且「不阻塞」无断言、五条 CASE 无变异证据、
+   CASE-128 的 `UAI-API-005` 口径差。
+3. **在途改动不得计入**：另一会话工作树中已出现 `cmd_result` / `query_run` /
+   `ProcessingRunRecord`（正落在 CASE-122 的 `result` 缺口方向），但**未提交**，
+   本轮**不判定其为已实现、不提交对方文件**。
+4. **本轮取证边界（诚实登记）**：判定基于**静态阅读 HEAD**，**纯净 HEAD 上的运行结果未取** ——
+   当前工作树含对方在途改动，不宜在其上跑测试来代表 HEAD。该限制已写入 B-32 第 ⑦ 条。
+5. **未新增变异**：本轮无代码变更，故 §17.1.2 累计不变（仍为 **52 条 ＝ 有牙齿 48 ／ 空转 4**）。
