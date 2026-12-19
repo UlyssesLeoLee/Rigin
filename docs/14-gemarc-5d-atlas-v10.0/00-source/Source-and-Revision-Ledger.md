@@ -1,6 +1,6 @@
 # §00-1. 出典台帳 (Source and Revision Ledger)
 
-> 📄 **文档 ID**: `G5D10-SRC-001` ｜ **版本**: v10.0 ｜ **作成日**: 2026-10-22 ｜ **作者**: Mavis
+> 📄 **文档 ID**: `G5D10-SRC-001` ｜ **版本**: v10.1 ｜ **作成日**: 2026-10-22（v10.0）／ 最終改訂 2026-12-18 ｜ **作者**: Mavis
 > 📑 **所属**: Universal GemArc 5D Design Atlas v10.0 设计资料集
 > ⬅️ [README](../README.md) ｜ ➡️ [0D 存在性判定](0D-Existence-Assessment.md)
 
@@ -11,6 +11,7 @@
 | 版本 | 日付 | 変更内容 | 作成者 |
 |---|---|---|---|
 | v10.0 | 2026-10-22 | 初版発行。Rigin を唯一の primary 出典として登録し、v10 `capture` 8 項の達成状況を判定 | Mavis |
+| v10.1 | 2026-12-18 | `capture` 7（デプロイ設定）を **Unknown → Present** に更新：`.github/workflows/ci.yml` を読了し CI 事実を §2.1 に登記（BACKLOG **B-11** の処置「読了して出典台帳に登記」を実行）。併せて CI 欠陥を **B-33** / **B-34** として登録。**他の capture 項は v10.0 時点のまま**（遡及改変しない） | Mavis |
 
 ## 0.2 承認体系
 
@@ -73,10 +74,40 @@ v10 が要求する取得項目について、**実際に採れたか**だけを
 | 4 | ソースパスおよび行番号 | **Present** | 全 13 `.rs` のファイル名・総行数・`pub` 項目行番号・`#[test]` 件数を取得 |
 | 5 | インターフェースと DB Schema | **Unknown** | DB 系 crate 依存・schema ファイル・マイグレーションのいずれもリポジトリに存在しない。**Absent ではなく Unknown** |
 | 6 | テスト／実行トレース | **Present** | **実行済み**（§4）。`cargo 1.98.0` は PATH 外の固定パスに存在し、`cargo test --workspace --offline` の trace を取得（51 passed / 0 failed / 9 ignored） |
-| 7 | デプロイ設定 | **Unknown** | `docs/05-deployment/` に設計文書は存在するが、`.github/` 配下の内容は本輪で未読。**本資料では未取得と記載する** |
+| 7 | デプロイ設定 | **Present**（2026-12-18 実測） | `.github/workflows/ci.yml`（**唯一の CI 定義**）を読了し、CI 事実を **§2.1** に登記。v10.0 時点では `.github/` 未読のため `Unknown` だった（BACKLOG **B-11** の処置を実行） |
 | 8 | 設計ファイル版 | **Partial** | `docs/` は 247 ファイル・72 の `UAI-*` ID を確認。版の正は個別確認が必要（サンプリングで `UAI-BD-001 v0.3` を確認） |
 
-**取得率**：Present 4 / Partial 2 / Unknown 2（8 項目中）。
+**取得率**：Present **5** / Partial 2 / Unknown **1**（8 項目中）。v10.0 時点の 4 / 2 / 2 から、項目 7 のみ Present へ更新。
+
+## 2.1 CI 事実（`.github/workflows/ci.yml` 読了、2026-12-18 実測）
+
+本リポジトリの CI 定義は **`.github/workflows/ci.yml` の 1 ファイルのみ**（`.github/` 配下に他の workflow は存在しない）。
+
+| 項目 | 実測 |
+|---|---|
+| トリガ | `pull_request`（`branches: [main]`）／ `push`（`branches: [main]`）。**schedule / release トリガなし** |
+| 環境変数 | `CARGO_TERM_COLOR: always` ／ **`RUSTFLAGS: "-D warnings"`** ／ `RUST_BACKTRACE: "1"` |
+| ツールチェーン | `dtolnay/rust-toolchain@1.98.0`（`lint` job のみ `components: rustfmt, clippy`）。**本機実測 `rustc 1.98.0` / `cargo 1.98.0` と一致** |
+| キャッシュ | `Swatinem/rust-cache@v2`（全 3 job） |
+| job `lint` | `cargo fmt --all -- --check`（`:24`）／ `cargo clippy --all-targets --all-features -- -D warnings`（`:25`） |
+| job `test` | `cargo test --all-features --no-fail-fast`（`:34`）／ `cargo test --doc`（`:35`） |
+| job `build` | `cargo build --release --workspace`（`:44`）＋ `actions/upload-artifact@v4`（`:45-49`） |
+| 実行 OS | 全 job `ubuntu-latest` |
+
+**門禁の対応関係**：設計文書が主張する「CI 門禁 5 条」は上記と**一致する**（fmt / clippy / test / doc / release build）。
+
+**⚠️ 読了で判明した欠陥（BACKLOG 登録済み）**：
+
+1. **B-33（成果物アップロードが一度も機能していない）**：`runs-on: ubuntu-latest` なのに
+   `path: target/release/uai-cli.exe`（`:48`）を指定。Linux 成果物名に `.exe` は付かず
+   （`uai-cli/Cargo.toml` の `[[bin]] name = "uai-cli"`）、当該ファイルは**必ず存在しない**。
+   さらに `if-no-files-found: warn`（`:49`）によりステップは**失敗しない** ⇒
+   CI は緑のまま、**成果物は一度もアップロードされない**。
+   **2026-12-18 修正（①②）**：`path: target/release/uai-cli` ＋ `if-no-files-found: error`。
+   **③ 実測は未実施**（本機では GitHub Actions を起動できない）⇒ B-33 は `待取证` のまま。
+2. **B-34（門禁の加固項目）**：`--locked` 不在（`Cargo.lock` の整合を検証しない）／
+   依存セキュリティスキャン不在（`cargo audit` 等なし）／`timeout-minutes` 未設定／
+   release workflow 不在。
 
 ## 3. 規模の実測（設計 vs 実装）
 

@@ -1359,3 +1359,69 @@ BACKLOG B-22 原要求「在 `uai-core` 落地 `From` 转换」。**实测不可
 4. **本轮取证边界（诚实登记）**：判定基于**静态阅读 HEAD**，**纯净 HEAD 上的运行结果未取** ——
    当前工作树含对方在途改动，不宜在其上跑测试来代表 HEAD。该限制已写入 B-32 第 ⑦ 条。
 5. **未新增变异**：本轮无代码变更，故 §17.1.2 累计不变（仍为 **52 条 ＝ 有牙齿 48 ／ 空转 4**）。
+
+---
+
+### 7.17 第 16 轮 B-11（`.github/` CI 配置取证 ＋ CI 语义门禁复跑，2026-12-18）
+
+> 本轮**无 Rust 代码变更**；唯一改动是 **CI 配置 1 处**（B-33 的 ①② 修复，见 §7.17.2）。
+> B-11 的处置是「读取并登记到来源台账」—— 台账即
+> `docs/14-gemarc-5d-atlas-v10.0/00-source/Source-and-Revision-Ledger.md`，
+> 其 `capture` 第 7 项（デプロイ設定）此前为 `Unknown`（「`.github/` 配下は本輪で未読」）。
+> 本轮读毕并登记（台账 v10.0 → **v10.1**，新增 **§2.1 CI 事実**）。
+
+#### 7.17.1 CI 事实（唯一 CI 定义 `.github/workflows/ci.yml`，49 行）
+
+| 项 | 实测 |
+|---|---|
+| 文件 | `.github/workflows/ci.yml` —— **`.github/` 下唯一文件**，无其他 workflow |
+| 触发 | `pull_request` / `push`，均限 `branches: [main]`；**无 `schedule`、无 tag / release 触发** |
+| env | `CARGO_TERM_COLOR: always`、**`RUSTFLAGS: "-D warnings"`**、`RUST_BACKTRACE: "1"` |
+| 工具链 | `dtolnay/rust-toolchain@1.98.0`（`lint` job 另加 `components: rustfmt, clippy`） |
+| 缓存 | `Swatinem/rust-cache@v2`（全部 3 个 job） |
+| `lint` | `cargo fmt --all -- --check`（`:24`）／ `cargo clippy --all-targets --all-features -- -D warnings`（`:25`） |
+| `test` | `cargo test --all-features --no-fail-fast`（`:34`）／ `cargo test --doc`（`:35`） |
+| `build` | `cargo build --release --workspace`（`:44`）＋ `actions/upload-artifact@v4`（`:45-49`） |
+| OS | 全部 job `ubuntu-latest` |
+
+**门禁对应关系**：文档一直声称的「CI 门禁 5 条」与实配置**逐条一致**（fmt / clippy / test / doc / release build）。
+**工具链一致**：CI 固定 `1.98.0`，本机实测 `rustc 1.98.0 (88d9e12ae 2026-08-18)` / `cargo 1.98.0` ——
+与追踪矩阵 §17.1.1 记载的 `cargo/rustc 1.98.0` **一致**，无漂移。
+
+#### 7.17.2 读出的缺陷
+
+1. **B-33（待修正）：产物上传从未生效**。`build` job 跑在 `ubuntu-latest`，但
+   `upload-artifact` 的 `path: target/release/uai-cli.exe`（`:48`）—— Linux 产物名**不带 `.exe`**
+   （`uai-cli/Cargo.toml` 的 `[[bin]] name = "uai-cli"`）⇒ 该路径**必然不存在**；
+   又因 `if-no-files-found: warn`（`:49`），步骤**不失败** ⇒ **CI 始终绿，可交付二进制从未被上传**。
+   属「步骤空转却报成功」类失败模式（与本仓其它轮次发现的「绿色 ≠ 已验证」同型）。
+   **本轮已修 ①②**（`.github/workflows/ci.yml:45-49`）：`path: target/release/uai-cli`
+   ＋ `if-no-files-found: error` —— 后者使「产物不存在」从此**必然使 CI 变红**，
+   不再静默通过。**③ 未实测**：本机无法触发 GitHub Actions，产物是否真的上传须由一次真实
+   CI run 证实 ⇒ B-33 状态为 `待取证`，**不得**记为已关闭。
+2. **B-34（待决策）：门禁加固项** —— 全部 cargo 调用**无 `--locked`**（`Cargo.lock` 整合性不被校验，
+   CI 可能静默更新 lockfile）／**无依赖安全扫描**（无 `cargo audit`、无 Dependabot）／
+   全 job **无 `timeout-minutes`**／**无 release workflow**。
+
+#### 7.17.3 CI 语义门禁复跑（补上此前缺口）
+
+此前各轮跑 `cargo test` 时**未设 `RUSTFLAGS`**，而 CI 是 env 级 `RUSTFLAGS: "-D warnings"` ——
+即 CI 的 rustc 层面比本地更严。本轮按 CI 语义补跑：
+
+| 步骤（`RUSTFLAGS=-D warnings`） | 结果 |
+|---|---|
+| `cargo test --all-features --no-fail-fast` | **exit 0**，**317 passed / 0 failed / 0 ignored**（`uai-core` 255 / `uai-cli` 33（8＋15＋10）/ `uai-mock-providers` 20 / `uai-tests` 8（3＋5）/ doctest 1） |
+| `cargo build --release --workspace` | **exit 0** |
+
+> ⚠️ 上述是在**当前工作树**（含另一会话在途改动）上的实测，**不代表纯净 HEAD**。
+> 门禁 2（clippy）仍因对方在途 `pipeline.rs:222 too_many_lines` 无法变绿，本轮未变。
+
+#### 7.17.4 文档同步
+
+- `00-source/Source-and-Revision-Ledger.md`：版本 v10.0 → **v10.1**；`capture` 7 由 `Unknown` → **`Present`**；
+  新增 **§2.1 CI 事実**（含 B-33 / B-34 摘要）；取得率 4/2/2 → **5/2/1**。**其余 capture 项保持 v10.0 原值，不溯及改写。**
+- `BACKLOG.md`：**B-11 关闭**；新增 **B-33**（已修 ①②，③ 待 CI 实测 ⇒ `待取证`）、**B-34**（待决策）；
+  汇总 `待决策` 8 → **9**、`待取证` 3 → **2** → **3**（B-33 转入）、`已关闭` 9 → **10**、`合计` 32 → **34**
+  （已用脚本按逐条状态列重算，与汇总表逐格对齐）。
+- `.github/workflows/ci.yml`：B-33 的 ①② 修复（`path` / `if-no-files-found`），**本轮唯一非文档改动**。
+- `17-traceability-matrix.md`：本轮无 Rust 代码变更、无新增变异，**未改动**。

@@ -17,7 +17,7 @@
 | **B-08** | **全仓无实现状态标注**（[A-08](ADVERSARIAL_AUDIT.md)） | `GAP_SOURCE_DOCUMENT` | 文档可信度 | 中 | 引入状态列或附属判定表 | 待修正 |
 | **B-09** | **注释与代码漂移** → **已关闭 (2026-10-24)**：4 个 Provider 的 trait 定义与 mock 实现已落地，注释与代码一致（`uai-core/src/providers.rs`、`uai-mock-providers/src/lib.rs`） | — | — | — | **已关闭** |
 | **B-10** | **DB Schema 既无实现也无源码** | `GAP_SOURCE_DOCUMENT` | ER 图、数据契约 | 中 | 提供 schema 或确认不需要 | 待决策 |
-| **B-11** | **`.github/` CI 配置本轮未读取** | `GAP_SOURCE_DOCUMENT` | 部署与 CI 事实 | 中 | 读取并登记到来源台账 | 待取证 |
+| **B-11** | **`.github/` CI 配置本轮未读取** → **已关闭 (2026-12-18 第 16 轮)**：唯一 CI 定义 `.github/workflows/ci.yml` 已读；「CI 门禁 5 条」与实配置**逐条一致**（fmt `:24` / clippy `:25` / test `:34` / doc `:35` / release `:44`）；工具链 `dtolnay/rust-toolchain@1.98.0` 与本机实测 `rustc 1.98.0` / `cargo 1.98.0` **一致**。事实已登记到来源台账 `00-source/Source-and-Revision-Ledger.md` **§2.1**（`capture` 7 由 `Unknown` → **`Present`**，台账 v10.0 → v10.1）。读出 2 项缺陷 ⇒ **B-33** / **B-34** | — | — | — | **已关闭** |
 | **B-12** | **NFR 目标值未定** | `GAP_BUSINESS_DECISION` | 性能/可用性/安全验收 | 中 | 由 Ulysses 给出目标或指定 TBD 负责人 | 待决策 |
 | **B-13** | **运行拓扑未定**（3D 楼宇/楼层投影依据） | `GAP_BUSINESS_DECISION` | 3D 语义层级 | 中 | 确定部署拓扑或允许 `Unknown` 表达 | 待决策 |
 | **B-14** | **`docs/` 247 份的逐份版本未核**（现仅抽样 `UAI-BD-001 v0.3`） | `GAP_SOURCE_DOCUMENT` | 文档 ID 与版本的权威表 | 低 | 批量提取版本并登记 | 待取证 |
@@ -39,6 +39,8 @@
 | **B-30** | **「区域内部分析失败」缺专用错误码**：第 12 轮 MOD-003 的 `BranchLoopDetector` 在区域无三角形 / 引用未知节点 / 主轴退化时返回错误，当前复用 `UAI-E-9001 InvariantViolation`（语义偏「不变量违反」，且与 `UAI-ERR-002` 的「证据不完整」降级口径不是同一件事） | 规格治理 | 错误码目录完整性 | 低 | 二选一：① 在 `UAI-ERR-001` 新增 2xxx/9xxx 专用码并同步显示格式 ＋ UT；② 确认复用 `UAI-E-9001` 可接受并在目录中登记该复用 | 待决策 |
 | **B-31** | **DSL 无 `axis` / `limits` 语法，MOD-008 只能派生缺省值**：`06-dsl-grammar.md` 的 `joint := "JOINT" joint_type` 不含轴与限位（lexer 亦无数字 token），故第 13 轮 `ConstraintExporter` 的 `axis` / `lower_limit` / `upper_limit` 全部**派生**：轴按关节类型查表（hinge/rotational/fixed → `+Y`、ball → `+Z`、slider → `+X`），限位取 `RangeOfMotion::default_for`。CASE-079 的「limits 符合 DSL 标注」子句因此**只能断言「与 `default_for` 一致」**，而非「与 DSL 标注一致」 | 规格治理 | CASE-079 语义保真度 / DSL 表达力 | 中 | 二选一：① 扩展 DSL 语法支持 joint axis/limits（须改 lexer 数字 token ＋ AST ＋ validator ＋ serializer ＋ EBNF 文档 ＋ 新错误码）；② 确认「按关节类型派生缺省」为 MVP 口径并在规格中改写 CASE-079 表述（**不得**继续声称 limits 来自 DSL 标注） | 待决策 |
 | **B-32** | **MOD-013 段逐条取证后暴露的断言缺口**（2026-12-18 第 15 轮，按 **HEAD 已提交内容**静态取证，详见审计 §7.16）。① **`result` 子命令在 HEAD 不存在**（规格 CASE-122 前置条件为 `uai status <run_id> / uai result <run_id>`；另一会话在途已新增 `cmd_result` / `query_run`，但**未提交，不得据此判定已实现**）；② **CASE-121 请求侧无任何断言** —— `asset_content_ref` / `asset_type=StaticMesh` 由 `main.rs:476-479` ＋ `--type` 缺省 `static_mesh`（`main.rs:103`）实现，但**无测试钉住该缺省**（默认被改成别的值，测试仍绿）；③ CASE-122 六字段**只断言非 null**（`api_cli_integration.rs:241-253`），未断言 `hypotheses` 摘要 / `validation_reports` / `confidence_data` 的形状；④ **CASE-124 规模为 2 个 `.obj`**（规格 10 个），且「不阻塞」无断言；⑤ CASE-121 / 122 / 123 / 124 / 128 **均无变异证据**（仅 CASE-126 有 M-API-1）；⑥ 口径：CASE-128 字面要求覆盖 `UAI-API-001~005`，实现只覆盖 001~004（005 = DCC 预留，COULD / Research-V1+，不在 MVP）；⑦ 本轮取证为**静态阅读 HEAD**，**纯净 HEAD 上的运行结果未取**（工作树含另一会话在途改动，不宜在其上跑） | 规格治理 | MOD-013 断言有效性 / 规格语义保真度 | 中 | 二选一：① 补实现（`result` 子命令）＋ 补断言（请求字段 / 字段形状 / 10 规模 / 不阻塞）＋ 补变异；② 改写规格把这些子句移出 CASE 字面或降级，并在规格中登记偏离（**不得默认已实现**） | 待决策 |
+| **B-33** | **CI 产物上传从未生效**（2026-12-18 第 16 轮读 `.github/workflows/ci.yml` 实证）：`build` job 为 `runs-on: ubuntu-latest`，但 `actions/upload-artifact@v4` 的 `path: target/release/uai-cli.exe`（`:48`）—— Linux 产物名**不带 `.exe`**（`uai-cli/Cargo.toml` 的 `[[bin]] name = "uai-cli"`）⇒ 该文件**必然不存在**；又因 `if-no-files-found: warn`（`:49`），步骤**不失败** ⇒ CI 始终绿，**可交付二进制从未被上传 / 归档**。属「步骤空转却报成功」类失败模式 | 既存缺陷 | 部署与交付事实 | 中 | ① `path` 改为 `target/release/uai-cli`（或 `target/release/uai-cli*`）；② `if-no-files-found` 改 `error`，使其不再静默通过；③ 修后须**实测**产物确实上传（**不得**以「配置看起来对」替代实测）。**已修正（2026-12-18 第 16 轮，本地）**：①② 已落地于 `.github/workflows/ci.yml:45-49`（`path: target/release/uai-cli` ＋ `if-no-files-found: error`；bin 名为 `uai-cli`，见 `uai-cli/Cargo.toml`）。**仍未闭环**：③ **未实测** —— 本机无法触发 GitHub Actions，产物是否真的上传须由一次真实 CI run 证实 | 待取证 |
+| **B-34** | **CI 门禁加固项**（第 16 轮同源取证）：① 全部 cargo 调用**无 `--locked`** ⇒ `Cargo.lock` 的整合性不被校验，CI 可能静默更新 lockfile；② **无依赖安全扫描**（无 `cargo audit` / Dependabot 配置）；③ 全 job **无 `timeout-minutes`**；④ **无 release workflow**（仅 `pull_request` / `push` 到 `main` 触发，无 `schedule`、无 tag 发布流） | 规格治理 | 交付与供应链可信度 | 低 | 逐项拍板是否引入：`--locked`（低成本，建议）／`cargo audit`（引入外部工具，需授权）／`timeout-minutes`／release workflow（涉及发布策略） | 待决策 |
 
 ---
 
@@ -53,20 +55,24 @@
 | 待构建 | 2 | B-01、B-06 |
 | 待修正 | 2 | B-07、B-08 |
 | 待投入 | 2 | B-05、B-26 |
-| 待决策 | 8 | B-10、B-12、B-13、B-19、B-28、B-30、B-31、B-32 |
-| 待取证 | 3 | B-11、B-14、B-29 |
+| 待决策 | 9 | B-10、B-12、B-13、B-19、B-28、B-30、B-31、B-32、B-34 |
+| 待取证 | 3 | B-14、B-29、B-33 |
 | 待取证（远程） | 1 | B-17 |
 | 待实施 | 1 | B-15 |
 | 待确认 | 2 | B-18、B-20 |
 | 部分关闭 | 2 | B-03、B-27 |
-| **已关闭** | **9** | B-02、B-04、B-09、B-16、B-21、B-22、B-23、B-24、B-25 |
-| **合计** | **32** | B-01 ~ B-32 |
+| **已关闭** | **10** | B-02、B-04、B-09、B-11、B-16、B-21、B-22、B-23、B-24、B-25 |
+| **合计** | **34** | B-01 ~ B-34 |
 
 > ⚠️ **汇总更正（2026-12-15 第 12 轮）**：此前汇总的「待决策」行**漏计 B-28**
 > （逐条状态列写 `待决策`，汇总未列）—— 属「汇总与明细脱钩」的同类失败模式，
 > 本轮按逐条状态列重算：`待决策` 6 件，`合计` 由 27 更正为 **30**（含本轮新增 B-30）。
 
-**本轮（2026-12-18 第 15 轮）新增 1 件**：**B-32**（MOD-013 段按 HEAD 逐条取证后暴露的断言缺口：`result` 子命令缺失、CASE-121 请求字段无断言、CASE-122 字段仅断言非 null、CASE-124 规模 2≠10 且「不阻塞」无断言、五条 CASE 无变异证据、CASE-128 的 `UAI-API-005` 口径差、纯净 HEAD 运行证据未取）。
+**本轮（2026-12-18 第 16 轮）关闭 1 件**：**B-11**（`.github/workflows/ci.yml` 读毕并登记到来源台账 §2.1；`capture` 7 由 `Unknown` → `Present`）。
+**本轮新增 2 件**：**B-33**（CI 产物上传从未生效，`ubuntu-latest` + `uai-cli.exe` + `if-no-files-found: warn` ⇒ 空转却报绿）；**B-34**（CI 加固项：`--locked` / 安全扫描 / `timeout-minutes` / release workflow）。
+**本轮修正 1 件（未关闭）**：B-33 的 ①② 已落地（`path: target/release/uai-cli` ＋ `if-no-files-found: error`），但 ③「产物确实上传」**本机无法实测** ⇒ B-33 状态由 `待修正` 转为 **`待取证`**，**不得**记为已关闭。
+汇总随之更新：`待决策` 8 → **9**、`待取证` 3 → **2** → 再 **3**（B-33 转入）、`已关闭` 9 → **10**、`合计` 32 → **34**（逐条状态列与汇总表逐格对齐）。
+**上一轮（2026-12-18 第 15 轮）新增 1 件**：**B-32**（MOD-013 段按 HEAD 逐条取证后暴露的断言缺口：`result` 子命令缺失、CASE-121 请求字段无断言、CASE-122 字段仅断言非 null、CASE-124 规模 2≠10 且「不阻塞」无断言、五条 CASE 无变异证据、CASE-128 的 `UAI-API-005` 口径差、纯净 HEAD 运行证据未取）。
 **本轮部分关闭 1 件（取证推进）**：B-27 的 **MOD-013 段已取证** —— CASE-126 / 123 满足，CASE-128 满足但有口径偏离，CASE-121 / 122 / 124 部分满足 ⇒ B-27 仍为「部分关闭」。
 汇总随之更新：`待决策` 7 → **8** 件，`合计` 31 → **32**（逐条状态列与汇总表逐格对齐）。
 **上一轮（2026-12-18 第 14 轮）关闭 1 件**：**B-25**（CASE-080 golden snapshot 以既有 `serde_json` 落地，字节级比对入库基线；并更正「`insta` 未授权」这一与事实不符的前提）。
