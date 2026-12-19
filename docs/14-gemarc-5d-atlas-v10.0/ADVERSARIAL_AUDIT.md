@@ -1528,3 +1528,50 @@ ID 別最新版本全表见台账 **§2.2.3**（60 行）。分布（按扫描�
 - `00-source/Source-and-Revision-Ledger.md`：本轮未改（§1 的 HEAD / 提交日为 v10.0 快照，
   **不溯及改写**；远端事实属 B-17 范畴，已登记于 BACKLOG 与本节）。
 - `17-traceability-matrix.md`：本轮无代码变更、无新增变异，**未改动**。
+
+---
+
+### 7.20 第 19 轮 B-07 / B-08（实现状态标注取证 ＋ §17.1 stale 更正，2026-12-19）
+
+> 本轮**无代码变更、无 ref 改动、无新增变异**。起因：第 18 轮收尾后复查 BACKLOG「待修正」桶
+> （B-07 / B-08），两条的前提均出自早期轮次的 A-05 / A-08，**可能已与当前仓库事实不符** —— 故本轮先取证再判定。
+
+#### 7.20.1 实测
+
+| 项 | 实测 |
+|---|---|
+| §17.1 是否存在 | **存在**：`17-traceability-matrix.md:38` §17.1「実装状態列」（2026-10-24 追加 / 2026-12-03 第 7 轮回填），**16 行**（判定语 ＋ `path:line` 依据 ＋ §17.1.2 变异证据） |
+| §17 主表设计 ID 家族 | **9 家族**：`ARC` / `FUNC` / `IF` / `NFR` / `DATA` / `DSL` / `RUST` / `RISK` / `ERR`（主表 **23 数据行**） |
+| §17.1 覆盖家族 | **4 家族**：`FUNC`（001~013）／`ERR`（001〜003）／`DATA`（001〜004）／`API`（001〜005） |
+| **未覆盖家族** | **6 家族**：`ARC` / `IF` / `NFR` / `RUST` / `RISK` / `DSL` |
+| `FUNC-012` 逆方向 | §17.1 **有** `UAI-BD-FUNC-012` 行；§17 主表 23 数据行中 **0 命中** ⇒ 违反 §17.1.3「设计 ID 增删须同时更新两表」 |
+| 键口径 | §17.1 表头为「設計 ID」，但行 `UAI-API-001〜005` 是**需求 ID**；§17 主表明示 `UAI-API-005`「本文档未设计具体接口（仅需求侧预留）」 |
+| B-08 全文检索 | `docs/` **271** `.md` 命中 **16 份 / 30 处**；其中**实际承载状态标注 13 份**：`17-traceability-matrix.md` §17.1、`UAI-Error-Code-Catalog.md` §6.9、`Implementation-Gate-Audit.md` §3、`QA_FINAL.md`、`README.md`、8 份 atlas 维度/原型文档（`NOT_BUILT`）。另 3 份命中**仅为规则表述或本条/审计自身文本**（`Truth-and-Source-Guard.md` 的混用禁止规则、BACKLOG 的 B-07 / B-08 行、本文件 A-05 / A-08 记述）⇒ **不计为标注** |
+| `Implementation-Gate-Audit.md` §3 | 出典 `d31549e`（**2026-09-19**）；5 行与 HEAD 矛盾：`幾何・位相特徴抽出` / `グラフ検索` / `LLM Provider` / `パイプライン編排` 记 `Absent`、`RigOutput データ型` 记 `Designed` |
+| HEAD 符号核实 | 逐条 `git show HEAD:<path>` **全部命中**：`topology.rs::build_topology_graph` / `topology_features.rs::extract_topology` / `retrieval.rs::retrieve` / `hypothesis.rs::generate` / `pipeline.rs::run_pipeline_with` / `rig.rs::export_skeleton` |
+| LLM Provider 实况 | HEAD：`uai-core/src/providers/llm.rs` 的 `pub trait LlmProvider` ＋ `uai-mock-providers/src/llm.rs` 的 **`MockLlmProvider`（mock，非生产 LLM 接入）** |
+| B-09 路径复核 | `uai-core/src/providers.rs` 于 `8f149d7`（**2026-12-03**）迁为目录 `uai-core/src/providers/`，**晚于** B-09 关闭日 2026-10-24 ⇒ 关闭当时准确，**非错标，不改** |
+
+#### 7.20.2 结论
+
+1. **B-07 → 部分关闭**：A-05 所记「表只有两列、无实现状态或代码位置列」**已不成立** —— §17.1 附属判定表存在且已回填。
+   但 §17 主表本身仍无状态列，且 §17.1 只覆盖 4 / 9 家族，另有 `FUNC-012` 逆方向缺口与键口径不一致 ⇒ **B-36（待决策）**。
+2. **B-08 → 部分关闭**：A-08 所记「全仓 0 命中」**已不成立**（命中 16 份 / 30 处，其中 13 份实际承载标注）。但覆盖为 **13 / 271 份**，
+   且 `Implementation-Gate-Audit.md` §3 的機械可読サマリ**已 stale** ⇒ **B-37（待修正）**。
+3. **§17.1 stale 更正**：`UAI-BD-FUNC-002` 行仍写「未閉環：CASE-080（需 `insta`，未授權）⇒ B-25」，
+   与**同文件** §17.1.2 第八组（golden 3/3 有牙齿）及 BACKLOG B-25 关闭记录矛盾；已更正并注明依据（§7.15）。
+4. **不代为判定**：6 家族（ARC / IF / NFR / RUST / RISK / DSL）**是否需要代码级实现状态**属口径判断
+   （架构 / NFR / 风险类设计 ID 是否适用），**机械上无法决定** ⇒ 本轮只登记缺口，**不赋予判定语**。
+5. **不溯及改写**：`Implementation-Gate-Audit.md` §3 的 `d31549e` 快照值、B-09 的历史路径、
+   B-07 / B-08 的原始表述**均原样保留**，只在旁追加更正与依据。
+
+#### 7.20.3 文档同步
+
+- `17-traceability-matrix.md`：① 更正 `UAI-BD-FUNC-002` 行的 stale 断言；② 新增 **§17.1.0 覆盖範囲と缺口**
+  （9 家族 vs 4 家族、`FUNC-012` 逆方向、键口径三项）。§17.1 既有 16 行与 §17 主表**不溯及改写**。
+- `BACKLOG.md`：B-07 / B-08 由 `待修正` → **`部分关闭`**；新增 **B-36**（待决策）／**B-37**（待修正）；
+  汇总 `待修正` 2 → **1**、`部分关闭` 2 → **4**、`待决策` 10 → **11**、`合计` 35 → **37**
+  （已用脚本按逐条状态列重算，与汇总表逐格对齐）。**本轮无关闭**，「关闭记录」表仍 12 行。
+- `00-source/Source-and-Revision-Ledger.md`：本轮**未改** —— §2.2.3 记录的 `G5D10-SRC-003` 版本仍为 v10.0；
+  若按 B-37 方案① 给 `Implementation-Gate-Audit.md` 加注记并升版，须**同步**台账该行（避免台账与文档脱钩）。
+- `17-traceability-matrix.md` §17.1.2 变异统计：本轮**无新增变异**，累计仍为 **52 条 ＝ 有牙齿 48 ／ 空转 4**。

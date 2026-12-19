@@ -13,8 +13,8 @@
 | **B-04** | **`run_pipeline` 恒返回 stub 错误**，CASE-018 断言的是"未实现"（[A-02](ADVERSARIAL_AUDIT.md)） → **已关闭 (2026-12-03)**：主自动绑定流水线已端到端实装（`uai-core/src/pipeline.rs:162` `run_pipeline_with`），Ingestion→拓扑→证据→分区→检索→假设→DSL 编译→骨架导出→物理验证→置信度 十段全链路可跑通；`uai-cli/src/main.rs` 新增 `rig` / `export` 子命令；跨 crate 集成测试见 `uai-tests/tests/pipeline_integration.rs` | — | — | — | **已关闭** |
 | **B-05** | **`product_to_design` 十一项全空** | `GAP_BUSINESS_DECISION` | 需求契约、设计契约、AI 交接 | **高** | 填入目标技术栈（Rust workspace 已确认，其余待定） | 待投入 |
 | **B-06** | **目标模型为空**：`Node`/`Edge` 实例 0 个，1D 的 `nodeEdgeIds` 校验必然 FAIL | `GAP_SOURCE_DOCUMENT` | 1D/3D/4D/5D 全部 | **高** | 由 `architecture.json` 产出可校验的 Node/Edge 集合 | 待构建 |
-| **B-07** | **追踪矩阵无实现状态列**（[A-05](ADVERSARIAL_AUDIT.md)） | `GAP_SOURCE_DOCUMENT` | 需求→代码追踪链 | 中 | 在 `17-traceability-matrix.md` 增列并回填 | 待修正 |
-| **B-08** | **全仓无实现状态标注**（[A-08](ADVERSARIAL_AUDIT.md)） | `GAP_SOURCE_DOCUMENT` | 文档可信度 | 中 | 引入状态列或附属判定表 | 待修正 |
+| **B-07** | **追踪矩阵无实现状态列**（[A-05](ADVERSARIAL_AUDIT.md)）→ **部分关闭 (2026-12-19 第 19 轮)**：`17-traceability-matrix.md` **已存在 §17.1「実装状態列」附属判定表**（2026-10-24 追加 / 2026-12-03 第 7 轮回填），**16 行**含判定语 ＋ `path:line` 依据 ＋ §17.1.2 变异证据；A-05 所记「表只有两列、无实现状态或代码位置列」的前提**已不成立**（§17.1 明示不改 §17 既有行）。**未闭环**：§17 主表**本身仍无状态列**，且 §17.1 只覆盖 **4 家族**（FUNC / ERR / API / DATA），**6 家族（ARC / IF / NFR / RUST / RISK / DSL）无实现状态行**；另 §17.1 有 `UAI-BD-FUNC-012` 行而 §17 主表 **23 数据行中 0 命中**该 ID（违反 §17.1.3 双向更新规则），且 §17.1 表头写「設計 ID」却以需求 ID `UAI-API-001〜005` 为键 ⇒ 缺口登记为 **B-36** | `GAP_SOURCE_DOCUMENT` | 需求→代码追踪链 | 中 | 在 `17-traceability-matrix.md` 增列并回填 | **部分关闭** |
+| **B-08** | **全仓无实现状态标注**（[A-08](ADVERSARIAL_AUDIT.md)）→ **部分关闭 (2026-12-19 第 19 轮)**：A-08 原记「**全仓 0 命中**」**已不成立** —— 2026-12-19 全文检索 `docs/` 271 `.md`，命中 **16 份 / 30 处**；其中**实际承载状态标注的是 13 份**（`17-traceability-matrix.md` §17.1、`03-detailed-design/UAI-Error-Code-Catalog.md` §6.9、`14-gemarc-5d-atlas-v10.0/00-source/Implementation-Gate-Audit.md` §3、`QA_FINAL.md`、`README.md`、8 份 atlas 维度/原型文档的 `本輪の実装状態：NOT_BUILT`），另 3 份的命中**仅为规则表述或本条/审计自身文本**（`Truth-and-Source-Guard.md` 的「`Observed` と実装状態を混用しない」规则、BACKLOG 的 B-07 / B-08 行、ADVERSARIAL_AUDIT 的 A-05 / A-08 记述）⇒ **不计为标注**。**未闭环**：实际覆盖 **13 / 271 份**，非全仓；且 `Implementation-Gate-Audit.md` §3 的機械可読サマリ**已 stale** ⇒ 登记为 **B-37** | `GAP_SOURCE_DOCUMENT` | 文档可信度 | 中 | 引入状态列或附属判定表 | **部分关闭** |
 | **B-09** | **注释与代码漂移** → **已关闭 (2026-10-24)**：4 个 Provider 的 trait 定义与 mock 实现已落地，注释与代码一致（`uai-core/src/providers.rs`、`uai-mock-providers/src/lib.rs`） | — | — | — | **已关闭** |
 | **B-10** | **DB Schema 既无实现也无源码** | `GAP_SOURCE_DOCUMENT` | ER 图、数据契约 | 中 | 提供 schema 或确认不需要 | 待决策 |
 | **B-11** | **`.github/` CI 配置本轮未读取** → **已关闭 (2026-12-18 第 16 轮)**：唯一 CI 定义 `.github/workflows/ci.yml` 已读；「CI 门禁 5 条」与实配置**逐条一致**（fmt `:24` / clippy `:25` / test `:34` / doc `:35` / release `:44`）；工具链 `dtolnay/rust-toolchain@1.98.0` 与本机实测 `rustc 1.98.0` / `cargo 1.98.0` **一致**。事实已登记到来源台账 `00-source/Source-and-Revision-Ledger.md` **§2.1**（`capture` 7 由 `Unknown` → **`Present`**，台账 v10.0 → v10.1）。读出 2 项缺陷 ⇒ **B-33** / **B-34** | — | — | — | **已关闭** |
@@ -42,6 +42,8 @@
 | **B-33** | **CI 产物上传从未生效**（2026-12-18 第 16 轮读 `.github/workflows/ci.yml` 实证）：`build` job 为 `runs-on: ubuntu-latest`，但 `actions/upload-artifact@v4` 的 `path: target/release/uai-cli.exe`（`:48`）—— Linux 产物名**不带 `.exe`**（`uai-cli/Cargo.toml` 的 `[[bin]] name = "uai-cli"`）⇒ 该文件**必然不存在**；又因 `if-no-files-found: warn`（`:49`），步骤**不失败** ⇒ CI 始终绿，**可交付二进制从未被上传 / 归档**。属「步骤空转却报成功」类失败模式 | 既存缺陷 | 部署与交付事实 | 中 | ① `path` 改为 `target/release/uai-cli`（或 `target/release/uai-cli*`）；② `if-no-files-found` 改 `error`，使其不再静默通过；③ 修后须**实测**产物确实上传（**不得**以「配置看起来对」替代实测）。**已修正（2026-12-18 第 16 轮，本地）**：①② 已落地于 `.github/workflows/ci.yml:45-49`（`path: target/release/uai-cli` ＋ `if-no-files-found: error`；bin 名为 `uai-cli`，见 `uai-cli/Cargo.toml`）。**仍未闭环**：③ **未实测** —— 本机无法触发 GitHub Actions，产物是否真的上传须由一次真实 CI run 证实 | 待取证 |
 | **B-34** | **CI 门禁加固项**（第 16 轮同源取证）：① 全部 cargo 调用**无 `--locked`** ⇒ `Cargo.lock` 的整合性不被校验，CI 可能静默更新 lockfile；② **无依赖安全扫描**（无 `cargo audit` / Dependabot 配置）；③ 全 job **无 `timeout-minutes`**；④ **无 release workflow**（仅 `pull_request` / `push` 到 `main` 触发，无 `schedule`、无 tag 发布流） | 规格治理 | 交付与供应链可信度 | 低 | 逐项拍板是否引入：`--locked`（低成本，建议）／`cargo audit`（引入外部工具，需授权）／`timeout-minutes`／release workflow（涉及发布策略） | 待决策 |
 | **B-35** | **17 份文件无任何文档 ID，无法纳入 ID 级版本治理**（2026-12-19 第 17 轮走查 `docs/` 全 271 `.md` 实证，详见台账 §2.2.4）：15 份属 `docs/13-gemarc-5d-atlas-v9.0/`（v9 图集，已被 v10 取代）、2 份属 `docs/00-project-mgmt/`（`README.md`、`UAI-Self-Review-2026-08-26.md`） | 规格治理 | 文档 ID 与版本的权威表完整性 | 低 | 二选一：① 给这 17 份补文档 ID 并纳入治理；② 明确标记 v9 图集为「历史版本、不纳入治理范围」并登记偏离（**不得**默默留在无 ID 状态） | 待决策 |
+| **B-36** | **§17.1 実装状態表的覆盖缺口与口径不一致**（2026-12-19 第 19 轮机械比对 §17 主表 vs §17.1 实证，详见矩阵 **§17.1.0** 与审计 §7.20）：① §17 主表出现 **9 个设计 ID 家族**，§17.1 只覆盖 **4 个**（FUNC / ERR / API / DATA），**ARC（12 个单值 ID）／IF（IF-001~004 ＋ IF-005）／NFR（001~010）／RUST（001~004）／RISK（001~005）／DSL（001~004）** 无实现状态行；② **逆方向缺口**：§17.1 有 `UAI-BD-FUNC-012` 行，§17 主表 **23 数据行中 0 命中**该 ID ⇒ 违反 §17.1.3「设计 ID 增删须同时更新两表」；③ **键口径不一致**：§17.1 表头为「設計 ID」，但行 `UAI-API-001〜005` 是**需求 ID**，且 §17 主表明示 `UAI-API-005`「本文档未设计具体接口（仅需求侧预留）」⇒ 该行以**无设计 ID 的需求**为键 | 规格治理 | 需求→设计→代码追踪链的完整性 | 中 | 三项分别拍板：① 6 家族是否需要代码级实现状态（架构 / NFR / 风险类是否适用）；② `FUNC-012` 补入 §17 主表还是从 §17.1 移除；③ `UAI-API-001〜005` 行改用需求 ID 列还是拆出 | 待决策 |
+| **B-37** | **`Implementation-Gate-Audit.md` §3「実装状態の機械可読サマリ」已 stale**（2026-12-19 第 19 轮取证）：该表出典为 `d31549e`（2026-09-19），其 5 行判定与 HEAD 事实矛盾 —— `幾何・位相特徴抽出` / `グラフ検索` / `LLM Provider` / `パイプライン編排` 记 `Absent`、`RigOutput データ型` 记 `Designed`，而 HEAD 上对应符号**均存在**（`topology.rs::build_topology_graph` / `topology_features.rs::extract_topology` / `retrieval.rs::retrieve` / `hypothesis.rs::generate` / `pipeline.rs::run_pipeline_with` / `rig.rs::export_skeleton`，逐条 `git show HEAD:<path>` 命中）。**注**：`LLM Provider` 在 HEAD 为 `pub trait LlmProvider` ＋ `uai-mock-providers` 的 `MockLlmProvider`（**mock，非生产 LLM 接入**），故**不得**直接改记 `Implemented` | 既存缺陷 | 机器可读实现状态的准确性 | 中 | 二选一：① 在该文档加「HEAD 对照」注记（保留 `d31549e` 快照值**不溯及改写**）并按台账规则升版；② 明确该文档为历史快照、不再作为当前状态来源，并在台账登记偏离 | 待修正 |
 
 ---
 
@@ -54,24 +56,29 @@
 | 状态 | 件数 | ID |
 |---|---|---|
 | 待构建 | 2 | B-01、B-06 |
-| 待修正 | 2 | B-07、B-08 |
+| 待修正 | 1 | B-37 |
 | 待投入 | 2 | B-05、B-26 |
-| 待决策 | 10 | B-10、B-12、B-13、B-19、B-28、B-30、B-31、B-32、B-34、B-35 |
+| 待决策 | 11 | B-10、B-12、B-13、B-19、B-28、B-30、B-31、B-32、B-34、B-35、B-36 |
 | 待取证 | 2 | B-29、B-33 |
 | 待取证（远程） | 0 | —（B-17 已关闭；本桶清空） |
 | 待实施 | 1 | B-15 |
 | 待确认 | 2 | B-18、B-20 |
-| 部分关闭 | 2 | B-03、B-27 |
+| 部分关闭 | 4 | B-03、B-07、B-08、B-27 |
 | **已关闭** | **12** | B-02、B-04、B-09、B-11、B-14、B-16、B-17、B-21、B-22、B-23、B-24、B-25 |
-| **合计** | **35** | B-01 ~ B-35 |
+| **合计** | **37** | B-01 ~ B-37 |
 
 > ⚠️ **汇总更正（2026-12-15 第 12 轮）**：此前汇总的「待决策」行**漏计 B-28**
 > （逐条状态列写 `待决策`，汇总未列）—— 属「汇总与明细脱钩」的同类失败模式，
 > 本轮按逐条状态列重算：`待决策` 6 件，`合计` 由 27 更正为 **30**（含本轮新增 B-30）。
 
-**本轮（2026-12-19 第 18 轮）关闭 1 件**：**B-17**（网络可用，`git ls-remote --heads origin` 实测远端 `main` = `d408d797…03c2`；本地 `origin/main` 引用与之一致；本地 `main` 严格领先 **18** 个提交且 `main..origin/main` = **0** 无分叉 ⇒ 远端真实状态已核实）。**本轮未 `push`**（推送需显式授权）。
+**本轮（2026-12-19 第 19 轮）部分关闭 2 件**：**B-07**（`17-traceability-matrix.md` §17.1「実装状態列」附属判定表**已存在** —— 16 行含判定语 ＋ `path:line` 依据 ＋ §17.1.2 变异证据；A-05「表只有两列、无实现状态或代码位置列」的前提**已不成立**；未闭环部分为覆盖缺口 ⇒ **B-36**）与 **B-08**（A-08「**全仓 0 命中**」**已不成立** —— `docs/` 271 `.md` 检索命中 **16 份 / 30 处**，其中**实际承载状态标注 13 份**；未闭环部分为覆盖 13 / 271 ＋ `Implementation-Gate-Audit.md` §3 stale ⇒ **B-37**）。
+**本轮新增 2 件**：**B-36**（§17.1 覆盖 4 / 9 家族 ＋ `FUNC-012` 逆方向缺口 ＋ `UAI-API-001〜005` 键口径不一致，**待决策**）；**B-37**（`Implementation-Gate-Audit.md` §3 機械可読サマリ stale —— 出典 `d31549e` 2026-09-19，5 行与 HEAD 矛盾，**待修正**）。
+**本轮另更正 1 处 stale 事实**：矩阵 §17.1 `UAI-BD-FUNC-002` 行仍写「**未閉環**：CASE-080 golden snapshot（需 `insta`，未授權）⇒ B-25」，与**同文件** §17.1.2 第八组及本表 B-25 关闭记录矛盾 ⇒ 已更正并注明依据（审计 §7.15）。
+汇总随之更新：`待修正` 2 → **1**（B-07 / B-08 转出、B-37 转入）、`部分关闭` 2 → **4**、`待决策` 10 → **11**、`合计` 35 → **37**（已用脚本按逐条状态列重算，与汇总表逐格对齐）。
+**本轮无关闭**（「关闭记录」表不变，仍 **12 行**）。**本轮无代码变更、无新增变异。**
+**上一轮（2026-12-19 第 18 轮）关闭 1 件**：**B-17**（网络可用，`git ls-remote --heads origin` 实测远端 `main` = `d408d797…03c2`；本地 `origin/main` 引用与之一致；本地 `main` 严格领先 **18** 个提交且 `main..origin/main` = **0** 无分叉 ⇒ 远端真实状态已核实）。**该轮未 `push`**（推送需显式授权）。
 汇总随之更新：`待取证（远程）` 1 → **0**（本桶清空）、`已关闭` 11 → **12**、`合计` 维持 **35**（逐条状态列与汇总表逐格对齐）。
-**本轮另补齐「关闭记录」表 5 行**（B-22 / B-25 / B-11 / B-14 / B-17）：该表自第 10 轮（B-24）之后未再追加，
+**上一轮另补齐「关闭记录」表 5 行**（B-22 / B-25 / B-11 / B-14 / B-17）：该表自第 10 轮（B-24）之后未再追加，
 与「已关闭 12」脱钩；补入后关闭记录 **12 行**，ID 集合与逐条状态列的「已关闭」桶**完全一致**。
 **上一轮（2026-12-19 第 17 轮）关闭 1 件**：**B-14**（`docs/` 全 271 `.md` 走查，归属文档 ID **60 种全部有版本号、缺失 0**；ID 別最新版本登记到来源台账 §2.2，`capture` 8 由 `Partial` → `Present`，台账 v10.1 → v10.2）。
 **上一轮新增 1 件**：**B-35**（17 份文件无任何文档 ID —— 15 份属 v9 图集、2 份属 `00-project-mgmt`，无法纳入 ID 级版本治理）。

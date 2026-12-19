@@ -49,7 +49,7 @@
 | 設計 ID | 名称 | 実装状態 | 根拠（`path:line` / 実測） |
 |---|---|---|---|
 | UAI-BD-FUNC-001 | 幾何特徴抽取 | **`Implemented`** | `uai-core/src/topology.rs:176` `build_topology_graph` ＋ `uai-core/src/evidence.rs:82` `aggregate_overall`。CASE-011~016 有 UT（含**顶点量化 floor 语义**的回归防线） |
-| UAI-BD-FUNC-002 | 位相特徴抽出 | **`Implemented`** | `uai-core/src/topology.rs`（`build_nodes` / `build_edges` / `build_adjacency` / `assign_node_attributes`）＋ `uai-core/src/joint.rs`；**第 12 輪 B-27（MOD-003 段）追加** `uai-core/src/topology_features.rs`：`ConnectivityAnalyzer` / `BoundarySeamDetector` / `BranchLoopDetector` / `BottleneckScorer` / `RegionAdjacencyBuilder` 五組件 ＋ `extract_topology`（`UAI-DD-MOD-003` 処理契約）。**CASE-021~030 全部有実断言**（夹具 `tests/fixtures/edge_cases/*.obj` 8 個，生成器 `scripts/gen_edge_case_fixtures.py` 可逐字节重现）；`TopologyEvidence` **不含** `is_joint` / `joint_type`（`UAI-FR-TOP-006` 強約束，由穷举结构体字面量 ＋ 序列化键集合**完全相等**断言双重锁定）。変異 M-TOP-1~8 **8/8 有牙齿**（累計 10 RED）。**第 13 輪（MOD-008 段）追加** `uai-core/src/rig_compiler.rs`：四段式編譯鏈（`DslToStructuralGraphCompiler` → `StructuralToArticulationCompiler` → `ArticulationToRigCompiler`）＋ `SkeletonExporter` / `SkinningRegionEstimator` / `ConstraintExporter`；**CASE-071~079 全部有実断言**，変異 M-RC-1~11 **11/11 有牙齿**（累計 15 RED）。**未閉環**：CASE-080 golden snapshot（需 `insta`，未授權）⇒ B-25 |
+| UAI-BD-FUNC-002 | 位相特徴抽出 | **`Implemented`** | `uai-core/src/topology.rs`（`build_nodes` / `build_edges` / `build_adjacency` / `assign_node_attributes`）＋ `uai-core/src/joint.rs`；**第 12 輪 B-27（MOD-003 段）追加** `uai-core/src/topology_features.rs`：`ConnectivityAnalyzer` / `BoundarySeamDetector` / `BranchLoopDetector` / `BottleneckScorer` / `RegionAdjacencyBuilder` 五組件 ＋ `extract_topology`（`UAI-DD-MOD-003` 処理契約）。**CASE-021~030 全部有実断言**（夹具 `tests/fixtures/edge_cases/*.obj` 8 個，生成器 `scripts/gen_edge_case_fixtures.py` 可逐字节重现）；`TopologyEvidence` **不含** `is_joint` / `joint_type`（`UAI-FR-TOP-006` 強約束，由穷举结构体字面量 ＋ 序列化键集合**完全相等**断言双重锁定）。変異 M-TOP-1~8 **8/8 有牙齿**（累計 10 RED）。**第 13 輪（MOD-008 段）追加** `uai-core/src/rig_compiler.rs`：四段式編譯鏈（`DslToStructuralGraphCompiler` → `StructuralToArticulationCompiler` → `ArticulationToRigCompiler`）＋ `SkeletonExporter` / `SkinningRegionEstimator` / `ConstraintExporter`；**CASE-071~079 全部有実断言**，変異 M-RC-1~11 **11/11 有牙齿**（累計 15 RED）。**第 14 輪（2026-12-18）追加**：CASE-080 golden snapshot **已閉環** —— `compile_snapshot` 以既有依賴 `serde_json` 產出 pretty JSON，與入庫基線 `tests/fixtures/golden/standard_human_arm.snapshot.json` **字節級比對**（＋ 字節確定性 ＋ 四段產物覆蓋，共 3 条断言）；変異 M-GOLD-1~3 **3/3 有牙齿**（累計 5 RED，見 §17.1.2 第八組）⇒ **B-25 已关闭**。**更正（2026-12-19 第 19 輪）**：本行原記「**未閉環**：CASE-080 golden snapshot（需 `insta`，未授權）⇒ B-25」與事實不符 —— `Cargo.toml:47` 早已聲明 `insta`，`uai-core/Cargo.toml:35` 與 `uai-tests/Cargo.toml:22` 已列為 dev-dependency，只是全倉 `.rs` 0 處使用；該前提已於第 14 輪更正（審計 §7.15），本行**遲至本輪才同步** |
 | UAI-BD-FUNC-003 | 階層的構造分割 | **`Implemented`** | `uai-core/src/partition.rs:361` `partition_graph`。CASE-031~040（加权求和 ＋ **严格**阈值 ＋ 层级不变量）＋ proptest 属性 2 条 |
 | UAI-BD-FUNC-004 | ベクトル＋グラフ検索 | **`Implemented`** | `uai-core/src/retrieval.rs:86` `retrieve`。CASE-046~050（Vector **先于** Graph、Graph 调用次数 ≤ Vector 候选数） |
 | UAI-BD-FUNC-005 | LLM 構造仮説生成 | **`Implemented`** | `uai-core/src/hypothesis.rs:104` `generate` ＋ `:175` `compose_prompt`。CASE-061~068（固定 key / 无凭据 / 降级不失败 / 主备选 ≥ 2） |
@@ -71,6 +71,23 @@
 > 一方 `docs/14-gemarc-5d-atlas-v10.0/00-source/0D-Existence-Assessment.md` の
 > `Implemented = 2` は**機能 13 件の範圍**で数えた値であり、双方の母集団が違う。
 > **矛盾ではないが、比較する際は母集団を必ず確認すること。**
+
+#### 17.1.0 覆盖範囲と缺口（2026-12-19 第 19 輪 取証）
+
+> 📌 本節は**自称「16 行の範囲」**であり、**全設計 ID を覆うとは主張していない**（集計行も「本表 16 行の範囲」と明記）。
+> 第 19 輪は §17 主表と本節を**機械的に突き合わせ**、以下 3 件の缺口を実測した。**旧行は不溯及改写せず、缺口として登記する。**
+
+| 項目 | 実測 |
+|---|---|
+| §17 主表に現れる設計 ID 家族 | **9 家族**：`ARC`（ARC-002/003/004/005/006/007/008/009/010/011/012/014）／`FUNC`（001/002/003/004/005/006/007/008/009/010/011/013）／`IF`（IF-001~004 ＋ IF-005）／`NFR`（NFR-001~003/004/005~006/007~008/009~010）／`DATA`（001~004）／`DSL`（001~004）／`RUST`（001~004）／`RISK`（001~005）／`ERR`（001~003） |
+| §17.1 が覆う家族 | **4 家族**：`FUNC`（001~013 の 13 行）／`ERR`（001〜003）／`DATA`（001〜004）／`API`（001〜005）＝ **16 行** |
+| **未覆盖家族** | **6 家族**：`ARC` / `IF` / `NFR` / `RUST` / `RISK` / `DSL` —— いずれも実装状態行なし ⇒ **B-36** |
+| **逆方向の缺口** | 本節に `UAI-BD-FUNC-012`（API／CLI 要求処理）の行があるが、**§17 主表に `UAI-BD-FUNC-012` の引用は存在しない**（実測：主表 23 数据行中 0 命中）⇒ §17.1.3「設計 ID の追加/削除は §17 の表と本節を同時に更新する」に**違反** ⇒ **B-36** |
+| **鍵の口径不一致** | 本節の表頭は「設計 ID」だが、行 `UAI-API-001〜005` は**需求 ID**。かつ §17 主表は `UAI-API-005` について「本文档未设计具体接口（仅需求侧预留）」と明記 ⇒ 本節の当該行は**設計 ID を持たない需求**を鍵にしている ⇒ **B-36** |
+
+> ⚠️ **判定**：`ARC` / `IF` / `NFR` / `RUST` / `RISK` / `DSL` の実装状態を**付けるべきかどうか**は
+> 口径判断（架构・NFR・风险类设计 ID 是否需要代码级实现状态）であり、**機械的には決められない**。
+> よって本輪は**缺口の登記にとどめ、判定語の付与はしない**（B-36 ＝ 待决策）。
 
 ### 17.1.1 テスト実測（TestTrace）
 
