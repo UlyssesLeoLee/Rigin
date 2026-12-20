@@ -1,6 +1,6 @@
 # §07. 産物契約と構築フェーズ (Artifact Contract and Build Phases)
 
-> 📄 **文档 ID**: `G5D10-DEL-001` ｜ **版本**: v10.0 ｜ **作成日**: 2026-10-22 ｜ **作者**: Mavis
+> 📄 **文档 ID**: `G5D10-DEL-001` ｜ **版本**: v10.1 ｜ **作成日**: 2026-10-22 ｜ **作者**: Mavis
 > 📑 **所属**: Universal GemArc 5D Design Atlas v10.0 设计资料集
 > ⬅️ [真値と出典のガード](../06-truth/Truth-and-Source-Guard.md) ｜ ➡️ [タスク境界](../08-governance/Task-Scope-and-Git-Governance.md)
 
@@ -11,6 +11,7 @@
 | 版本 | 日付 | 変更内容 | 作成者 |
 |---|---|---|---|
 | v10.0 | 2026-10-22 | 初版発行。`mandatory_artifacts` 24 項の達成状況と P1〜P6 を規定 | Mavis |
+| v10.1 | 2026-12-19 | 第 20 輪：`models/architecture.json` ＋ `models/evidence.json` を生成（HEAD `29af3d1`、`scripts/gen_atlas_architecture.py`）。24 項の達成 **3 → 5**。他項目は**不溯及改写** | Mavis |
 
 ## 0.2 承認体系
 
@@ -42,8 +43,8 @@
 |---|---|---|
 | 入口 | `index.html` / `dist/index.html` | **`NOT_BUILT`** |
 | ソース | `src/` | **`NOT_BUILT`** |
-| モデル | `models/architecture.json` | **`NOT_BUILT`** |
-| | `models/evidence.json` | **`NOT_BUILT`** |
+| モデル | `models/architecture.json` | **作成済**（2026-12-19 第 20 輪：FactGraph **39 Node / 96 Edge**、HEAD `29af3d1`）。**注**：生成物のため `generated_policy` に従い**未コミット**（B-41） |
+| | `models/evidence.json` | **作成済**（2026-12-19 第 20 輪：**139** 証拠レコード、`path` ＋ 行範囲 ＋ `revision`）。**注**：同上**未コミット**（B-41） |
 | | `models/schema.json` | **`NOT_BUILT`** |
 | | `models/diagram-definitions.json` | **`NOT_BUILT`** |
 | | `models/information-placement.yaml` | **`NOT_BUILT`**（仕様は [IA 文書](../02-ia/Information-Placement-Matrix.md) §4） |
@@ -64,7 +65,7 @@
 | | `ADVERSARIAL_AUDIT.md` | **作成済** |
 | | `BACKLOG.md` | **作成済** |
 
-**達成 3 / 24**。残りは全て `NOT_BUILT` であり、これは `hard_fail`「`index.html` 欠落」に該当する。
+**達成 5 / 24**（2026-12-19 第 20 輪で `models/architecture.json` / `models/evidence.json` を追加）。残り **19** 項は `NOT_BUILT` であり、`hard_fail`「`index.html` 欠落」は**依然として成立**する。
 
 ### 2.1 規格拡張に由来する追加産物
 

@@ -1575,3 +1575,84 @@ ID 別最新版本全表见台账 **§2.2.3**（60 行）。分布（按扫描�
 - `00-source/Source-and-Revision-Ledger.md`：本轮**未改** —— §2.2.3 记录的 `G5D10-SRC-003` 版本仍为 v10.0；
   若按 B-37 方案① 给 `Implementation-Gate-Audit.md` 加注记并升版，须**同步**台账该行（避免台账与文档脱钩）。
 - `17-traceability-matrix.md` §17.1.2 变异统计：本轮**无新增变异**，累计仍为 **52 条 ＝ 有牙齿 48 ／ 空转 4**。
+
+---
+
+### 7.21 第 20 轮 B-06（`models/architecture.json` FactGraph 构建 ＋ 独立校验，2026-12-19）
+
+> **方向来源**：第 19 轮收尾后以 `ask_user` 给出 4 个方向选项；**用户在 60 秒内未答复**，
+> 运行时**自动选中推荐项**（① 建 `models/architecture.json`；② **不 push**）。
+> **这不是用户确认** —— 用户可随时改选。本轮据此推进，且**未执行任何推送**。
+> 本轮**无 Rust 代码变更**。
+
+#### 7.21.1 交付物
+
+| 产物 | 规模 | 说明 |
+|---|---|---|
+| `docs/14-gemarc-5d-atlas-v10.0/models/architecture.json` | 70,349 B | FactGraph **39 Node / 96 Edge** |
+| `docs/14-gemarc-5d-atlas-v10.0/models/evidence.json` | 50,378 B | **139** 条证据（`path` ＋ 行范围 ＋ `revision`） |
+| `scripts/gen_atlas_architecture.py` | 生成器 | **只读 HEAD**（`git show HEAD:<path>`），不读工作树 |
+| `scripts/validate_atlas_architecture.ps1` | 独立校验器 | 与生成器**不同语言、不同实现**，15 项检查 |
+
+#### 7.21.2 口径决定（逐条可追溯到规格）
+
+1. **节点集 = 代码结构节点**（4 crate ＋ 35 模块），**不含 §17.1 设计 ID** —— §03 的 `verification` 四值枚举
+   无法表达 `Partial` / `Unknown`（**B-40**）；若把设计 ID 纳入 FactGraph 会立即触发该冲突。
+2. **`domainId` 一律 `Unknown`** —— 8 域 palette（`G5D10-DS-001` §2.2）存在，但**无组件→域映射来源**，
+   而 §03 明文「**推測で割り当てない**」；palette 中 `Unknown` 有专用色，故取该值而非留空（**B-40**）。
+3. **`qualifiedName` 仅在 `pub mod` 链可验证时填写** —— 34 个非空；5 个为空（test-only package ＋ 4 个集成测试目标，
+   无 lib/bin 路径可断言）。符合 §03 §3「存在しないパスを書けば設計の事実を捏造したことになる」。
+4. **`verification` 全为 `Implemented`** —— crate / 模块均有实体代码，证据含 `path` ＋ 行范围 ＋ `revision`（HEAD SHA）。
+5. **边**：`depends_on`（crate 间，**4** 条）＋ `uses`（模块间，**92** 条，含 crate root 文件的 `use`）。
+   crate `depends_on` 判 `Implemented` 的依据是**实际存在 `use <crate>::` 行**，
+   而非 `Cargo.toml` 的依赖宣言（真值守卫 §2 规则 2：依存宣言は実装の証明にならない）。
+6. **`Evidence` 字段集由生成器自定**（§03 只定义 `Node` / `Edge`）⇒ **B-39**。
+
+#### 7.21.3 实测
+
+| 项 | 实测 |
+|---|---|
+| `revision` | `29af3d1f829dcd5fa63bf910ded09ddbc3df9596`（= 本轮开始时的 HEAD） |
+| Node / Edge / Evidence | **39 / 96 / 139** |
+| 边类型 | `depends_on` **4**（全部 `Implemented`，各自附实际 `use` 行证据）＋ `uses` **92** |
+| 节点数交叉核对 | 35 模块节点 ＝ HEAD 上 4 个 crate 的 **38** 个 `.rs` − **3** 个 crate root（`uai-core/src/lib.rs` / `uai-cli/src/main.rs` / `uai-mock-providers/src/lib.rs`） |
+| 独立校验 | **15 / 15 全通过**（revision / ID 唯一 ×3 / 边端点 / 无自环 / parentId / evidence 引用 / Implemented 证据三要素 / 证据 path 存在且行范围不越界 / domainId 全 Unknown / qualifiedName 链可验证 / 节点数交叉核对 / 无凭据样式 / 确定性） |
+| 确定性 | 重跑生成器后两文件 SHA256 **不变**（`architecture.json` = `17C2C35A…7CD103`，`evidence.json` = `BB1E0B45…750345B`） |
+
+#### 7.21.4 自建工具缺陷（如实登记，未放宽判据）
+
+1. **校验器首版误报**：`git show` 在 PowerShell 返回**数组**，首版直接把它用于 `[regex]::Matches` 与 `-notmatch`，
+   导致 `qualified-name` 检查**全量误报 34 条**（15 项中仅该项失败，其余 **14** 项通过）。改为 `-join "`n"` 后 **15/15 通过**。
+   **未放宽任何判据** —— 修的是取值方式，不是判定条件。
+2. **诊断信息格式化 bug**：`"$($item.id):$i:revision=$($r.revision)"` 中的 `$i:revision` 被 PowerShell
+   解析为**作用域变量**，失败信息丢失证据 ID。改为 `$($i)` 后复验，诊断精确到
+   `NODE-CRATE-uai-cli:EV-FILE-uai-cli/src/main.rs:revision=0000000000000000000000000000000000000000`。
+
+#### 7.21.5 变异验证（校验器是否真有牙齿）
+
+| 变异 | 施加内容 | 期望检查 | 实测 | 还原 |
+|---|---|---|---|---|
+| M-VAL-1 | 追加一条 `targetId` 指向不存在节点的边 | `edge-endpoints` | **FAIL**（`EDGE-BOGUS-1:target=NODE-MOD-uai-core::nope`） | 生成器重跑，SHA == 基线 |
+| M-VAL-2 | 把某节点的 `evidenceIds` 改为不存在的 ID | `evidence-refs` | **FAIL**（＋ `implemented-evidence`） | 同上 |
+| M-VAL-3 | 把某条证据的 `revision` 改成假 SHA | `implemented-evidence` | **FAIL**（复验后诊断精确到条目＋证据 ID） | 同上 |
+| M-VAL-4 | 把某节点 `domainId` 由 `Unknown` 改为 `Core`（推测赋值） | `domain-unknown` | **FAIL**（`NODE-CRATE-uai-cli`） | 同上 |
+
+**4 / 4 有牙齿**；每次还原后两文件 SHA256 与基线**逐字节一致**（还原方式为重跑生成器，非 `git checkout`）。
+
+#### 7.21.6 发现与文档同步
+
+- **B-06 关闭**；新增 **B-38**（§03 的 petgraph / 図クエリ API 表述与 HEAD 矛盾）／**B-39**（`Evidence` schema 未定义
+  ＋ `models/schema.json` 未建）／**B-40**（`verification` 四值枚举 vs `Partial`/`Unknown`；`domainId` 无映射来源）／
+  **B-41**（生成物是否入库）。
+- `G5D10-DEL-001` **v10.0 → v10.1**：24 项达成 **3 → 5**；`hard_fail`「`index.html` 欠落」**仍成立**。
+- `G5D10-SRC-001` **v10.2 → v10.3**：§2.2.3 的 `G5D10-DEL-001` 行同步为 v10.1；**其余行不溯及改写**。
+- **生成物未入库**：按 `G5D10-GOV-001` §5 `generated_policy`（生成物は**デフォルトで commit しない**／追跡には明確な公開方針が要る），
+  两个 JSON **暂不入库**，`git status` 仍为 `?? docs/14-gemarc-5d-atlas-v10.0/models/`；入库的只有生成器、校验器与文档。
+
+#### 7.21.7 未做 / 限制
+
+- **1D 仍不可运行**：`models/prompts.json` 等其余 **19** 项产物仍 `NOT_BUILT`（属 **B-01**）；
+  本轮只让 `nodeEdgeIds` 的**引用目标**存在，未让 1D 可运行。
+- 只解析**单行** `use` 语句；多行 `use` 块被跳过（生成器 docstring 已注明，未静默丢弃）。
+- 未把 §17.1 设计 ID、`Requirement` / `Case` / `Test` 等记录类型纳入 FactGraph（本轮范围＝`Node` / `Edge`）。
+- 未建 `models/schema.json`；校验依据是脚本而非正式 schema（**B-39**）。

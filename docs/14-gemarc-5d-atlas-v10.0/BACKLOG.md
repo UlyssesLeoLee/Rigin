@@ -12,7 +12,7 @@
 | **B-03** | **空断言测试虚增覆盖率** → **部分关闭 (2026-10-24)**：9 个占位用例已加 `#[ignore]`，**计入 ignored 而非 passed**（`cargo test` 输出 9 ignored）。**业务断言仍未实现**，待 V1+ | `GAP_SOURCE_DOCUMENT` | 覆盖率口径 | 中 | 业务实现落地后补断言并去掉 `#[ignore]` | **部分关闭** |
 | **B-04** | **`run_pipeline` 恒返回 stub 错误**，CASE-018 断言的是"未实现"（[A-02](ADVERSARIAL_AUDIT.md)） → **已关闭 (2026-12-03)**：主自动绑定流水线已端到端实装（`uai-core/src/pipeline.rs:162` `run_pipeline_with`），Ingestion→拓扑→证据→分区→检索→假设→DSL 编译→骨架导出→物理验证→置信度 十段全链路可跑通；`uai-cli/src/main.rs` 新增 `rig` / `export` 子命令；跨 crate 集成测试见 `uai-tests/tests/pipeline_integration.rs` | — | — | — | **已关闭** |
 | **B-05** | **`product_to_design` 十一项全空** | `GAP_BUSINESS_DECISION` | 需求契约、设计契约、AI 交接 | **高** | 填入目标技术栈（Rust workspace 已确认，其余待定） | 待投入 |
-| **B-06** | **目标模型为空**：`Node`/`Edge` 实例 0 个，1D 的 `nodeEdgeIds` 校验必然 FAIL | `GAP_SOURCE_DOCUMENT` | 1D/3D/4D/5D 全部 | **高** | 由 `architecture.json` 产出可校验的 Node/Edge 集合 | 待构建 |
+| **B-06** | **目标模型为空**：`Node`/`Edge` 实例 0 个，1D 的 `nodeEdgeIds` 校验必然 FAIL → **已关闭 (2026-12-19 第 20 轮)**：`docs/14-gemarc-5d-atlas-v10.0/models/architecture.json` 已生成 —— FactGraph **39 Node / 96 Edge**（4 crate ＋ 35 模块；边 ＝ 4 条 crate `depends_on` ＋ 92 条模块 `uses`），全部取自 **HEAD `29af3d1` 已提交内容**（`git show HEAD:<path>`，不读工作树）；`models/evidence.json` **139** 条证据（`path` ＋ 行范围 ＋ `revision`）。独立校验器 `scripts/validate_atlas_architecture.ps1`（与生成器**不同实现**）**15 项全通过**；变异 M-VAL-1~4 **4/4 有牙齿**（悬空边端点 / 悬空 `evidenceIds` / 证据 `revision` 造假 / `domainId` 推测赋值），每次还原后 SHA256 与基线一致。`verification` 全为 `Implemented`（`domainId` 一律 `Unknown`，规格禁推测）；`qualifiedName` 仅在 `pub mod` 链可验证时填写（34 个非空）。**遗留**：1D 仍不可运行 —— `models/prompts.json` 等其余 19 项产物 `NOT_BUILT`（属 **B-01**）；`Evidence` 字段集为本轮自定（**B-39**） | `GAP_SOURCE_DOCUMENT` | 1D/3D/4D/5D 全部 | **高** | 由 `architecture.json` 产出可校验的 Node/Edge 集合 | **已关闭** |
 | **B-07** | **追踪矩阵无实现状态列**（[A-05](ADVERSARIAL_AUDIT.md)）→ **部分关闭 (2026-12-19 第 19 轮)**：`17-traceability-matrix.md` **已存在 §17.1「実装状態列」附属判定表**（2026-10-24 追加 / 2026-12-03 第 7 轮回填），**16 行**含判定语 ＋ `path:line` 依据 ＋ §17.1.2 变异证据；A-05 所记「表只有两列、无实现状态或代码位置列」的前提**已不成立**（§17.1 明示不改 §17 既有行）。**未闭环**：§17 主表**本身仍无状态列**，且 §17.1 只覆盖 **4 家族**（FUNC / ERR / API / DATA），**6 家族（ARC / IF / NFR / RUST / RISK / DSL）无实现状态行**；另 §17.1 有 `UAI-BD-FUNC-012` 行而 §17 主表 **23 数据行中 0 命中**该 ID（违反 §17.1.3 双向更新规则），且 §17.1 表头写「設計 ID」却以需求 ID `UAI-API-001〜005` 为键 ⇒ 缺口登记为 **B-36** | `GAP_SOURCE_DOCUMENT` | 需求→代码追踪链 | 中 | 在 `17-traceability-matrix.md` 增列并回填 | **部分关闭** |
 | **B-08** | **全仓无实现状态标注**（[A-08](ADVERSARIAL_AUDIT.md)）→ **部分关闭 (2026-12-19 第 19 轮)**：A-08 原记「**全仓 0 命中**」**已不成立** —— 2026-12-19 全文检索 `docs/` 271 `.md`，命中 **16 份 / 30 处**；其中**实际承载状态标注的是 13 份**（`17-traceability-matrix.md` §17.1、`03-detailed-design/UAI-Error-Code-Catalog.md` §6.9、`14-gemarc-5d-atlas-v10.0/00-source/Implementation-Gate-Audit.md` §3、`QA_FINAL.md`、`README.md`、8 份 atlas 维度/原型文档的 `本輪の実装状態：NOT_BUILT`），另 3 份的命中**仅为规则表述或本条/审计自身文本**（`Truth-and-Source-Guard.md` 的「`Observed` と実装状態を混用しない」规则、BACKLOG 的 B-07 / B-08 行、ADVERSARIAL_AUDIT 的 A-05 / A-08 记述）⇒ **不计为标注**。**未闭环**：实际覆盖 **13 / 271 份**，非全仓；且 `Implementation-Gate-Audit.md` §3 的機械可読サマリ**已 stale** ⇒ 登记为 **B-37** | `GAP_SOURCE_DOCUMENT` | 文档可信度 | 中 | 引入状态列或附属判定表 | **部分关闭** |
 | **B-09** | **注释与代码漂移** → **已关闭 (2026-10-24)**：4 个 Provider 的 trait 定义与 mock 实现已落地，注释与代码一致（`uai-core/src/providers.rs`、`uai-mock-providers/src/lib.rs`） | — | — | — | **已关闭** |
@@ -44,6 +44,10 @@
 | **B-35** | **17 份文件无任何文档 ID，无法纳入 ID 级版本治理**（2026-12-19 第 17 轮走查 `docs/` 全 271 `.md` 实证，详见台账 §2.2.4）：15 份属 `docs/13-gemarc-5d-atlas-v9.0/`（v9 图集，已被 v10 取代）、2 份属 `docs/00-project-mgmt/`（`README.md`、`UAI-Self-Review-2026-08-26.md`） | 规格治理 | 文档 ID 与版本的权威表完整性 | 低 | 二选一：① 给这 17 份补文档 ID 并纳入治理；② 明确标记 v9 图集为「历史版本、不纳入治理范围」并登记偏离（**不得**默默留在无 ID 状态） | 待决策 |
 | **B-36** | **§17.1 実装状態表的覆盖缺口与口径不一致**（2026-12-19 第 19 轮机械比对 §17 主表 vs §17.1 实证，详见矩阵 **§17.1.0** 与审计 §7.20）：① §17 主表出现 **9 个设计 ID 家族**，§17.1 只覆盖 **4 个**（FUNC / ERR / API / DATA），**ARC（12 个单值 ID）／IF（IF-001~004 ＋ IF-005）／NFR（001~010）／RUST（001~004）／RISK（001~005）／DSL（001~004）** 无实现状态行；② **逆方向缺口**：§17.1 有 `UAI-BD-FUNC-012` 行，§17 主表 **23 数据行中 0 命中**该 ID ⇒ 违反 §17.1.3「设计 ID 增删须同时更新两表」；③ **键口径不一致**：§17.1 表头为「設計 ID」，但行 `UAI-API-001〜005` 是**需求 ID**，且 §17 主表明示 `UAI-API-005`「本文档未设计具体接口（仅需求侧预留）」⇒ 该行以**无设计 ID 的需求**为键 | 规格治理 | 需求→设计→代码追踪链的完整性 | 中 | 三项分别拍板：① 6 家族是否需要代码级实现状态（架构 / NFR / 风险类是否适用）；② `FUNC-012` 补入 §17 主表还是从 §17.1 移除；③ `UAI-API-001〜005` 行改用需求 ID 列还是拆出 | 待决策 |
 | **B-37** | **`Implementation-Gate-Audit.md` §3「実装状態の機械可読サマリ」已 stale**（2026-12-19 第 19 轮取证）：该表出典为 `d31549e`（2026-09-19），其 5 行判定与 HEAD 事实矛盾 —— `幾何・位相特徴抽出` / `グラフ検索` / `LLM Provider` / `パイプライン編排` 记 `Absent`、`RigOutput データ型` 记 `Designed`，而 HEAD 上对应符号**均存在**（`topology.rs::build_topology_graph` / `topology_features.rs::extract_topology` / `retrieval.rs::retrieve` / `hypothesis.rs::generate` / `pipeline.rs::run_pipeline_with` / `rig.rs::export_skeleton`，逐条 `git show HEAD:<path>` 命中）。**注**：`LLM Provider` 在 HEAD 为 `pub trait LlmProvider` ＋ `uai-mock-providers` 的 `MockLlmProvider`（**mock，非生产 LLM 接入**），故**不得**直接改记 `Implemented` | 既存缺陷 | 机器可读实现状态的准确性 | 中 | 二选一：① 在该文档加「HEAD 对照」注记（保留 `d31549e` 快照值**不溯及改写**）并按台账规则升版；② 明确该文档为历史快照、不再作为当前状态来源，并在台账登记偏离 | 待修正 |
+| **B-38** | **`G5D10-MDL-001`（§03 正規工学モデル）的实现状态表述已 stale**（2026-12-19 第 20 轮构建 `models/architecture.json` 时按 HEAD 复核）：§3.5 写「上記 10 項目を**満たす実装は存在しない**。`petgraph` は宣言のみで、`use` も型も無い」、§4 写「本リポジトリに**これらの実装は存在しない**。`petgraph` は `uai-mock-providers/src/lib.rs:7` の文書コメントに記載があるのみで、`use` も実装もない」—— 但 HEAD `29af3d1` 上 `uai-mock-providers/src/graph.rs` **确有真实 petgraph 实现**（`PetgraphGraphProvider`，`petgraph::graph::DiGraph` ＋ `impl GraphProvider`，第 58–143 行，附 2 条测试）。**同时**：`uai-core/src/**` 对 petgraph **0 命中**（仅 `Cargo.toml` 声明）⇒ 「core 侧未使用」仍成立，但「全仓无 use/无实现」**不成立**。该文档 §3.5 的「10 项 graph_requirements 是否被满足」需按 HEAD 重新判定（mock crate 的参考实现是否算满足，属口径判断） | 既存缺陷 | 図集模型规格与 HEAD 事实的一致性 | 中 | 二选一：① 按 HEAD 更正 §3.5 / §4 的表述（区分 `uai-core` 未使用 ＋ `uai-mock-providers` 参考实现），并按台账规则升版；② 保留原文但加「HEAD 对照」注记（**旧表述不溯及改写**） | 待修正 |
+| **B-39** | **`Evidence` 记录 schema 未定义 ＋ `models/schema.json` 未建**（第 20 轮）：§03 只定义 `Node` / `Edge` 字段，`Evidence` 仅有记录类型名；本轮 `models/evidence.json` 的字段集（`id` / `evidenceKind` / `path` / `startLine` / `endLine` / `revision` / `note` / 可选 `lines`）由生成器**自定**。同时 24 项必需产物中的 `models/schema.json` 仍 `NOT_BUILT`，故两个 JSON **无正式 schema**，校验只能靠 `scripts/validate_atlas_architecture.ps1`（15 项）与生成器约定 | 规格治理 | 模型文件的权威 schema 与可校验性 | 中 | ① 为 `Evidence` 定正式字段集并写入 §03；② 生成 `models/schema.json`（JSON Schema）并让校验器改为按 schema 校验；③ 或明确「脚本即事实来源」并登记偏离 | 待决策 |
+| **B-40** | **`Node.verification` 枚举与 `domainId` 必填存在口径冲突**（第 20 轮）：§03 规定 `verification` 取 `Implemented` / `Designed` / `Inferred` / `Absent` 四值，但 §17.1 実装状態列实际使用 `Partial` / `Unknown`，且真值守卫要求「**`Unknown` を `Absent` にしない**」⇒ 四值枚举**无法表达** §17.1 的两种状态；同时 `domainId` 为**必填**且「**推測で割り当てない**」，而 8 域 palette（`G5D10-DS-001` §2.2）**没有任何组件→域的映射来源** ⇒ 本轮 39 个 Node 的 `domainId` 一律 `Unknown`（palette 中 `Unknown` 有专用色，故取该值而非留空）。本轮节点集为**代码结构节点**（crate / 模块），未使用设计 ID 作节点，故 `Partial` / `Unknown` 冲突**尚未触发**，但一旦把 §17.1 设计 ID 纳入 FactGraph 立即触发 | 规格治理 | 模型枚举与必填字段的可实现性 | 中 | ① 扩展 `verification` 枚举以容纳 `Partial` / `Unknown`（须同步 §03 与 §17.1）；② 提供组件→业务域的映射来源（否则 `domainId` 应改为可空或默认 `Unknown`）；两项分别拍板 | 待决策 |
+| **B-41** | **生成物 `models/*.json` 是否纳入版本追踪**（第 20 轮）：`G5D10-GOV-001` §5 `generated_policy` 规定「生成された `index.html` / `dist` / `results.json` は**構築産物**とし、**デフォルトで commit しない**／追跡が必要な場合は**明確な公開方針**の下で行う（v10.0 時点は「未実施」）」。本轮产出的 `models/architecture.json`（70,349 B）与 `models/evidence.json`（50,378 B）**均由 `scripts/gen_atlas_architecture.py` 从 HEAD 生成**（确定性已实测：重跑 SHA256 不变），故按默认方针**暂不入库**（`git status` 仍为 `?? docs/14-gemarc-5d-atlas-v10.0/models/`）；入库的只有**生成器与校验器源码**。若要把两个 JSON 纳入追踪，须先给出明确公开方针 | 规格治理 | 生成物的版本追踪方针 | 中 | 二选一：① 明确公开方针（生成物入库 / 只入库脚本并由 CI 重建）；② 维持默认不入库，并在产物契约中登记「以脚本 + 确定性为事实来源」 | 待决策 |
 
 ---
 
@@ -55,27 +59,33 @@
 
 | 状态 | 件数 | ID |
 |---|---|---|
-| 待构建 | 2 | B-01、B-06 |
-| 待修正 | 1 | B-37 |
+| 待构建 | 1 | B-01 |
+| 待修正 | 2 | B-37、B-38 |
 | 待投入 | 2 | B-05、B-26 |
-| 待决策 | 11 | B-10、B-12、B-13、B-19、B-28、B-30、B-31、B-32、B-34、B-35、B-36 |
+| 待决策 | 14 | B-10、B-12、B-13、B-19、B-28、B-30、B-31、B-32、B-34、B-35、B-36、B-39、B-40、B-41 |
 | 待取证 | 2 | B-29、B-33 |
 | 待取证（远程） | 0 | —（B-17 已关闭；本桶清空） |
 | 待实施 | 1 | B-15 |
 | 待确认 | 2 | B-18、B-20 |
 | 部分关闭 | 4 | B-03、B-07、B-08、B-27 |
-| **已关闭** | **12** | B-02、B-04、B-09、B-11、B-14、B-16、B-17、B-21、B-22、B-23、B-24、B-25 |
-| **合计** | **37** | B-01 ~ B-37 |
+| **已关闭** | **13** | B-02、B-04、B-06、B-09、B-11、B-14、B-16、B-17、B-21、B-22、B-23、B-24、B-25 |
+| **合计** | **41** | B-01 ~ B-41 |
 
 > ⚠️ **汇总更正（2026-12-15 第 12 轮）**：此前汇总的「待决策」行**漏计 B-28**
 > （逐条状态列写 `待决策`，汇总未列）—— 属「汇总与明细脱钩」的同类失败模式，
 > 本轮按逐条状态列重算：`待决策` 6 件，`合计` 由 27 更正为 **30**（含本轮新增 B-30）。
 
-**本轮（2026-12-19 第 19 轮）部分关闭 2 件**：**B-07**（`17-traceability-matrix.md` §17.1「実装状態列」附属判定表**已存在** —— 16 行含判定语 ＋ `path:line` 依据 ＋ §17.1.2 变异证据；A-05「表只有两列、无实现状态或代码位置列」的前提**已不成立**；未闭环部分为覆盖缺口 ⇒ **B-36**）与 **B-08**（A-08「**全仓 0 命中**」**已不成立** —— `docs/` 271 `.md` 检索命中 **16 份 / 30 处**，其中**实际承载状态标注 13 份**；未闭环部分为覆盖 13 / 271 ＋ `Implementation-Gate-Audit.md` §3 stale ⇒ **B-37**）。
-**本轮新增 2 件**：**B-36**（§17.1 覆盖 4 / 9 家族 ＋ `FUNC-012` 逆方向缺口 ＋ `UAI-API-001〜005` 键口径不一致，**待决策**）；**B-37**（`Implementation-Gate-Audit.md` §3 機械可読サマリ stale —— 出典 `d31549e` 2026-09-19，5 行与 HEAD 矛盾，**待修正**）。
-**本轮另更正 1 处 stale 事实**：矩阵 §17.1 `UAI-BD-FUNC-002` 行仍写「**未閉環**：CASE-080 golden snapshot（需 `insta`，未授權）⇒ B-25」，与**同文件** §17.1.2 第八组及本表 B-25 关闭记录矛盾 ⇒ 已更正并注明依据（审计 §7.15）。
+**本轮（2026-12-19 第 20 轮）关闭 1 件**：**B-06**（目标模型为空）—— `docs/14-gemarc-5d-atlas-v10.0/models/architecture.json` 已生成：FactGraph **39 Node / 96 Edge**（4 crate ＋ 35 模块；4 条 crate `depends_on` ＋ 92 条模块 `uses`），全部取自 **HEAD `29af3d1` 已提交内容**（`git show HEAD:<path>`，**不读工作树**）；`models/evidence.json` **139** 条证据（`path` ＋ 行范围 ＋ `revision`）。生成器 `scripts/gen_atlas_architecture.py`，独立校验器 `scripts/validate_atlas_architecture.ps1`（**与生成器不同实现**）**15 项全通过**；变异 M-VAL-1~4 **4/4 有牙齿**，每次还原后 SHA256 与基线一致。`verification` 全 `Implemented`；`domainId` 一律 `Unknown`（规格禁推测）；`qualifiedName` 仅在 `pub mod` 链可验证时填写（34 个非空）。
+**本轮新增 4 件**：**B-38**（§03 的 petgraph / 図クエリ API 表述与 HEAD 矛盾 —— `uai-mock-providers/src/graph.rs` 有真实 `PetgraphGraphProvider`，而 `uai-core/src/**` 仍 0 命中，**待修正**）；**B-39**（`Evidence` schema 未定义 ＋ `models/schema.json` 未建，字段集由生成器自定，**待决策**）；**B-40**（`Node.verification` 四值枚举无法表达 §17.1 的 `Partial` / `Unknown`；`domainId` 必填却无映射来源，**待决策**）；**B-41**（生成物 `models/*.json` 是否纳入版本追踪 —— `generated_policy` 默认**不入库**，本轮据此只入库脚本，**待决策**）。
+**本轮同步 2 份文档版本**：`G5D10-DEL-001` v10.0 → **v10.1**（24 项达成 3 → **5**；`hard_fail`「`index.html` 欠落」**仍成立**）；`G5D10-SRC-001` v10.2 → **v10.3**（§2.2.3 的 `G5D10-DEL-001` 行同步为 v10.1，其余行**不溯及改写**）。
+**本轮另修 1 处工具缺陷**：校验器首版把 `git show` 的**数组**输出直接用于正则与 `-match`，导致 `qualified-name` 检查**全量误报**（34 条）；已改为 `-join "`n"` 后 **15/15 通过**，并修掉诊断信息里 `$i:revision` 被 PowerShell 当作**作用域变量**的格式化 bug（复验后诊断精确到 `条目:证据ID:revision=…`）。
+汇总随之更新：`待构建` 2 → **1**、`待修正` 1 → **2**、`待决策` 11 → **14**、`已关闭` 12 → **13**、`合计` 37 → **41**（已用脚本按逐条状态列重算，与汇总表逐格对齐）。
+**本轮无 Rust 代码变更**（产物为 2 个 JSON ＋ 2 个脚本 ＋ 文档）。**入库范围**：生成器 `scripts/gen_atlas_architecture.py`、校验器 `scripts/validate_atlas_architecture.ps1`、4 份文档；**两个 JSON 按 `generated_policy` 默认不入库**（见 B-41，`git status` 仍为 `??`）。变异累计：模型校验 **4 条（4/4 有牙齿）**，§17.1.2 的产品变异统计不变（**52 条 ＝ 有牙齿 48 ／ 空转 4**）。
+**上一轮（2026-12-19 第 19 轮）部分关闭 2 件**：**B-07**（`17-traceability-matrix.md` §17.1「実装状態列」附属判定表**已存在** —— 16 行含判定语 ＋ `path:line` 依据 ＋ §17.1.2 变异证据；A-05「表只有两列、无实现状态或代码位置列」的前提**已不成立**；未闭环部分为覆盖缺口 ⇒ **B-36**）与 **B-08**（A-08「**全仓 0 命中**」**已不成立** —— `docs/` 271 `.md` 检索命中 **16 份 / 30 处**，其中**实际承载状态标注 13 份**；未闭环部分为覆盖 13 / 271 ＋ `Implementation-Gate-Audit.md` §3 stale ⇒ **B-37**）。
+**上一轮新增 2 件**：**B-36**（§17.1 覆盖 4 / 9 家族 ＋ `FUNC-012` 逆方向缺口 ＋ `UAI-API-001〜005` 键口径不一致，**待决策**）；**B-37**（`Implementation-Gate-Audit.md` §3 機械可読サマリ stale —— 出典 `d31549e` 2026-09-19，5 行与 HEAD 矛盾，**待修正**）。
+**上一轮另更正 1 处 stale 事实**：矩阵 §17.1 `UAI-BD-FUNC-002` 行仍写「**未閉環**：CASE-080 golden snapshot（需 `insta`，未授權）⇒ B-25」，与**同文件** §17.1.2 第八组及本表 B-25 关闭记录矛盾 ⇒ 已更正并注明依据（审计 §7.15）。
 汇总随之更新：`待修正` 2 → **1**（B-07 / B-08 转出、B-37 转入）、`部分关闭` 2 → **4**、`待决策` 10 → **11**、`合计` 35 → **37**（已用脚本按逐条状态列重算，与汇总表逐格对齐）。
-**本轮无关闭**（「关闭记录」表不变，仍 **12 行**）。**本轮无代码变更、无新增变异。**
+**上一轮无关闭**（「关闭记录」表当时不变，仍 **12 行**）。**上一轮无代码变更、无新增变异。**
 **上一轮（2026-12-19 第 18 轮）关闭 1 件**：**B-17**（网络可用，`git ls-remote --heads origin` 实测远端 `main` = `d408d797…03c2`；本地 `origin/main` 引用与之一致；本地 `main` 严格领先 **18** 个提交且 `main..origin/main` = **0** 无分叉 ⇒ 远端真实状态已核实）。**该轮未 `push`**（推送需显式授权）。
 汇总随之更新：`待取证（远程）` 1 → **0**（本桶清空）、`已关闭` 11 → **12**、`合计` 维持 **35**（逐条状态列与汇总表逐格对齐）。
 **上一轮另补齐「关闭记录」表 5 行**（B-22 / B-25 / B-11 / B-14 / B-17）：该表自第 10 轮（B-24）之后未再追加，
@@ -121,6 +131,7 @@
 | 2026-12-18 | **B-11** | 唯一 CI 定义 `.github/workflows/ci.yml` 读毕：「CI 门禁 5 条」与实配置**逐条一致**、工具链 `1.98.0` 无漂移；事实登记到来源台账 §2.1（`capture` 7 `Unknown` → `Present`，台账 v10.0 → v10.1）；读出 2 项缺陷 ⇒ B-33 / B-34；见 §7.17 |
 | 2026-12-19 | **B-14** | `docs/` 全 **271** `.md` 走查，按**归属文档 ID** 聚合 —— **60 种 ID 全部有版本号（缺失 0）**；登记到来源台账 §2.2（`capture` 8 `Partial` → `Present`，台账 v10.1 → v10.2）；遗留 17 份无 ID 文件 ⇒ B-35；见 §7.18 |
 | 2026-12-19 | **B-17** | 网络可用，`git ls-remote --heads origin` 实测远端 `main` = `d408d797…03c2`（远端 `dev` 同 SHA），本地 `origin/main` 引用与之一致；本地 `main` **严格领先 18 个提交**、`main..origin/main` = **0**（无分叉）⇒ 远端真实状态已核实；**本轮未 `push`**；见 §7.19 |
+| 2026-12-19 | **B-06** | `models/architecture.json` 生成 —— FactGraph **39 Node / 96 Edge**（4 crate ＋ 35 模块；4 `depends_on` ＋ 92 `uses`），全部取自 HEAD `29af3d1`（`git show HEAD:<path>`，不读工作树）；`models/evidence.json` **139** 条证据（`path` ＋ 行范围 ＋ `revision`）。生成器 `scripts/gen_atlas_architecture.py`；独立校验器 `scripts/validate_atlas_architecture.ps1` **15 项全通过**；变异 M-VAL-1~4 **4/4 有牙齿**（悬空边端点 / 悬空 `evidenceIds` / 证据 `revision` 造假 / `domainId` 推测赋值），每次还原后 SHA256 与基线一致。见 §7.21 |
 
 > ⚠️ **本表补齐（2026-12-19 第 18 轮）**：本表自第 10 轮（B-24）之后**未再追加**，与「已关闭 12」的汇总脱钩
 > （同 R7-02「汇总与明细脱钩」的失败模式，但方向相反：汇总已计、关闭记录未记）。本轮按各条**实际关闭轮次**
