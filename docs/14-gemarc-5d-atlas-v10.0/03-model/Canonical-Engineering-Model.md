@@ -1,6 +1,6 @@
 # §03. 正規工学モデル (Canonical Engineering Model)
 
-> 📄 **文档 ID**: `G5D10-MDL-001` ｜ **版本**: v10.0 ｜ **作成日**: 2026-10-22 ｜ **作者**: Mavis
+> 📄 **文档 ID**: `G5D10-MDL-001` ｜ **版本**: v10.1 ｜ **作成日**: 2026-10-22（v10.0）／ 最終改訂 2026-12-19 ｜ **作者**: Mavis
 > 📑 **所属**: Universal GemArc 5D Design Atlas v10.0 设计资料集
 > ⬅️ [情報配置マトリクス](../02-ia/Information-Placement-Matrix.md) ｜ ➡️ [D1 Prompt](../04-dimensions/D1-Prompt.md)
 
@@ -11,6 +11,7 @@
 | 版本 | 日付 | 変更内容 | 作成者 |
 |---|---|---|---|
 | v10.0 | 2026-10-22 | 初版発行。21 種のレコード、Node / Edge スキーマ、図クエリ、7 種の分離モデルを確定（`graph_requirements` 10 項目を含む） | Mavis |
+| v10.1 | 2026-12-19 | 第 21 輪：§3.5 と §4 の「現状／対実装」記述に **HEAD 対照注記**を追記（`uai-mock-providers/src/graph.rs` に実在の `PetgraphGraphProvider` がある一方、`uai-core/src/**` は petgraph 0 命中；旧記述の `lib.rs:7` は現行第 11 行）。**旧記述は不溯及改写せず**、10 項目／11 関数の充足判定は**未判定**のまま（**B-38** の ① 案） | Mavis |
 
 ## 0.2 承認体系
 
@@ -107,6 +108,21 @@ Rigin のような Rust 工程では `qualifiedName` に crate パスを入れ�
 **現状**：上記 10 項目を**満たす実装は存在しない**（[0D §3](../00-source/0D-Existence-Assessment.md)）。
 `petgraph` は宣言のみで、`use` も型も無い。
 
+> ⚠️ **HEAD 対照（2026-12-19 第 21 輪 追記／旧記述は不溯及改写）**
+> 上記「現状」は **v10.0 時点（2026-10-22）の記述**であり、HEAD `29af3d1` では**一部が成立しない**：
+>
+> | 事実（HEAD 実測） | 根拠 |
+> |---|---|
+> | `uai-mock-providers/src/graph.rs` に**実在の petgraph 実装** `PetgraphGraphProvider` がある（`petgraph::graph::DiGraph` を保持し `impl GraphProvider`、第 58–143 行、付随テスト 2 条） | `git show HEAD:uai-mock-providers/src/graph.rs` |
+> | `uai-mock-providers/src/lib.rs:33` が同型を `pub use` している | 同上 |
+> | 一方 `uai-core/src/**` は petgraph **0 命中**（`Cargo.toml` の宣言のみ） | 全 28 ファイル走査 |
+>
+> したがって「`petgraph` は宣言のみで、`use` も型も無い」は**全倉規模では不成立**、`uai-core` に限れば成立。
+> **ただし「上記 10 項目（`MultiEdge` / `SelfLoop` / `TypedPorts` / `SubgraphProjection` / `DependencyPaths` /
+> `ImpactTraversal` 等）を満たす実装が存在するか」は本輪では未判定** —— `PetgraphGraphProvider` は
+> mock crate の**参考実装**であり、10 項目の充足判定は口径判断（**B-38** の ① 案）。本注記は
+> **事実のみ**を記し、判定語は与えない。
+
 ---
 
 ## 4. 図クエリ API（11 関数）
@@ -124,6 +140,19 @@ Rigin のような Rust 工程では `qualifiedName` に crate パスを入れ�
 **対実装**：本リポジトリに**これらの実装は存在しない**。
 `petgraph` は `uai-mock-providers/src/lib.rs:7` の文書コメントに記載があるのみで、`use` も実装もない
 （[ゲート監査 §2](../00-source/Implementation-Gate-Audit.md)）。
+
+> ⚠️ **HEAD 対照（2026-12-19 第 21 輪 追記／旧記述は不溯及改写）**
+> 上記「対実装」は **v10.0 時点（2026-10-22）の記述**。HEAD `29af3d1` では次の 2 点で不成立：
+>
+> 1. **行番号がずれている**：`uai-mock-providers/src/lib.rs` の petgraph 言及は **第 7 行ではなく第 11 行**
+>    （第 7 行は `graph::MockGraphStore` の説明）。旧記述の「`lib.rs:7`」は**旧版での行番号**。
+> 2. **「文書コメントのみ／`use` も実装も無い」が不成立**：`graph.rs` に実在実装 `PetgraphGraphProvider`
+>    （第 58–143 行、`petgraph::graph::DiGraph` ＋ `impl GraphProvider`、付随テスト 2 条）があり、
+>    `lib.rs:33` が `pub use graph::{MockGraphStore, PetgraphGraphProvider};` で再輸出している。
+>
+> **ただし 図クエリ API 11 関数（`getNode` / `neighbors` / `findPath` / `findCycles` 等）そのものの実装は
+> 本輪でも未確認** —— `PetgraphGraphProvider` は mock crate の参考実装であり、11 関数 API とは別物。
+> 本注記は**事実のみ**を記し、判定語は与えない（**B-38**）。
 
 ## 5. 分離モデル（7 種）
 

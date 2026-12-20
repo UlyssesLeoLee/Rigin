@@ -1,6 +1,6 @@
 # §00-3. 実装ゲート監査 (Implementation Gate Audit)
 
-> 📄 **文档 ID**: `G5D10-SRC-003` ｜ **版本**: v10.0 ｜ **作成日**: 2026-10-22 ｜ **作者**: Mavis
+> 📄 **文档 ID**: `G5D10-SRC-003` ｜ **版本**: v10.1 ｜ **作成日**: 2026-10-22（v10.0）／ 最終改訂 2026-12-19 ｜ **作者**: Mavis
 > 📑 **所属**: Universal GemArc 5D Design Atlas v10.0 设计资料集
 > ⬅️ [0D 存在性判定](0D-Existence-Assessment.md) ｜ ➡️ [要件契約](../01-requirements/Requirement-Contract-and-Trace.md)
 
@@ -11,6 +11,7 @@
 | 版本 | 日付 | 変更内容 | 作成者 |
 |---|---|---|---|
 | v10.0 | 2026-10-22 | 初版発行。v10 `implementation_gate` を Rigin に適用し、テスト実行不能と空 test を記録 | Mavis |
+| v10.1 | 2026-12-19 | 第 21 輪：§3「実装状態の機械可読サマリ」に **HEAD 対照注記**を追記 —— 本表は出典 `d31549e`（2026-09-19）のスナップショットであり、5 行が HEAD `29af3d1` と矛盾することを明示。**行の値は不溯及改写せず**、現行状態の一次出典を `17-traceability-matrix.md` §17.1 と明記（**B-37** の ② 案） | Mavis |
 
 ## 0.2 承認体系
 
@@ -132,6 +133,23 @@ v10 `source_and_truth.implementation_gate` の各句を、本リポジトリに�
 | LLM Provider | `Absent` | trait 定義＋実装 |
 | パイプライン編排 | `Absent` | `run_pipeline` の実装 |
 | DB / 永続化 | `Unknown` | 出典（schema or 設計の確定） |
+
+> ⚠️ **HEAD 対照（2026-12-19 第 21 輪 追記／本表の旧値は不溯及改写）**
+>
+> 本表は **出典 `d31549e`（2026-09-19）のスナップショット**であり、**現行の HEAD（`29af3d1`）の状態ではない**。
+> 現行の実装状態は [`17-traceability-matrix.md` §17.1](../../02-basic-design/17-traceability-matrix.md) を参照。
+> 本表の 5 行は HEAD と矛盾する（**行の値は書き換えない**）：
+>
+> | 本表の行 | 本表の値 | HEAD 実測（`git show HEAD:<path>`） | §17.1 の判定 |
+> |---|---|---|---|
+> | 幾何・位相特徴抽出 | `Absent` | `uai-core/src/topology.rs::build_topology_graph` ＋ `uai-core/src/topology_features.rs::extract_topology` が存在 | FUNC-001 / FUNC-002 = `Implemented` |
+> | グラフ検索（petgraph） | `Absent` | `uai-core/src/retrieval.rs::retrieve` が存在。**注**：`uai-core/src/**` は petgraph **0 命中**（宣言のみ）。petgraph を実使用しているのは `uai-mock-providers/src/graph.rs` の `PetgraphGraphProvider`（参考実装） | FUNC-004 = `Implemented` |
+> | LLM Provider | `Absent` | `uai-core/src/providers/llm.rs` の `pub trait LlmProvider` ＋ `uai-mock-providers/src/llm.rs` の **`MockLlmProvider`（mock のみ、生産 LLM 接入は未実装）** | FUNC-005 = `Implemented`（mock 前提） |
+> | パイプライン編排 | `Absent` | `uai-core/src/pipeline.rs::run_pipeline_with` が存在（BACKLOG **B-04** 关闭） | — |
+> | `RigOutput` データ型 | `Designed` | `uai-core/src/rig.rs::export_skeleton` ＋ `uai-core/src/skeleton.rs` が存在 | FUNC-011 = `Implemented` |
+>
+> **判定語の再付与は本注記では行わない** —— 本表は履歴スナップショットとして保持し、
+> 現行状態の一次出典を §17.1 と明記するにとどめる（**B-37** の ② 案）。
 
 ## 4. 覆盖率の扱い
 
