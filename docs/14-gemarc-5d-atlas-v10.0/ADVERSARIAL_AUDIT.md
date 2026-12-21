@@ -1930,7 +1930,33 @@ B-32 ⑦ 要求「**纯净 HEAD** 上的运行结果」—— 本轮补齐。执
 
 #### 7.24.5 合并到 main ／ tag ／ push
 
-<!-- MERGE_TABLE -->
+| 步骤 | 命令 / 依据 | 结果 |
+|---|---|---|
+| 合并前检查 | `git merge-base --is-ancestor main dev` | **true** —— main 是 dev 的祖先 ⇒ **可 fast-forward** |
+| 合并 | `git -C D:\Rigin merge --ff-only dev` | **Fast-forward** `f3d3533..05afba8`，**零冲突**；67 个文件变更（**+7513 / −524**），其中新建 `AGENTS.md` / `CHANGELOG.md` / `CONTRIBUTING.md` / `.github/workflows/release.yml` / `scripts/run_ci_gates.ps1` / `wiki/` 15 页 / 10 份测试夹具 |
+| 一致性核验 | `git diff --stat main dev` | **空** —— main 与 dev 的树**逐字节一致**（合并未产生任何内容差异） |
+| tag | `git tag -a v0.2.0 -F <msg> 05afba8` | **annotated tag**，指向 `05afba8`（＝ main tip ＝ dev tip）；**本仓库首个 tag**（合并前 `git tag -l` 实测 **0 个**） |
+| push main | `git push origin main` | `d408d79..05afba8  main -> main`（exit 0） |
+| push tag | `git push origin v0.2.0` | `* [new tag]  v0.2.0 -> v0.2.0`（exit 0） |
+
+**远端实测（`git ls-remote --heads --tags origin`）**：
+
+```
+05afba889087d429b8a6721bfd490dcda180025b  refs/heads/main
+c7d1971aa1909b8345a0b2261dd820f29d6a5489  refs/tags/v0.2.0          ← annotated tag 对象
+05afba889087d429b8a6721bfd490dcda180025b  refs/tags/v0.2.0^{}       ← 解引用到 commit
+d408d7975321a36bb018b4bc83f7f8e9311b03c2  refs/heads/dev           ← 未推送（见下）
+```
+
+> **远端 `dev` 未推送**：本轮授权范围是「push `main` 与 `v0.2.0`」，故 `origin/dev` 仍停在
+> `d408d797`（本地 `dev` 领先 **63** 个提交）。**内容不缺失** —— `dev` 的全部领先内容
+> 已随 `main` 推到远端（两分支树在 `05afba8` 处逐字节一致），只是远端 `dev` 的**分支指针**
+> 仍指向 2026-10 的旧位置。
+>
+> **CI / release run 的结果不在本轮实测范围**：push 会触发 `.github/workflows/ci.yml`
+> （`main` ＋ `dev` 双触发）与 `.github/workflows/release.yml`（`v*` tag 触发），
+> 但本机无法启动 GitHub Actions，`gh` CLI 亦未认证（`gh auth login` 未执行），
+> 故 run 的实际结论**须以 GitHub 侧实况为准**，本表不臆断其结果。
 
 #### 7.24.6 未闭环与文档同步
 
@@ -1946,3 +1972,5 @@ B-32 ⑦ 要求「**纯净 HEAD** 上的运行结果」—— 本轮补齐。执
   与本轮的 crate 版本 `0.2.0` **不是同一套编号**。本轮**未在该文档登记本次发布** ——
   在两套编号的关系被拍板前写入会产生新的口径冲突。留待下一轮处理。
 - **本轮升版**：workspace `0.2.0`；`G5D10-SRC-001`（来源台账）v10.5 → **v10.6**。
+- **CI / release run 未实测**：见 §7.24.5 的口径说明（`gh` 未认证，本机无法启动 Actions）。
+- **远端 `dev` 未推送**：见 §7.24.5（内容已在远端 `main`，仅分支指针落后）。
