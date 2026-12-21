@@ -378,9 +378,11 @@ fn test_pipeline_degrades_when_llm_times_out() {
         llm: Some(&llm),
         ..PipelineProviders::default()
     };
-    let mut cfg = PipelineConfig::default();
     // 缩短超时（缺省 1000ms，见 `uai-core/src/pipeline.rs`），避免整条 CI 链多等 1 秒
-    cfg.llm_timeout_ms = 60;
+    let cfg = PipelineConfig {
+        llm_timeout_ms: 60,
+        ..PipelineConfig::default()
+    };
 
     let started = Instant::now();
     let result = run_pipeline_with(&cube_input(), &cfg, &providers);
@@ -417,7 +419,9 @@ fn test_pipeline_degrades_when_llm_times_out() {
         asset_type: Some(AssetType::StaticMesh),
         processing_options: None,
     };
-    let submitted = store.submit(&request, &providers).expect("submit must work");
+    let submitted = store
+        .submit(&request, &providers)
+        .expect("submit must work");
     let query = StatusRequest {
         run_id: submitted.run_id,
     };

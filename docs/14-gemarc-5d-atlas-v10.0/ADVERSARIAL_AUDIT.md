@@ -2024,3 +2024,44 @@ d408d7975321a36bb018b4bc83f7f8e9311b03c2  refs/heads/dev           ← 未推送
 > （`run_validation` 的 `hypotheses.iter().find(|h| h.is_primary)` 与
 > `rank_hypotheses` 的调用位置），未仅采信二手结论。
 
+#### 7.25.3 本轮落地项（逐条附代码位置 ＋ 用例名）
+
+| # | 对应缺口 | 落地内容 | 位置 ＋ 用例 |
+|---|---|---|---|
+| 1 | **B-32 ②** CASE-121 请求侧无断言 | 读回落盘 run 记录，断言 `asset_type == "static_mesh"`（CLI 缺省）与 `asset_content_ref == 提交路径` | `uai-cli/tests/api_cli_integration.rs` `test_case_121_request_side_fields_are_persisted` |
+| 2 | **B-32 ③** CASE-122 六字段只断言非 null | 逐项断言 `hypotheses` 摘要（`id` / `origin` / `confidence ∈ [0,1]` / `is_primary` / `rank`，主假设恰 1 个）、`validation_reports`（`hypothesis_id` / `validation_skipped` / `metrics` / `provider`）、`confidence_data`（`confidence` / `positive_evidence` / `negative_evidence` / `reason`） | 同上 `test_case_122_field_shapes_are_asserted_not_just_non_null` |
+| 3 | **B-32 ④** CASE-124 规模 2≠10 ＋ 无「不阻塞」 | ① 10 个 `.obj` → **10 个互不相同的 run_id**（规格「10 个 run_id; 不阻塞」）；② 损坏资产被明确标 `rejected`，其余 10 项照常 `accepted` + `run_id` | 同上 `test_case_124_batch_submit_yields_ten_distinct_run_ids` / `test_case_124_batch_submit_does_not_block_others_on_rejected_asset` |
+| 4 | **B-32 ⑥** CASE-128 口径差 | **登记偏离**：`UAI-API-005` 有意不实现（需求侧 COULD / Research-V1+），不改代码、不改写规格字面 | `docs/02-basic-design/17-traceability-matrix.md` §17.1 的 `UAI-API-001〜005` 行追加注记（判定值 `Unknown` **不改写**）＋ 本文件 B-32 ⑥ |
+| 5 | **B-42** `principal_axes` 符号任意 | 新增私有 `normalize_axis_sign`（判定分量 = 绝对值最大者，**并列取索引最小**；为负则整体取反）＋ 纯函数性证明；规范化在按特征值降序排好序之后施加 | `uai-core/src/topology.rs` `normalize_axis_sign` / `principal_axes` ＋ `test_principal_axes_sign_is_canonical` |
+| 6 | **EXIT-001** 端到端仅覆盖 `cube.obj` | 递归收集 `tests/fixtures/` 下全部 **18** 个 `.obj` 逐个跑完整 mock 链路，断言产出非空；退化夹具（`degenerate` / `open_mesh` / `two_disconnected_components`）**单独归类**，只钉「不崩 ＋ 结果可追溯」 | `uai-tests/tests/pipeline_integration.rs` `test_pipeline_succeeds_on_every_builtin_fixture` / `test_pipeline_reports_degenerate_fixtures_without_panicking` |
+| 7 | **EXIT-003** 缺 Mock LLM 超时的整链路测试 | 用 mock 的 `timeout` 场景（**真实阻塞** `llm_timeout_ms` 后返回 `LlmError::Timeout`，非 `sleep` 造假），断言走规则兜底、`degraded_mode_flags` 含 `LlmDegraded`、run 状态 `Completed`、产出仍非空 | 同上 `test_pipeline_degrades_when_llm_times_out` |
+| 8 | **EXIT-006** 瑕疵：阶段 5 恒记 Success | 无向量端口 ⇒ 检索**根本未执行** ⇒ 如实标 `Skipped`（与阶段 9 同口径），并补断言 | `uai-core/src/pipeline.rs` 阶段 5 ＋ `test_stage_timeline_covers_modules_1_to_10` |
+
+**分项实测**（各条单独跑，退出码 0）：
+
+| 测试目标 | 结果 |
+|---|---|
+| `cargo test -p uai-core --lib -j 1` | **266 passed / 0 failed**（原 265 ＋ B-42 新增 1） |
+| `cargo test -p uai-tests --test pipeline_integration -j 1` | **9 passed / 0 failed**（原 6 ＋ EXIT-001/003 新增 3） |
+| `cargo test -p uai-cli --test api_cli_integration -j 1` | **19 passed / 0 failed**（原 15 ＋ B-32 ②③④ 新增 4） |
+
+> **B-42 的前提更正（重要）**：上一轮登记时写「符号规范化会牵动 golden 快照基线」，
+> **实测不成立** —— CASE-080 的 golden 走 DSL 查表轴（`rig_compiler.rs` 的 `default_axis`），
+> `principal_axes` 在该路径 **0 命中**，基线**不会变**。真正会变的是 `skeleton_id` 的值
+> （关节轴字节进 FNV-1a）与 FBX 的字节，而现有断言均为**相对式**（同输入同 ID /
+> 位置不同则 ID 不同 / FBX 只断言结构与键名），**不红**。本文件 §7.23.5 与 `CHANGELOG.md`
+> 中「会牵动 golden 基线」的表述按此更正。
+
+#### 7.25.4 未闭环项（须专项轮次，本轮**未**赋予新判定语）
+
+| 缺口 | 性质 | 根因（实测） | 为何本轮不做 |
+|---|---|---|---|
+| **EXIT-002** | **设计级** | ① 规格 §4.5 的瓶颈启发式是「局部曲率高**且**度数高」，实现（`uai-core/src/joint.rs:96` `infer_joint_candidates`）**只剩曲率**；② 关节轴取**全局**主轴（`joint.rs:99` `principal.directions[0]`）⇒ **局部性丢失** —— 哑铃腰（高 bottleneck 非关节）与真实铰接拿到同一条轴，无法区分；③ 唯一产出 `bottleneck_score` 的 `topology_features` 模块除 `lib.rs:67` 声明外**无人调用**；④ 反例目录 `tests/fixtures/counterexamples/` 不存在（`docs/07-ut-test-design/09-data.md:14` 要求） | 修复要改**关节判定本体**（局部 PCA ＋ 度数/瓶颈双条件 ＋ 反例夹具与置信度对比断言），属独立一轮的算法变更；现有反例素材只有 `edge_cases/dumbbell.obj`（1104 顶点）与 `edge_cases/y_branch.obj`（400 顶点），需先实测二者的 bottleneck 与曲率分布才能定阈值 |
+| **EXIT-004** | **设计级** | ① 排序（`pipeline.rs:280` `rank_hypotheses`）在物理验证（`:362`）**之前**一次性完成；② `run_validation`（`:473-506`）**只验证 `is_primary` 一条**；③ 物理后**无重排入口** ⇒ 「物理失败 ⇒ rank 靠后」在当前架构下**结构上不可能**；④ mock 物理契约为**场景级**预置（`part-c-detailed-design.md` §C.2 无 per-candidate 字段）⇒ 要让排序变化**可观察**，须让**被物理否决的候选不被采用**（候选循环），这会改变「物理失败仍产出 rig」的现行语义 | 属**管线次序**变更，且会改写 `UAI-E-3020` 的使用口径与若干现有断言；需专项轮次 ＋ 语义拍板 |
+| **EXIT-008** | 机制级 | `uai-core` 内无 provider 工厂/配置代码，`uai-cli/src/main.rs:303` 固定 `PipelineProviders::default()` ⇒ 无「仅配置切换」入口；IT-CASE-026/037/050 只存在于 `docs/08-it-test-design/14-traceability.md:59` | 需要「配置形态 ＋ 装配入口 ＋ 切换回归」三件一起落；mock crate 的 YAML 契约（`uai-mock-providers/src/lib.rs:167` `MockProviderConfig`）已是场景级，装配层要新设计 |
+| **AC-01~08** 端到端验收 | 体系级 | `docs/09-st-test-design/07-acceptance.md` 明写「**AC 是 ST 的硬性门禁, 不通过任意一条, 系统不得发布**」，但仓库**无 ST 执行器**（`scripts/` 下只有工具脚本，无 ST fast mode） | 需新建 ST 执行器 ＋ 把 8 条 AC 落成自动化用例；AC-04 要求 10+ 资产与 ≥60% 通过率，依赖 EXIT-004 先成立 |
+| **KPI 基线 / 度量采集 / 兼容矩阵 ≥80% / 性能 SLA** | 标准侧亦待决 | `docs/09-st-test-design/12-acceptance-kpi.md` §7.1/§7.4 要求「KPI-01~13 至少运行一次, 数值记录」＋「兼容矩阵 ≥ 80%」；但代码中 `kpi` / `latency` / `throughput` **0 命中**，`observability.rs` 仅 20 行只做 `tracing` 初始化；性能阈值本身**未定**（`UAI-NFR-PERF-001`「阈值在设计阶段确定」，对应 **B-12** 待决策） | 属**新功能**（度量采集）＋ **标准待决**（阈值），不能由实现侧单方面定标 |
+| **B-32 ⑤** 变异证据 | 过程级 | CASE-121/122/123/124/128 仍无变异证据（仅 CASE-126 有 M-API-1） | 变异证据须**逐条隔离施加 ＋ 逐字回滚 ＋ SHA256 复验**（`17-traceability-matrix.md` §17.1.2 的既有方法），每条都要完整跑一次门禁，耗时高；宜在本轮改动**全绿并落档后**再做，否则回滚复验会与新改动混淆 |
+| **覆盖率** | 工具缺位 | `cargo-tarpaulin` 未安装、无 `tarpaulin.toml`、CI 无覆盖率 job；Quality Plan §6 要求「覆盖率 ≥ 80%」 | 安装 `cargo-tarpaulin` 需联网编译（数分钟）且会新增本机工具面；本轮先按「人工变异 ＋ 现有门禁」口径推进 |
+
+

@@ -170,7 +170,8 @@ fn test_case_121_request_side_fields_are_persisted() {
     );
     // 请求字段 2：资产内容引用 —— 必须等于实际提交的路径。
     assert_eq!(
-        runs[0]["asset_content_ref"], cube_path.as_str(),
+        runs[0]["asset_content_ref"],
+        cube_path.as_str(),
         "CASE-121: the persisted asset_content_ref must equal the submitted path"
     );
 }
@@ -348,7 +349,9 @@ fn test_case_122_field_shapes_are_asserted_not_just_non_null() {
             matches!(origin, "Llm" | "RuleFallback"),
             "origin must be a known enum value, got {origin}"
         );
-        let conf = h["confidence"].as_f64().expect("confidence must be a number");
+        let conf = h["confidence"]
+            .as_f64()
+            .expect("confidence must be a number");
         assert!(
             (0.0..=1.0).contains(&conf),
             "hypothesis confidence must be within [0,1], got {conf}"
@@ -702,7 +705,8 @@ fn test_case_124_batch_submit_does_not_block_others_on_rejected_asset() {
         std::fs::copy(fixture("cube.obj"), dir.join(format!("a{i:02}.obj"))).expect("copy asset");
     }
     // 扩展名合法但内容不是 OBJ ⇒ 解析失败 ⇒ 资产被拒绝
-    std::fs::write(dir.join("z_broken.obj"), b"this is not an obj file\n").expect("write broken asset");
+    std::fs::write(dir.join("z_broken.obj"), b"this is not an obj file\n")
+        .expect("write broken asset");
 
     let out = run(&[
         "batch-submit",
