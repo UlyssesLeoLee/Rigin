@@ -310,8 +310,11 @@ fn build_edges(
     let mut next_edge = 0u32;
 
     // 预计算单位面法向（按三角形下标），供二面角判定使用
-    let unit_normals: Vec<Option<Vec3>> =
-        mesh.triangles.iter().map(crate::mesh::Triangle::unit_normal).collect();
+    let unit_normals: Vec<Option<Vec3>> = mesh
+        .triangles
+        .iter()
+        .map(crate::mesh::Triangle::unit_normal)
+        .collect();
 
     for (face_index, tri) in mesh.triangles.iter().enumerate() {
         let Some(n) = unit_normals[face_index] else {
