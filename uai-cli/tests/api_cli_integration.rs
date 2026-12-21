@@ -616,10 +616,10 @@ fn test_case_124_batch_submit_yields_one_result_per_obj() {
 }
 
 /// CASE-124 补强（规模）：`UAI-UT-CASE-124` 的前置条件是「含 **10** 个 `.obj`」，
-/// 期望输出是「**10 个 run_id**；不阻塞」。
+/// 期望输出是「**10 个 `run_id`**；不阻塞」。
 ///
 /// 旧实现只被 2 个资产覆盖过 —— 规模口径从未被验证。
-/// 这里断言 10 条结果、**10 个互不相同**的 run_id（防「所有项复用同一个 run_id」）、
+/// 这里断言 10 条结果、**10 个互不相同**的 `run_id`（防「所有项复用同一个 `run_id`」）、
 /// 以及顺序确定。
 #[test]
 fn test_case_124_batch_submit_yields_ten_distinct_run_ids() {
