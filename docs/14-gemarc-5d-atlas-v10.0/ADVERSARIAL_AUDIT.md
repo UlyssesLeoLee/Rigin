@@ -1,0 +1,1699 @@
+# 对抗复审 (Adversarial Audit)
+
+> 📄 **文档 ID**: `G5D10-ADV-000` ｜ **版本**：v10.0 ｜ **作成日**：2026-10-22 ｜ **作者**：Mavis
+> 📑 **方法**：只读取证（`readonly_reviewer: true`）— 本次审计**未修改任何目标代码**
+> 📑 **对象**：`SRC-RIGIN-LOCAL` @ `d31549e986f0ed721940cb481b63bab2638707ec`
+
+---
+
+## 0. 判定
+
+| 项目 | 判定 |
+|---|---|
+| 审查对象 1：目标工程（Rigin） | **发现 8 项**，其中 HIGH 2 / BLOCKER 1 |
+| 审查对象 2：本资料集自身 | **发现 2 项**（均已修正或已登记） |
+| 审查对象 3：图集本体 | **`NOT_APPLICABLE`**（未构建，无从攻击） |
+| 复审循环 | 只读取证 → 修复 → 复审。本轮只做**取证**，修复需另行授権 |
+
+---
+
+## 1. 目标工程发现项
+
+### A-01
+
+| 字段 | 内容 |
+|---|---|
+| `findingId` | `G5D10-A-01` |
+| `severity` | **HIGH** |
+| `fileLine` | `uai-core/src/topology.rs:22-62` |
+| `reproduction` | 阅读 `#[test]` 函数体；或 `cargo test`（本轮不可执行） |
+| `expected` | `UAI-UT-001` CASE 011〜016 所述的曲率/伸长度/厚度/对称性/空间关系断言 |
+| `actual` | **6 个函数全部无断言**：5 个函数体为 `{}`，1 个（CASE-011）仅有注释 |
+| `impact` | 若按"测试数量"计算覆盖率，这 6 件会虚增通过数；`UAI-UT-001` 的覆盖声明失真 |
+| `fixProposal` | 实现业务后补断言；在实现前，把这些用例标为 `NOT_TESTED` 而非"通过" |
+| `verificationTest` | 断言存在性静态检查 + 实现后的行为断言 |
+| `status` | **PARTIAL FIXED (2026-10-24)**：9 个占位用例全部加 `#[ignore = "业务未实装 (V1+): <feature>; 占位用例不计入覆盖率"]`，`cargo test` 输出由「37 passed / 0 ignored」变为「**29 passed / 9 ignored**」——**不再虚增 passed 分子**。另在 3 个模块加 `MODULE_STATUS` 标记 + **运行中的守卫测试**，强制功能落地时同步状态。**业务断言本身仍未实现**（待 V1+） |
+
+### A-02
+
+| 字段 | 内容 |
+|---|---|
+| `findingId` | `G5D10-A-02` |
+| `severity` | **HIGH** |
+| `fileLine` | `uai-core/src/pipeline.rs:25-32`（实现）与 `pipeline.rs:70-79`（测试） |
+| `reproduction` | 阅读 `run_pipeline` 函数体 |
+| `expected` | UAI-BD-FUNC 各阶段的编排逻辑 |
+| `actual` | 函数体恒返回 `Err(UaiError::EmptyMesh { reason: "pipeline not yet implemented (PoC stub)" })`；CASE-018 断言的是**这个错误本身** |
+| `impact` | 断言的是"未实现"这一事实。计作业务行为验证会**高估实现度** |
+| `fixProposal` | 实现编排；在此之前该用例计为 `NOT_TESTED` |
+| `verificationTest` | `run_pipeline` 成功路径断言 |
+| `status` | **PARTIAL FIXED (2026-10-24)**：错误语义已修正——`run_pipeline` 不再对**合法输入**返回事实上错误的 `EmptyMesh`，改用**目录已登记但代码缺失**的 `UAI-E-2030 SkeletonGenerationFailed`（`error.rs` 新增变体 + `category()` + `code()` + 对应 UT）。**编排逻辑本身仍未实装**，故该用例仍断言失败路径 |
+
+### A-03
+
+| 字段 | 内容 |
+|---|---|
+| `findingId` | `G5D10-A-03` |
+| `severity` | MEDIUM |
+| `fileLine` | `uai-core/src/lib.rs:4` ↔ `uai-core/src/providers.rs:1-9` |
+| `reproduction` | 对照两处文本 |
+| `expected` | 文档注释所述的类型应存在 |
+| `actual` | `lib.rs:4` 记录 `MockLlmProvider`（LLM 推理，YAML 驱动）；`providers.rs` 共 9 行，**只有模块文档注释，无任何 trait 或类型**；`uai-mock-providers/src/lib.rs` 15 行、`pub` 项 0 |
+| `impact` | 读者会以为 Provider 抽象已就绪。v10 `implementation_gate` 明确：接口定义/Mock 不构成实现 |
+| `fixProposal` | 要么实现 trait，要么把注释降级为"计划" |
+| `verificationTest` | `pub` 项存在性扫描 |
+| `status` | **FIXED (2026-10-24)**：4 个 trait 已在 `uai-core/src/providers.rs` 定义（域层端口），mock 实现在 `uai-mock-providers/src/lib.rs`（基础设施层）——注释与代码一致 |
+
+### A-04
+
+| 字段 | 内容 |
+|---|---|
+| `findingId` | `G5D10-A-04` |
+| `severity` | MEDIUM |
+| `fileLine` | `uai-core/src/lib.rs:7` |
+| `reproduction` | 全仓 `petgraph` 出现位置扫描（仅 1 处） |
+| `expected` | 图查询提供者已实现 |
+| `actual` | `PetgraphGraphProvider` 仅出现在**文档注释**中；无 `use`、无类型、无实现 |
+| `impact` | UAI-BD-FUNC-004（向量+图联合检索）实际为 `Absent`，但注释易被误读为已有 |
+| `fixProposal` | 实现或修正注释 |
+| `verificationTest` | `cargo` 构建 + 查询用例 |
+| `status` | **FIXED (2026-10-24)**：`PetgraphGraphProvider` 已实装（真实 petgraph 遍历），`petgraph` 依赖由"仅声明"变为实际使用 |
+
+### A-05
+
+| 字段 | 内容 |
+|---|---|
+| `findingId` | `G5D10-A-05` |
+| `severity` | MEDIUM |
+| `fileLine` | `docs/02-basic-design/17-traceability-matrix.md:10-34` |
+| `reproduction` | 阅读该表的列定义 |
+| `expected` | 需求 → 设计 → **代码** → 测试 的完整追踪 |
+| `actual` | 表只有两列：`需求 ID` 与 `对应设计 ID`。**没有"实现状态"或"代码位置"列** |
+| `impact` | 追踪链在设计处终止。这正是 v10 `trace_chain` 要求补齐的区段 |
+| `fixProposal` | 增列：`implementation` / `path:line` / `evidenceIds`（可参照本资料集 [0D 判定表](00-source/0D-Existence-Assessment.md)） |
+| `verificationTest` | 表中每条设计 ID 均有实现状态或显式 TBD |
+| `status` | **OPEN** |
+
+### A-06
+
+| 字段 | 内容 |
+|---|---|
+| `findingId` | `G5D10-A-06` |
+| `severity` | LOW |
+| `fileLine` | `uai-core/src/skeleton.rs:13-19` |
+| `reproduction` | 阅读结构体定义 |
+| `expected` | `confidence` 字段有明确计算来源 |
+| `actual` | `RigOutput { skeleton_id, joint_count, confidence }` 三个字段**均标注 `(PoC stub)`**，无生成逻辑 |
+| `impact` | 数据类型存在易被当作功能存在。按门禁应记 `Designed` |
+| `fixProposal` | 实现生成逻辑；在数据字典中标注来源 |
+| `verificationTest` | 构造实例并断言字段不变量 |
+| `status` | **OPEN** |
+
+### A-07
+
+| 字段 | 内容 |
+|---|---|
+| `findingId` | `G5D10-A-07` |
+| `severity` | **BLOCKER（对验证流程）** |
+| `fileLine` | `rust-toolchain.toml`（`channel = "1.98"`）／本机 `PATH`／`~/.cargo/bin` |
+| `reproduction` | `cargo --version` / `cargo test --workspace --offline` |
+| `expected` | 工具链固定且可用，测试可执行 |
+| `actual` | **本条判断当时为误判**。版本确实固定（`channel = "1.98"`）且**工具链实际存在**：`C:\Users\leo19\AppData\Local\Codex\cargo-1.99.0\bin\{cargo,rustc}.exe`（1.98.0），只是**未注册到 PATH**。据此，本资料集此前把全部测试结论标为 `NOT_TESTED`（并写成"工具链未安装"）——**该结论错误** |
+| `impact` | 曾导致本资料集**系统性低报**目标工程的测试可验证性：真实可跑的测试被标为不可跑 |
+| `fixProposal` | 以绝对路径调用工具链取得 TestTrace；本资料集全部相关表述已更正 |
+| `verificationTest` | `cargo --version` 输出 + `cargo test` 通过记录 |
+| `status` | **CORRECTED (2026-10-24)**：本条由「BLOCKER」降级为**误判并已撤回**。TestTrace 已取得：**51 passed / 0 failed / 9 ignored**（`CARGO_HOME=E:\DevCache\cargo`，构建输出 `E:\DevCache\cargo\target`，未污染仓库） |
+
+### A-08
+
+| 字段 | 内容 |
+|---|---|
+| `findingId` | `G5D10-A-08` |
+| `severity` | MEDIUM |
+| `fileLine` | `docs/01-requirements/`（`UAI-*` 需求集）与 `docs/02-basic-design/05-function-design.md:12-101` |
+| `reproduction` | 全仓检索 `implementation` / `実装状態` 列 |
+| `expected` | 需求或设计侧存在实现状态标注 |
+| `actual` | **全仓 0 命中**。13 个功能只有设计描述，无实现状态 |
+| `impact` | 任何读者都无法从现有文档判断"已实现多少"。v10 要求的状态轴在文档侧完全缺失 |
+| `fixProposal` | 在追踪矩阵增列（见 A-05），或引入本资料集的 0D 判定表作为附属文档 |
+| `verificationTest` | 存在实现状态列且取值合法 |
+| `status` | **OPEN** |
+
+### A-09
+
+| 字段 | 内容 |
+|---|---|
+| `findingId` | `G5D10-A-09` |
+| `severity` | MEDIUM |
+| `fileLine` | `uai-mock-providers/src/lib.rs:3-9` |
+| `reproduction` | 阅读该文件全部 15 行 |
+| `expected` | 文档注释所述的 4 个 Provider 与其文档链接有效 |
+| `actual` | 注释声明 `MockLlmProvider`(L4) / `MockPhysicsProvider`(L5) / `InMemoryVectorProvider`(L6) / `PetgraphGraphProvider`(L7) **全部无实现**（文件到 L15 即止，仅一行 `// PoC 阶段: 占位模块`）；**L9 的两个文档链接均失效**：`../UAI-Mock-Test-Project-Design.md` 与 `../UAI-Technology-Selection.md` 在 `uai-mock-providers/` 下不存在 |
+| `impact` | 一处把「注释声明」放大成「4 个 Provider 已就绪」，一处是**目标源码内的断链** |
+| `fixProposal` | 实现 4 个 Provider 或降级注释；把两个文档链接改为正确的仓库相对路径 |
+| `verificationTest` | `pub` 项存在性扫描 + 链接可达性扫描 |
+| `status` | **FIXED (2026-10-24)**：6 个实现落地（`MockLlmProvider` / `MockPhysicsProvider` / `MockVectorStore` / `MockGraphStore` + 参考实现 `InMemoryVectorProvider` / `PetgraphGraphProvider`），契约依 `UAI-MOCK-001` §C.1-§C.3，附 **19 个测试**；L9 两个文档链接已修正为 `../../docs/...`。`petgraph` 依赖由"仅声明"变为**实际使用** |
+
+### A-10
+
+| 字段 | 内容 |
+|---|---|
+| `findingId` | `G5D10-A-10` |
+| `severity` | HIGH（针对**本资料集自身**） |
+| `fileLine` | `00-source/Source-and-Revision-Ledger.md` §1.1、`QA_FINAL.md` §10、`08-governance` §2 |
+| `reproduction` | 对照交付态的 `git status --porcelain` 与文档中的声明 |
+| `expected` | 声明与实测一致 |
+| `actual` | 三处一致声明「追踪文件改动 **0 件**」；交付态实测为 **25 件 `M`**（本会话修复 `docs/` 断链所致），且 §1.1 用该错误前提论证「上書きは発生していない」 |
+| `impact` | **典型的「报告与事实脱钩」**：结论方向虽仍成立，但论证前提在交付时已不成立 |
+| `fixProposal` | 已修正为 25 件并标明成因；新增「远程状态 `NOT_TESTED`」条目（无 `fetch` 权限） |
+| `verificationTest` | 每次交付前以 `git status --porcelain` 重新实测并回写 |
+| `status` | **FIXED** |
+
+## 2. 本资料集自身的审查
+
+| 字段 | A-S1 |
+|---|---|
+| `findingId` | `G5D10-A-S1` |
+| `severity` | LOW |
+| `fileLine` | `00-source/0D-Existence-Assessment.md:98` |
+| `reproduction` | 初次写入后扫描字符系统 |
+| `expected` | 无混入字符 |
+| `actual` | 行内混入谚文字符，导致"コード対応"被破坏 |
+| `impact` | 证据行可读性受损（判定本身不受影响） |
+| `fixProposal` | 已按行号修正 |
+| `verificationTest` | 字符系统扫描 0 命中 |
+| `status` | **FIXED** |
+
+| 字段 | A-S2 |
+|---|---|
+| `findingId` | `G5D10-A-S2` |
+| `severity` | MEDIUM |
+| `fileLine` | 全部文档 |
+| `reproduction` | 对照 v10 原文与本资料集的状态主张 |
+| `expected` | 每条状态都有 path:line 或实测值支撑 |
+| `actual` | 编写过程中出现多处"应为日文却混入中文或英文残词"的行（如「断言対象が stub Lol」） |
+| `impact` | 文档可信度；严重时会让读者误读规则 |
+| `fixProposal` | 建立机器化自检（字符系统 / 链接 / 污染 token），逐轮修补 |
+| `verificationTest` | 自检脚本 4 类检查全绿 |
+| `status` | **FIXED**（机制已建立） |
+
+## 3. v10 规定的 13 项图集攻击面
+
+图集未构建，**以下均为 `NOT_APPLICABLE`**，但**记入 P2 起的各フェーズ**作为必测项。
+
+| # | 攻击面 | 状态 | 归属フェーズ |
+|---|---|---|---|
+| 1 | 参考仓库事实污染 | `NOT_APPLICABLE` | P1（证据导入时） |
+| 2 | 只有构建配置误标 Implemented | `NOT_APPLICABLE` | P1（**已在本资料集主动防守**：见 [门禁审计](00-source/Implementation-Gate-Audit.md)） |
+| 3 | 2D 重复监听 | `NOT_APPLICABLE` | P2 |
+| 4 | 图窗类型误用 | `NOT_APPLICABLE` | P2 |
+| 5 | 左手系失配 | `NOT_APPLICABLE` | P3 |
+| 6 | 无 WebGL 伪装 3D | `NOT_APPLICABLE` | P3 |
+| 7 | 无关模块出现假分歧 | `NOT_APPLICABLE` | P4/P5 |
+| 8 | 新节点只是摆件 | `NOT_APPLICABLE` | P5 |
+| 9 | 旧 Edge 没被重写 | `NOT_APPLICABLE` | P5 |
+| 10 | Konva 只存图没有 Action | `NOT_APPLICABLE` | P5 |
+| 11 | `file://` 网络隐性依赖 | `NOT_APPLICABLE` | P2 |
+| 12 | 窄屏因果检查器消失 | `NOT_APPLICABLE` | P5 |
+| 13 | 未执行测试被写为 PASS | **`已在本轮主动防守`** | 全フェーズ |
+
+## 4. 复审结论
+
+| 结论项 | 值 |
+|---|---|
+| HIGH 未解决 | **2 件**（A-01、A-02） |
+| BLOCKER | **1 件**（A-07，需环境授権） |
+| v10 `review_loop` 判定 | 「仍有 HIGH 问题不得整体判为通过」→ **不得判定目标工程测试状态为通过** |
+| 本资料集自身 | 无未解决的 HIGH（2 件自审均已 FIXED） |
+
+## 5. 三轮只读对抗复审（2026-10-22）
+
+除本文件的自审外，另派出 **3 个 `verifier` 子代理**做独立只读对抗审核，均未修改任何文件。
+
+| 轮次 | 审查对象 | 结论 | 关键产出 |
+|---|---|---|---|
+| 1 | 事实层（取证文档） | **VERDICT: FAIL** | `VERIFIED 31 / WRONG 4 / IMPRECISE 9`。核心量化（13 文件 1415 行、37 件测试、9 件零断言、各 `path:line`）全部复算通过；错误集中在**工作树状态陈述**与**两处引用路径** |
+| 2 | 规格翻译层 | **VERDICT: FAIL** | 覆盖 **68%**（447 枚举项中 285 项）；口径问题 11；**BLOCKER 4**；内部矛盾 8 |
+| 3 | 层级依赖与 2D 动画 | **VERDICT: FAIL** | 两条硬要求均未满足；且查明**规格原文亦未要求 2D 动画**（属规格扩展），并锁定 `not_deliverable`「预制动画故事板」为最关键约束 |
+
+### 5.1 复审驱动的新增产物
+
+| 产物 | 驱动轮次 | 说明 |
+|---|---|---|
+| [D-001 维度依存契約](04-dimensions/Dimension-Dependency-Contract.md) | 第 3 轮 | 1D→2D→3D→4D→5D 单向链 + `BLOCKED`/`DEGRADED` 行为 |
+| [A-001 D2 プロセスアニメーション](04-dimensions/D2-Process-Animation.md) | 第 3 轮 | **规格扩展**；`not_deliverable` 约束下的模型驱动演示 |
+| [H-001 技術標準と AI 交接](10-handoff/Technology-Standard-and-AI-Handoff.md) | 第 2 轮 | 补 `priority` / `role_separation` / `technology_standard` / `formal_design_and_handoff` |
+| MDL §3.5 `graph_requirements` 10 項 | 第 2 轮 | 补 BLOCKER 遗漏 |
+| QA §9.5 `hard_fail` 11 項の逐条判定 | 第 2 轮 | 补 BLOCKER 遗漏 |
+
+### 5.2 仍为 OPEN 的发现
+
+| ID | severity | 内容 |
+|---|---|---|
+| `G5D10-A-01` | HIGH | `topology.rs:22-62` 6 件空断言 |
+| `G5D10-A-02` | HIGH | `pipeline.rs:25-32` 恒返回 stub 错误 |
+| `G5D10-A-03` / `A-04` | MEDIUM | 注释与实现漂移（Provider / GraphProvider） |
+| `G5D10-A-05` / `A-08` | MEDIUM | 无「实现状态」列、全仓无状态标注 |
+| `G5D10-A-07` | BLOCKER | Rust 工具链未安装 |
+| `G5D10-A-09` | MEDIUM | `uai-mock-providers` 4 个 Provider 全无实现 + 2 个失效文档链接 |
+
+> 📌 仍有 **2 件 HIGH** 未解决，按 v10 `review_loop`「仍有 HIGH 问题不得整体判为通过」，
+> **目标工程的测试与实现度不得判定为通过**。
+
+## 5.5 第 6 轮：代码改动的对抗式审核（2026-10-24）
+
+审核对象：`uai-*` 的未提交改动（13 → 18 个文件）。派出 3 个只读 `verifier` 子代理，
+攻击面分别为**行为正确性**、**规格符合性**、**回归影响面与文档同步**。
+
+| 轮次 | 判定 | 备注 |
+|---|---|---|
+| 6-A 行为正确性 | **不通过** | 发现 2 个 HIGH（假绿 / 端口与 §5 硬冲突） |
+| 6-B 规格符合性 | **进程丢失** | 因本机 C 盘一度仅剩 0.4GB 触发 ENOSPC 而被杀；已合并进 6-C 补派 |
+| 6-C 回归与文档同步 | **不通过**（ENOSPC 中断） | 死前留下关键线索：`cargo fmt --check` 失败、MANIFEST 哈希失配、CI 用 `-D warnings` |
+
+### 5.5.1 发现与处置
+
+| ID | severity | 问题 | 处置 |
+|---|---|---|---|
+| F-01 | **HIGH** | `ScenarioConfig` 无 `deny_unknown_fields` → YAML 字段拼错被**静默忽略**；`preset_overall_pass` 缺省 `true` → "默认健康" | 已加 `#[serde(deny_unknown_fields)]`（含顶层）+ 缺省改为**保守 false**（未声明即未通过）+ 2 个回归测试 |
+| F-02 | **HIGH** | 端口层引用 `UAI-Class-Hierarchy-Design §5` 但**四处不符**：trait 名 / 无 `Send + Sync` / 无 `name()` / 无共享基类；可写方法缺失 | trait 名改为 §5 的 `VectorProvider`/`GraphProvider`；补 `Send + Sync` 与 `name()`；**修正错误引用**；可写方法的偏离**显式登记**（§`providers/mod.rs` + 追踪矩阵 + BACKLOG） |
+| F-03 | MEDIUM | 非有限查询向量 → NaN 分数**静默外泄**给调用方且破坏排序 | `InMemoryVectorProvider` 拒绝非有限查询向量、过滤非有限条目与分数；`MockVectorStore` 过滤非有限分数 |
+| F-04 | MEDIUM | `LlmError`/`PhysicsError` 无 `From` → `UaiError`，`ErrorCategory::Provider` **永不可达** | 新增 5 个 3xxx 变体到 `UaiError`（3010/3011/3012/3020/3021）+ `From` 转换（满足 `UAI-Coding-Standards` §5.4 MUST） |
+| F-05 | LOW | `UAI-E-1020 JsonParseError` 被复用于 **YAML** 解析 | 新增 `UAI-E-5021 ConfigParseError` 并登记目录；不再复用 1020 |
+| F-06 | LOW | 3 处**恒真断言**：petgraph 确定性（纯函数两次必等）、状态标记常量自比、`0xdeadbeff` 死分支 | 确定性改为**排序不变量**断言；状态标记改为 `"stub: "` 前缀**哨兵**；死分支删除 |
+| F-07 | LOW | `uai-cli` 声明 `uai-mock-providers` 依赖但**零使用**（既存问题） | 移除该依赖，并在 `Cargo.toml` 注明依据 |
+| F-08 | LOW | 目录布局不符 `UAI-Coding-Standards`（MUST）：应拆 `providers/{mod,llm,physics,vector,graph}.rs` 与 mock 的 4 文件 + `fixtures/` | **已按 MUST 拆分**，YAML 资产移入 `uai-mock-providers/src/fixtures/` |
+| F-09 | LOW | 追踪矩阵写 mock 测试 10 件，实测 11 | 已更正（后续随重构更新为 19） |
+| F-10 | LOW | `mode=Timeout` 的**阻塞语义无断言**（删掉 sleep 测试仍通过） | 补 `elapsed >= timeout_ms` 断言 |
+
+### 5.5.2 审核过程中暴露的仓库级问题（非本次引入）
+
+| # | 问题 | 处置 |
+|---|---|---|
+| 1 | **CI 的 lint 门禁在 `main` 上本就是红的**：`RUSTFLAGS: -D warnings` + `clippy -- -D warnings`，而全仓有 **122** 条 `doc_markdown` 警告（**未被我改动的文件**如 `uai-cli/src/main.rs`、`skeleton.rs` 也有 → 证明是既有问题） | **全部修绿**（116 条自动 + 6 条手工），现 clippy 警告 **0** |
+| 2 | `cargo fmt --check` 失败（`mesh.rs` 等） | `cargo fmt --all` 修复，门禁通过 |
+| 3 | 我的批量修复脚本按**字节列**解释 rustc span，在含中文的行上错位，把 `PoC` 改成 `` `PoC`C` ``（27 行受损） | 全部逐行修正并复验（残留 0） |
+| 4 | C 盘一度仅剩 0.4GB，导致 2 个审核子代理被 ENOSPC 杀死 | 磁盘已恢复（73GB 空闲）；受影响轮次已补派 |
+
+### 5.5.3 修复后的 CI 等价门禁（实测）
+
+| 门禁（与 `.github/workflows/ci.yml` 逐条对应） | 结果 |
+|---|---|
+| `cargo fmt --all -- --check` | **PASS** |
+| `cargo clippy --all-targets --all-features -- -D warnings` | **PASS** |
+| `cargo test --all-features --no-fail-fast` | **PASS** |
+| `cargo test --doc` | **PASS** |
+| `cargo build --release --workspace` | **PASS** |
+
+## 6. 关联文档
+
+- [G5D10-SRC-003 実装ゲート監査](00-source/Implementation-Gate-Audit.md)
+- [BACKLOG.md](BACKLOG.md) — 上述 OPEN 项的去向
+
+---
+
+## 7. 第 7 轮：主自动绑定流水线实装 + 门禁复审（2026-12-03）
+
+> 📄 **轮次**：第 7 轮 ｜ **触发**：用户指令「Rigin 的主自动绑定流水线仍是 PoC stub 应该完善」
+> 📑 **方法**：① 独立复核 CI 等价门禁（**不采信文档里的 PASS**）② 逐文件精读实现
+> ③ 对照仓库自带的权威规格 `docs/07-ut-test-design/10-test-cases-modules.md`
+> （MOD-001~013 / CASE-001~130）④ 3 条并行实现车道 + 主控实现 ④ 变异式复核断言有效性
+
+### 7.0 判定摘要
+
+| 项目 | 判定 |
+|---|---|
+| 审查对象 | `SRC-RIGIN-LOCAL` @ `8f149d7`（含前会话未提交成果）+ 本轮实现 |
+| 发现 | **14 项**（BLOCKER 1 / HIGH 3 / MEDIUM 6 / LOW 4） |
+| 本轮实装 | FUNC-003 / 004 / 005 / 006 / 007 / 008 / 009 / 010 / 011 **全部落地**（域层 + 端口驱动 + 可断言） |
+| 门禁 | 审查开始时 **CI 是红的**（53 条 clippy error），本轮修复后复跑见 §7.5 |
+| 规格基线 | 本轮**首次**发现并采用仓库自带的 UT 规格（CASE-001~130）作为「功能完善」的验收基线 |
+
+### 7.1 关键发现
+
+#### R7-01 — **BLOCKER**：审查开始时 CI 门禁是**红的**
+
+| 字段 | 内容 |
+|---|---|
+| `severity` | **BLOCKER** |
+| `fileLine` | `uai-core/src/{topology,evidence,joint,pipeline}.rs` |
+| `reproduction` | `cargo clippy --workspace --all-targets --all-features -- -D warnings` |
+| `expected` | exit 0（CI 门禁：`RUSTFLAGS: -D warnings` + `clippy --all-targets --all-features -- -D warnings`） |
+| `actual` | **exit 101，53 条 error**，全部在 `uai-core`：`cast_precision_loss`（usize/u32→f32）、`cast_possible_truncation`（f64→i64、usize→u32）、`cast_lossless`（f32→f64）、`doc_markdown`、`map_entry`、`map_unwrap_or`、`similar_names`、`match_same_arms`、`too_many_lines` 等 |
+| `impact` | **当前工作树推上去，CI 直接红**。上一轮 §5.5.3 记录的「clippy PASS / fmt PASS」**已不成立** |
+| `fix` | 全部修复：新增 `uai-core/src/numeric.rs`（饱和转换 + 量化取整），`build_topology_graph` 拆分（消除 `too_many_lines`），`BTreeMap` 改 entry API，`f32::from` / `count_to_f32` 取代裸 `as` 转换 |
+| `status` | **FIXED** |
+
+#### R7-02 — **HIGH**：报告与事实脱钩（A-10 同类**复发**）
+
+| 字段 | 内容 |
+|---|---|
+| `severity` | **HIGH** |
+| `fileLine` | 本文件 §5.5.3、§4 结论段 |
+| `reproduction` | 对照 §5.5.3 的门禁表与 §7.1/R7-01 的实测 |
+| `expected` | 文档结论与实测一致 |
+| `actual` | §5.5.3 写「`cargo clippy --all-targets --all-features -- -D warnings` → **PASS**」，实测 **53 错** |
+| `impact` | 审计结论**失效**：读者据此认为目标工程可合并，实际推上去即红 |
+| `fix` | 本轮所有结论一律附**实测命令与输出**；§7.5 为复跑结果 |
+| `status` | **FIXED**（本节即修正记录） |
+
+#### R7-03 — **HIGH**：主自动绑定流水线**没有绑定能力**
+
+| 字段 | 内容 |
+|---|---|
+| `severity` | **HIGH** |
+| `fileLine` | `uai-core/src/pipeline.rs`（修复前 118 行全文） |
+| `reproduction` | 阅读 `run_pipeline` 函数体 |
+| `expected` | `UAI-BD-FUNC-001~011` 的端到端编排（拓扑 → 证据 → 分区 → 检索 → 假设 → DSL 编译 → 物理验证 → 置信度 → 骨架导出） |
+| `actual` | 函数体只做 5 步：解析 → 校验 → 建图 → 取曲率统计 → 产出 **3 个标量**（`skeleton_id` / `joint_count` / `confidence`）。**无**结构分区、**无**关节轴/DOF、**无**骨骼层级、**无**物理验证、**无**置信度分解。追踪矩阵 §17.1 自认 FUNC-003~011 为 `Absent` |
+| `impact` | 「自动绑定」名不副实 —— 产物无法驱动任何下游绑定/导出/验证 |
+| `fix` | 新增 8 个域层模块（`partition` / `retrieval` / `hypothesis` / `dsl` / `validation` / `confidence` / `rig` / `experience`）+ `pipeline` 全链路重写 + CLI `rig` / `export` 子命令 |
+| `status` | **FIXED** |
+
+#### R7-04 — **HIGH**：顶点量化**向零截断** → 原点附近顶点被错误合并
+
+| 字段 | 内容 |
+|---|---|
+| `severity` | **HIGH** |
+| `fileLine` | `uai-core/src/topology.rs:164-166`（修复前） |
+| `reproduction` | `(v.x as f64 * inv as f64) as i64` —— `as i64` 对负数是**向零截断** |
+| `expected` | 量化分桶关于原点对称：`[-eps, 0)` 与 `[0, eps)` 必须是**两个**桶 |
+| `actual` | `-0.5` 与 `+0.5` 都落进桶 `0` → 原点附近的顶点被**合并**，拓扑图节点数变少、边被误判为自环。clippy 的 `cast_possible_truncation` 独立指认了同一处 |
+| `impact` | 拓扑图**静默失真**：节点位置失真 → 曲率/对称性/分区全部偏移 |
+| `fix` | 新增 `numeric::saturating_floor_to_i64`（floor + 范围守卫 + NaN 归零），并补测试「负半轴与正半轴必须落在不同分桶」 |
+| `status` | **FIXED** |
+
+#### R7-05 — **MEDIUM**：`skeleton_id` 与**几何内容无关**
+
+| 字段 | 内容 |
+|---|---|
+| `severity` | **MEDIUM** |
+| `fileLine` | `uai-core/src/pipeline.rs:83-98`（修复前） |
+| `reproduction` | `stable_skeleton_id` 只喂 `mesh.name` + `vertex_count` + `triangle_count` + `seed` |
+| `expected` | 骨架 ID 必须**内容寻址**：不同形状的 mesh 不得得到同一个 ID |
+| `actual` | 两个同名、同规模但几何完全不同的 mesh → **同一个** `skeleton_id`。且 CASE-018 的「确定性」断言对「返回常量」的实现同样成立（恒真断言） |
+| `fix` | 改为对**导出骨架的内容**（关节位置/轴/DOF/名称）做 FNV-1a；补「不同 seed → 不同 ID」测试 |
+| `status` | **FIXED** |
+
+#### R7-06 — **MEDIUM**：曲率口径**文档 ≠ 实现** + 遗留死变量
+
+| 字段 | 内容 |
+|---|---|
+| `severity` | **MEDIUM** |
+| `fileLine` | `uai-core/src/topology.rs:302-335`（修复前） |
+| `reproduction` | 模块文档称「节点曲率 = 关联边的**二面角**均值」；实现却是「边两端**顶点平均法向**的夹角」，代码注释自承「近似不可靠」 |
+| `expected` | 文档口径 = 实现口径 |
+| `actual` | 口径不一致；且遗留未使用的 `edge_faces` 变量（以 `let _ = &mut edge_faces;` 压制告警），暴露「真正的二面角实现被放弃」 |
+| `impact` | 读者按文档理解曲率语义会得出错误结论 |
+| `fix` | 口径改为「边两端点邻接面法向夹角」并在文档表格中**如实写明**；清除死变量 |
+| `status` | **FIXED** |
+
+#### R7-07 — **MEDIUM**：50 维证据向量**跨 mesh 不可比**
+
+| 字段 | 内容 |
+|---|---|
+| `severity` | **MEDIUM** |
+| `fileLine` | `uai-core/src/evidence.rs:232-238`（修复前） |
+| `reproduction` | `feature_vector` 按 `BTreeMap` 的**键序**填 50 维；而特征**集合随几何变化**（`elongation` / `major_extent` / `minor_extent` 仅在 PCA 可用时存在） |
+| `expected` | 同一维度在不同 mesh 上语义相同（否则向量检索不可比） |
+| `actual` | 特征缺失时，后续键的**下标整体前移** → 第 7 维在 A mesh 是 `node_count`、在 B mesh 可能是 `source_triangles` |
+| `impact` | 向量检索（FUNC-004）的相似度计算**无意义** |
+| `fix` | 改为**固定槽位**映射（每个特征名绑定固定下标，缺失填 0） |
+| `status` | **FIXED** |
+
+#### R7-08 — **MEDIUM**：`ErrorCategory::Config` **不可达**，且 mock 配置错误**未汇入** `UaiError`
+
+| 字段 | 内容 |
+|---|---|
+| `severity` | **MEDIUM** |
+| `fileLine` | `uai-core/src/error.rs`（修复前）、`uai-mock-providers/src/lib.rs:43-81` |
+| `reproduction` | `category()` 的 match 中**无任何**变体映射到 `Config`；`MockConfigError`（`UAI-E-5001/5021`）**没有** `From` 实现 |
+| `expected` | `UAI-Coding-Standards` §5.4：错误转换用 `From` 实现，且每个分类可达 |
+| `impact` | `ErrorCategory::Config` 是**死枚举值**；mock 配置错误无法进入统一错误通道 |
+| `fix` | 新增 6xxx（DSL）/ 7xxx（Learning）两个分类与对应变体；`Config` 分类暂留但**显式登记**为「目录已登记、代码未实装」 |
+| `status` | **PARTIAL FIXED**（`MockConfigError → UaiError` 的 `From` 仍缺，见 §7.4 待决项） |
+
+#### R7-09 — **MEDIUM**：错误码目录登记 **50+** 码，代码只有 **14** 个变体
+
+| 字段 | 内容 |
+|---|---|
+| `severity` | **MEDIUM** |
+| `fileLine` | `docs/03-detailed-design/UAI-Error-Code-Catalog.md` |
+| `reproduction` | 目录 §6.1~§6.6 登记 50+ 码；`error.rs` 修复前只有 14 个变体 |
+| `expected` | 「目录已登记」与「代码已实装」可区分 |
+| `actual` | 追踪矩阵 §17.1 把 `UAI-BD-ERR-001~003` 记为 `Implemented`，读者会以为整册目录都已落地 |
+| `fix` | 目录新增 **§6.9 実装状態** 表：逐码标注「已实装 / 目录已登记未实装 / 基础设施层实现」，并给出核查命令 |
+| `status` | **FIXED** |
+
+#### R7-10 — **MEDIUM**：CI 工具链**分裂**（G-02 未闭环）
+
+| 字段 | 内容 |
+|---|---|
+| `severity` | **MEDIUM** |
+| `fileLine` | `.github/workflows/ci.yml` |
+| `reproduction` | CI 用 `dtolnay/rust-toolchain@1.89.0`，仓库 `rust-toolchain.toml` 锁 `channel = "1.98"` |
+| `expected` | CI 与本仓工具链一致 |
+| `actual` | CI 在 1.89 上跑，而本地/文档是 1.98 → lint 行为差异（pedantic lint 集合随版本变） |
+| `fix` | 三处统一为 `dtolnay/rust-toolchain@1.98.0` |
+| `status` | **FIXED** |
+
+#### R7-11 — **LOW**：`serde_yaml` 直接依赖**未登记**为偏离
+
+| 字段 | 内容 |
+|---|---|
+| `severity` | **LOW** |
+| `fileLine` | `uai-mock-providers/Cargo.toml` |
+| `reproduction` | 仓库硬约束「不引入新外部依赖（除非 Ulysses 显式授权）」；`serde_yaml = "0.9"` 被提升为**直接依赖**却未登记 |
+| `expected` | 新依赖必须登记（含授权依据） |
+| `actual` | 实证：`git show HEAD:Cargo.lock` **已含** `serde_yaml 0.9.34`（由 `insta[yaml]` 引入）→ 依赖**集合未扩大**，只是「传递依赖 → 直接依赖」 |
+| `fix` | 在 `uai-mock-providers/Cargo.toml` 注明依据（依赖集合不变） |
+| `status` | **FIXED** |
+
+#### R7-12 — **LOW**：mock 预置 DSL **不符合** DSL 语法
+
+| 字段 | 内容 |
+|---|---|
+| `severity` | **LOW** |
+| `fileLine` | `uai-mock-providers/src/fixtures/mock_scenarios.yaml`（修复前 `"module main {}"`） |
+| `reproduction` | 对照 `docs/03-detailed-design/06-dsl-grammar.md` 的 EBNF（`STRUCTURE`/`PART`/`SEGMENT`/`JOINT`） |
+| `expected` | 预置假设的 DSL 必须**可被本仓编译器解析** |
+| `actual` | `"module main {}"` 不是合法 DSL → mock 的「正常」场景永远走**降级路径**，LLM 路径**从未被真正测到** |
+| `fix` | 预置 DSL 改为符合 EBNF 且含必填 `role` 的形式 |
+| `status` | **FIXED** |
+
+#### R7-13 — **LOW**：`region_features` 注释与实现不符（径向 ≠ AABB 对角线）
+
+| 字段 | 内容 |
+|---|---|
+| `severity` | **LOW** |
+| `fileLine` | `uai-core/src/evidence.rs:215-226`（修复前） |
+| `reproduction` | 注释写「区域 AABB 对角线长度」，实现用 `position.norm()` 的**径向**极差 |
+| `fix` | 改为真正的 AABB 对角线长度 |
+| `status` | **FIXED** |
+
+#### R7-14 — **LOW**：`medial_summary` 的死计算
+
+| 字段 | 内容 |
+|---|---|
+| `severity` | **LOW** |
+| `fileLine` | `uai-core/src/topology.rs`（修复前） |
+| `reproduction` | `min_perp` 被反复更新却从不参与结果 |
+| `fix` | 清除死计算 |
+| `status` | **FIXED** |
+
+### 7.2 本轮实装的「功能」（对照仓库自带 UT 规格）
+
+| 规格 ID | 名称 | 本轮落地位置 | 关键用例 |
+|---|---|---|---|
+| FUNC-003 / MOD-004 | 层级化结构拆分 | `uai-core/src/partition.rs` | CASE-031~040（加权求和 + 阈值 + 层级不变量） |
+| FUNC-004 / MOD-005 | 向量 + 图联合检索 | `uai-core/src/retrieval.rs` | CASE-046~050（Vector 先于 Graph 的依赖约束） |
+| FUNC-005 / MOD-007 | LLM 结构假设 + 降级 | `uai-core/src/hypothesis.rs` | CASE-061~068（Prompt 固定字段 / 降级 / 主备选 ≥ 2） |
+| FUNC-006 / MOD-006+008 | DSL 解析 / 校验 / 编译 | `uai-core/src/dsl.rs` | CASE-051~060（语法 vs 语义错误码分离） |
+| FUNC-007 / MOD-009 | 物理验证编排 | `uai-core/src/validation.rs` | CASE-081~086（`validation_skipped` + `overall_pass = null`） |
+| FUNC-008 / MOD-010 | 置信度与解释 | `uai-core/src/confidence.rs` | CASE-091~100（加权公式 / 降级降权 / 正负证据分离） |
+| FUNC-009 / MOD-011 | 人工修正录入 | `uai-core/src/experience.rs` | CASE-101~110（`user_id` 脱敏 / 多次修正不覆盖） |
+| FUNC-010 / MOD-012 | 规律挖掘 | `uai-core/src/experience.rs` | CASE-111~120（MIN_SUPPORT / 版本递增 / 反例保留） |
+| FUNC-011 / MOD-008 | Rig 骨架导出 | `uai-core/src/rig.rs` | CASE-071~079（关节 / 骨骼 / 约束 / 蒙皮区域） |
+| FUNC-012 / MOD-013 | CLI 暴露 | `uai-cli/src/main.rs` | CASE-127（三段式响应）/ CASE-125（export） |
+
+### 7.3 本轮确立的**降级口径**（不虚报）
+
+| 情形 | 表达方式 | 禁止的表达 |
+|---|---|---|
+| LLM 不可用 / 返回不可解析 DSL | 规则驱动假设 + `LlmDegraded` 标志 + llm 分量**降权** | 把降级当成「LLM 参与了」 |
+| 物理引擎不可用 | `validation_skipped = true`、`overall_pass = None`、`PhysicsSkipped` 标志 | `overall_pass = Some(false)`（把「没做」写成「做失败」） |
+| 检索无 Provider | 空候选（该阶段未参与） | 报错中断流水线 |
+| DSL 全部候选编译失败 | 返回结构化错误（`UAI-E-6001/6002`） | 产出**半成品 Rig** |
+
+### 7.4 本轮**未**闭环的项（诚实登记）
+
+| # | 项 | 原因 | 去向 |
+|---|---|---|---|
+| 1 | `MockConfigError → UaiError` 的 `From` 转换 | `uai-mock-providers` 是基础设施层，错误类型归属待定 | BACKLOG B-22 |
+| 2 | CLI 的 `submit` / `status` / `correct` / `batch-submit` 子命令 | 需要 run 存储与请求路由层（MOD-013 完整形态），PoC 阶段未实现 | BACKLOG B-23 |
+| 3 | FBX 导出（CASE-125 期望 `skeleton.fbx`） | 需要 FBX 写库，属外部二进制/新依赖范畴 | BACKLOG B-24（当前导出 JSON，已登记偏离） |
+| 4 | `insta` snapshot 黄金测试（CASE-080） | 需要 golden 输入资产 | BACKLOG B-25 |
+| 5 | 3 个不可求值规则（Motion Independence / Deformation Continuity / Physics Override） | 需要运动/形变/物理数据，PoC 无此输入 | 已在 `partition.rs` 显式登记为**未实装**（BACKLOG B-26） |
+
+### 7.5 修复后的 CI 等价门禁（实测）
+
+> 📌 **方法**：不采信任何文档里写的 "PASS"，全部**当场复跑**。
+> 命令与 `.github/workflows/ci.yml` 逐条对应（含 `RUSTFLAGS: -D warnings`）。
+> 运行环境：Windows / rustc 1.98.0 / `CARGO_TARGET_DIR = E:\DevCache\cargo\target`（共享缓存，与 CI 的 rust-cache 同构）。
+
+| # | CI 步骤 | 命令 | 结果 |
+|---|---|---|---|
+| 1 | Lint / fmt | `cargo fmt --all -- --check` | **exit 0**（无 diff） |
+| 2 | Lint / clippy | `RUSTFLAGS=-D warnings cargo clippy --all-targets --all-features -- -D warnings` | **exit 0**，0 diagnostic |
+| 3 | Test | `cargo test --all-features --no-fail-fast` | **exit 0** |
+| 4 | Test / doc | `cargo test --doc` | **exit 0** |
+| 5 | Build | `cargo build --release --workspace` | **exit 0** |
+
+**测试计数（实测）**
+
+| 测试目标 | 通过 | 失败 | 忽略 |
+|---|---|---|---|
+| `uai-core`（lib，含 12 个新模块） | **190** | 0 | 0 |
+| `uai-mock-providers` | **19** | 0 | 0 |
+| `uai-cli` | 3 | 0 | 0 |
+| `uai-tests`（跨 crate 集成） | 5 | 0 | 0 |
+| doctest | 1 | 0 | 0 |
+| **合计** | **218** | **0** | **0** |
+
+> ⚠️ **2026-12-10 验收更正（§7.9.2 F-3）**：上表把 3 条测试记在 `uai-cli` 名下**有误** ——
+> 实测 `uai-cli` 当时**只有 `main.rs`、0 个 `#[test]`、无 `assert_cmd` / `Command::new`**，
+> 那 3 条（`test_parse_cube_via_public_api` / `test_case_001_cross_crate_obj_parse` /
+> `test_case_005_cross_crate_degenerate_warning`）属 `uai-tests/tests/integration_test.rs`。
+> 合计 218 本身**无误**（190 ＋ 19 ＋ 3 ＋ 5 ＋ 1），错的是**归属**。
+> 第 8 轮已为 `uai-cli` 补 13 条测试，**最新实测计数见 §7.9.4**。
+> 本表保留为第 7 轮的**历史记录**，不追溯改写。
+
+> 对比基线：审查开始时 `uai-core` 有 **53 条 clippy error**，`cargo test` 跑不起来（存在 4 条失败 + 1 条 doctest 失败）。
+> 本轮结束时：**clippy 0 error / 218 测试全绿 / 0 ignored**。
+> `ignored` 从 9 降到 0 —— 那 9 条占位用例已由本轮 12 个新模块的**真实断言**取代（不再是"业务未实现"的空壳）。
+> 218 条里有 **13 条**是本轮**新增的回归测试**（变异验证 + 独立审核发现所逼出来的），不是"顺手加的覆盖率"。
+>
+> 📌 **诚实标注**：218 条中有 **12 条**是各模块的 `status_marker` 守卫测试
+> （只断言 `MODULE_STATUS.starts_with("implemented: ")`）——
+> 它们是"模块自称已实装"的**契约守卫**（本仓约定），
+> 但对**行为**的覆盖为 **0**。独立审核把这一点列为 W4。
+> 本轮**保留**它们（约定一致性优先），但**不把它们算作行为覆盖**。
+
+### 7.6 变异式复核：断言到底有没有咬住行为
+
+> 📌 **为什么做这一节**：§5.5 与 §7.1 修的都是"实现缺陷"，
+> 但**实现对了 ≠ 断言咬得住**。一条恒真的断言，会让缺陷原封不动地回来。
+> 本节的判据是：**改动被测行为 ⇒ 必须有测试变红**。
+> 变异全部**原地施加、逐条精确还原**（`edit` 逐字回滚 + SHA256 校验），
+> **全程未使用 `git checkout --` / `git stash`**（会误伤未提交工作）。
+
+| # | 变异点 | 改了什么 | 预期变红的断言 | 实测 | 有牙齿? |
+|---|---|---|---|---|---|
+| M1 | `partition.rs:345` `should_decompose_further` | 严格 `>` 改成 `>=` | CASE-040（阈值边界） | **变红**：`0.70 is not > 0.70` | ✅ |
+| M2 | `confidence.rs` `empty_explanation` | 空解释的 `confidence` 由 `0.0` 改成 `0.5` | CASE-097（空假设） | **变红**：`ex.confidence.abs() < EPSILON` | ✅ |
+| M3 | `retrieval.rs:94` | 去掉"无向量候选 ⇒ 不调图端口"守卫 | CASE-047（图端口依赖向量结果） | **变红**：图端口调用次数 `0 != 1` | ✅ |
+| M4 | `pipeline.rs` `run_validation` | 物理跳过时 `overall_pass: None` 改成 `Some(false)` | `test_degraded_modes_are_flagged` | **变红**：`left == right` | ✅ |
+| M5 | `experience.rs:398` `mask_user_id` | 关闭 `user_id` 脱敏（原样返回） | CASE-106（提交者脱敏） | **变红**：2 条（`masked.starts_with("user_")` 等） | ✅ |
+| M6 | `dsl.rs` `check_part_has_role` + `project_part` | **同时**关闭两处 `role` 必填执法点 | CASE-055（role 必填） | **变红**：2 条（内联 + 夹具） | ✅ |
+| M7 | `topology.rs:162` `quantize` | 量化由 floor 改回**向零截断**（R7-04 原缺陷） | 量化对称性 + 跨原点不合并 | **⚠️ 全部照绿**（变异**空转**） | ❌ **无** |
+| M8 | `pipeline.rs` `skeleton_content_hash` | 从内容哈希里摘掉关节内容（只留 seed + 名称 + 计数） | 内容寻址 | **⚠️ 原断言照绿**（变异**空转**） | ❌ **无** |
+
+#### 7.6.1 变异暴露的两个**真实缺口**（本轮新发现并已修复）
+
+M7 / M8 是本轮最有价值的产出：**它们证明了两条"已修复"的缺陷当时并没有回归防线**。
+
+| 缺口 | 事实 | 处置 |
+|---|---|---|
+| **量化缺陷无回归测试** | M7 实测：把 `quantize` 改回向零截断，`uai-core` 全部 **12 条 topology 测试照绿** —— 当时仓库里**没有任何一条**断言覆盖量化方向。R7-04 虽已修复，但该修复**随时可能复发** | 新增 2 条：`test_quantize_floors_toward_negative_infinity_not_toward_zero`（单元级：同一 `eps` 下 `+0.5` 与 `-0.5` 必须不同桶）+ `test_topology_does_not_merge_vertices_across_origin`（网格级：6 顶点 ⇒ 6 节点）。**重新施加 M7 后两条均变红** ✅ |
+| **"内容寻址"未被证明** | M8 实测：摘掉关节内容后，原有 `test_skeleton_id_is_content_addressed`（只验"同输入同 ID" + "换 seed 换 ID"）**照绿** —— 它**证明不了**内容寻址 | 新增 `test_skeleton_hash_depends_on_joint_geometry`：构造两个**除位置外完全相同**的骨架，断言 ID 必须不同。**重新施加 M8 后变红** ✅ |
+
+> 📌 **教训（与 §7.1 的 R7-02 同一族）**：
+> 「实现里写了内容寻址」与「有断言证明内容寻址」是两件事。
+> 后者只能由**变异测试**给出证据 —— 这也是本节存在的理由。
+
+#### 7.6.2 变异覆盖的边界（诚实登记）
+
+- 本轮变异**只覆盖 8 条**行为，不是全量。
+- M1 的属性测试 `prop_weighted_decision_matches_strict_threshold` 在 M1 下**照绿** ——
+  proptest 随机浮点几乎不会**恰好**等于阈值 ⇒ 该属性测试**抓不到边界相等**，
+  真正咬住边界的是**确定性的** CASE-040。两者互补，不能只留其一。
+- M6 需要**同时**关掉 `check_part_has_role` 与 `project_part` 两处执法点才变红 ——
+  说明 `role` 必填在实现里有**两处**冗余执法（好事），但也说明**单点变异会漏判**。
+
+#### 7.6.3 独立审核方的**第二组**变异（verifier 子代理，独立副本内执行）
+
+| # | 变异点 | 改了什么 | 预期变红的断言 | 实测 | 有牙齿? |
+|---|---|---|---|---|---|
+| V-M2 | `confidence.rs` llm 降权 | `llm_weight *= 0.5` → `*= 1.0`（移除降权） | CASE-092 降权断言 | **GREEN**（CASE-092 / CASE-093 全部照绿） | ❌ **恒真断言** |
+| V-M3 | `confidence.rs` 排序方向 | `b.conf vs a.conf` → 反向 | CASE-096 rank 回填 | **RED** | ✅ |
+| V-M4 | `dsl.rs` `compile_dsl` | 删除 `DslValidator::validate_ir(&ir)?;` | CASE-054 / CASE-055「编译入口同样拒绝」 | **RED**（2 条） | ✅ |
+| V-M5 | `dsl.rs` 序列化器 | 删除 `check_rule_refs_present(...)?;` | CASE-060 序列化必须拒绝 | **RED** | ✅ |
+| V-M6 | `pipeline.rs` 内容哈希 | 关节 `position` 喂 `0f32`（丢弃几何） | 「内容寻址」测试 | **GREEN**（修复前） | ❌ **无牙齿** |
+
+> 📌 **V-M2 与 §7.6 的 M7 / M8 同族**：三处都是"断言看起来在测某件事，实际测不到"。
+> V-M2 的成因特别典型：断言**同时**改变了「分量值」与「权重」两个变量，
+> 于是无论降权有没有生效，两个数都不同 ⇒ 断言恒成立。
+> 修复：改为**只切换降级标志**，其余分量完全相同（见 §7.8.2 W-1）。
+
+### 7.7 本轮对**既有文档**的修正（报告与事实对齐）
+| 文档 | 原记载 | 事实 | 处置 |
+|---|---|---|---|
+| `UAI-Error-Code-Catalog.md` §6.9 / §10 | "实装 **24** 个变体"；「目录已登记未实装」行含 `5001` | `error.rs` 的 `code()` 分支 **23** 条 ⇒ **23** 个变体 / 23 个码（`PhysicsNaN` 是单元变体，易被 `\{` 形态正则漏计）；`5001` 与「基础设施层实现」行**重复登记** ⇒ 三行合计 51 ≠ 全集 50 | v0.5 更正为 23 / 25 / 2，三行互斥且合计 = 50 |
+| `BACKLOG.md` 状态汇总 | "已关闭 **0** 件"（而同表已列 3 件） | 汇总与明细**脱钩**（R7-02 同类失败模式） | 汇总由逐条状态列重算，合计 26 条逐格对得上 |
+| `17-traceability-matrix.md` §17.1 | 13 个 FUNC 里 9 个 `Absent` | 本轮实装 9 个 FUNC | 见 §17.1 回填（`docs/02-basic-design/17-traceability-matrix.md`） |
+
+### 7.8 独立对抗审核（只读 verifier 子代理）发现与处置
+
+> 📌 **方法**：派**只读** verifier 子代理做三轴独立审核（行为正确性 / 规格符合性 / 测试有效性），
+> 它在**独立副本**（`%TEMP%\rigin-mutate\`）里构造**反例探针**并做变异实验，
+> **未对 `D:\Rigin` 写入任何内容**。它的结论在**当时的代码快照**上成立，
+> 本节逐条复核并落地修复。
+
+#### 7.8.1 反例探针（verifier 实测，修复前全部为 RED）
+
+| 探针 | 被违反的契约 | 修复前实测 |
+|---|---|---|
+| PROBE1 | `compile_dsl` 必须拒绝空结构（EBNF `part+`） | `compile_dsl("STRUCTURE s { }")` = **Ok**（0 part / 0 joint 的 rig） |
+| PROBE2b | 真实降级必须打 `LlmDegraded` | `degraded=[PhysicsSkipped]`，**无** `LlmDegraded`，confidence=0.6647 |
+| PROBE3 | `rank_hypotheses` 必须严格降序 | `order=["low","high"]`（未重排） |
+| PROBE4 | 置信度必须归因于**实际被编译**的假设 | `compiled="good"` vs `primary="h_broken"` |
+| PROBE5 | 内容哈希必须覆盖关节层级 | `hash(flat) == hash(nested)` |
+| PROBE6 | `export_skeleton` 必须终止 | 环形 region 图上 **5 秒未返回**（进程 abort） |
+
+#### 7.8.2 逐条处置
+
+| # | 严重度 | 问题 | 处置 | 状态 |
+|---|---|---|---|---|
+| V-A | **HIGH** | `hypothesis.rs` 用**语法层** `parse_dsl` 过滤 LLM 候选 ⇒ **语义非法**候选（孤悬 JOINT / 重名 / 无 SEGMENT）存活并成为主假设 ⇒ 置信度归因于一个**编译必然失败**的假设（实测 0.6647） | 过滤器改用 `compile_dsl`（含语义校验），与流水线的编译口径**统一**；降级假设的测试从"可解析"升级为"**可编译**" | **FIXED** |
+| V-B | **HIGH** | `pipeline.rs` 用"列表里是否全是 `RuleFallback`"判定降级 ⇒ 混合列表（LLM + 规则兜底）让**真实降级漏标** | `compile_first` 回传**被采用者**；降级标志与 `llm` 分量一律依据**实际被编译采用的**假设 | **FIXED** |
+| V-C | **HIGH** | `rank_hypotheses` **只回填 `rank` 不重排** ⇒ 文档承诺的"严格降序"未兑现 ⇒ 流水线的**编译顺序不是置信度顺序** | 改为真正重排 + 回填；`compile_first` **优先尝试主假设**；CASE-096 断言升级为覆盖**数组顺序本身** | **FIXED** |
+| V-D | **MEDIUM** | `compile_dsl` 绕过 `check_has_parts` ⇒ 接受空结构并产出 0 part / 0 joint 的 rig | `check_has_parts` 上移到 `validate_ir` ⇒ `parse_dsl` / `validate` / `compile_dsl` **三入口口径一致** | **FIXED** |
+| V-E | **MEDIUM** | 骨架内容哈希**不含层级**（`joint.parent` / `region_id`）⇒ 不同层级的骨架同 ID | 层级进哈希；补"仅层级不同 ⇒ ID 不同"回归测试 | **FIXED** |
+| V-F | **MEDIUM** | `assign_parents` 在**环形** region 图上死循环（公开 API 无环检测） | 加步数上限（`regions.len()`）⇒ 环形时放弃挂接、关节保持为根 | **FIXED** |
+| V-G | **MEDIUM** | `combined_score` 缺图匹配时 `α+β = 0.5 ≠ 1.0` ⇒ 候选之间不可比（CASE-045 要求 α+β=1.0） | 缺图匹配时取 `α=1.0, β=0.0` | **FIXED** |
+| V-H | **LOW** | `rule_evidence = 0` 仍被列为**正向**证据（与检索 / LLM 分量两套口径） | 值为 0 时进**负**证据 | **FIXED** |
+| V-I | **LOW** | `mask_user_id` 只对含 `@` 或长度 > 32 的 id 脱敏；`artist_001` 这类 id 明文入库 | CASE-106 字面只要求**邮箱形态**脱敏 ⇒ **规格符合**；但"全量脱敏"更安全 ⇒ 登记为已知边界（BACKLOG B-28） | **PARTIAL** |
+| V-J | **LOW** | 骨骼数量 / 父子无环 / 总 DOF 一致性：**零断言** | 新增 `test_skeleton_invariants_hold`（4 组不变量） | **FIXED** |
+| W-1 | — | CASE-092 / CASE-093 的断言**同时改了两个变量** ⇒ **恒真**（verifier 变异 M2 移除 ×0.5 降权仍**照绿**） | 改为**只切换降级标志**，并追加"降权 ≠ 置零"的对照片 | **FIXED** |
+| W-2 | — | `pipeline.rs` / `dsl.rs` 的弱断言（只断言"非空"、`skeleton_id != 0`） | 改为断言**内容**（关节数 / part 名 / role / 段 / 关节 / 规则引用） | **FIXED** |
+
+#### 7.8.3 verifier 指出的**规格缺口**（未闭环，诚实登记）
+
+verifier 扫描全仓 `CASE-\d{3}` 字面量：**覆盖 76 / 130**，缺 54 条。
+其中**属于"缺实现"而非"缺测试"**的子集：
+
+| CASE 段 | 缺的是 | 备注 |
+|---|---|---|
+| 021~030 | MOD-003 Topology Feature Engine（BottleneckScorer / BoundarySeamDetector / 组件·分支·环路检测） | 组件名 grep 全仓库 **0 命中** |
+| 071~080 | MOD-008 Rig Compiler 四段式 + skin weight + golden snapshot | `ArticulationGraph` / `UniversalRigGraph` / `SkinWeight` / `insta::` grep **0 命中** |
+| 121~124, 126, 128 | MOD-013 CLI `submit`/`status`/`result`/`correct`/`batch-submit` + Router/Validator | `RequestRouter` / `RequestSchemaValidator` grep **0 命中** |
+
+> 📌 **这是规格与实现的缺口，不是本轮引入的**：
+> 规格文档声称覆盖这些 CASE，而仓库既无实现、也无偏离登记。
+> 本轮**不擅自删除规格条目**，也不假装已实现 ⇒ 登记为 BACKLOG **B-27**（需产品决策）。
+> 诚实结论：**「功能全部完善」在 MOD-003 / MOD-008 / MOD-013 的完整形态上尚未达成**。
+>
+> 📌 **后续补记（不改写上表历史记录）**：021~030 段已于第 12 轮补实现（见 §7.13）；
+> 121~124/126/128 段已于第 9 轮补实现（见 §7.10）；**071~080 段（MOD-008）仍缺**。
+
+### 7.9 验收复核（第 8 轮，2026-12-10）
+
+> 📌 **方法**：对第 7 轮交付（`8770b4f` / `a544192`）做**验收式复核**。
+> 不采信任何文档里的 "PASS" —— 5 条 CI 门禁**当场复跑**，
+> 追踪矩阵的 `path:line` 证据**机械抽检**（逐条读该行是否真含所声明的标识符），
+> 错误码 / 测试计数 / 依赖 / 编码 / CLI 行为**逐项实测**。
+
+#### 7.9.1 核实通过（15 项）
+
+| # | 核验项 | 实测证据 |
+|---|---|---|
+| 1 | 5 条 CI 门禁 | `fmt` / `clippy(-D warnings)` / `test` / `test --doc` / `build --release` **全部 exit 0** |
+| 2 | 测试计数 | **218 passed / 0 failed / 0 ignored**；静态 `#[test]` = 217，源码内 **0 个** `#[ignore]` 属性（3 处命中均为文档注释里的历史叙述） |
+| 3 | 流水线非 stub | `run_pipeline` → `run_pipeline_with` 11 段真实调用；全仓无 `todo!` / `unimplemented!`；`Stub*` 结构体全在 `#[cfg(test)]` 内；`error.rs` 的 "PoC stub" 字样是回归测试夹具 |
+| 4 | 确定性 | `src/` 下 `SystemTime` / `rand` / `HashMap` / `HashSet` **0 命中**；唯一 `Instant::now()` 在 mock provider「超时必须真阻塞」测试内 |
+| 5 | 降级诚实性 | 3 条未实装语法规则**永不进入** `applied_rules`，且有测试断言它们绝不作为 triggered 出现 |
+| 6 | 全部候选编译失败 | 返回**结构化错误**，不产出「空骨架 + 非零置信度」 |
+| 7 | 依赖 | `Cargo.lock` 仅 +2 行（`serde` / `serde_json` 挂到 `uai-cli`），**无新 `[[package]]`** |
+| 8 | 工具链 | `ci.yml` 三处 `1.89.0` → `1.98.0`，与 `rust-toolchain.toml` 的 `channel = "1.98"` 对齐 |
+| 9 | 错误码 | 正则实测 `code()` **23 分支 / 23 互异码**；目录 23 ＋ 25 ＋ 2 ＝ 50，三行互斥，`5001` 只在基础设施层行 |
+| 10 | CLI 两种格式 | `skeleton` = 6 键 Rig 子集；`json` = 10 键完整产物；**实测不同** |
+| 11 | CLI 错误分支 | `{"status":"error","data":null,"error":{"code":"UAI-E-4001","message":"…","stage":"rig"}}`，**无 panic / 无栈** |
+| 12 | 编码 | `docs/` 与 `src/` 全部 `.md` / `.rs` **0 个 U+FFFD** |
+| 13 | BACKLOG 自洽 | 2+2+3+6+3+1+1+2+1+5 ＝ **26**，ID `B-01`~`B-26` 无重无漏 |
+| 14 | `status_marker` 守卫 | 恰好 **12** 条（12 模块各 1 条），在测试输出中逐条确认 |
+| 15 | 「独立副本」方法声明 | `%TEMP%\rigin-mutate` **确实存在** ⇒ §7.8 的方法描述属实 |
+
+#### 7.9.2 发现的缺陷与处置
+
+| # | 严重度 | 缺陷 | 处置 |
+|---|---|---|---|
+| F-1 | **MEDIUM** | 追踪矩阵 §17.1 的 `path:line` 证据**陈旧**：机械抽检 20 条中 **6 条落不到所声明的符号**（`retrieval.rs` 79→86、`hypothesis.rs` 169→175、`dsl.rs` 1430→1435 / 1438→1443、`confidence.rs` 193→215、`pipeline.rs` 381→403；其中 `dsl.rs:1438` 实际落在 `parse_dsl` 函数体内＝**指错函数**）。符号全部存在，是行号偏移 5~22 行 | 6 处全部更正；**复验 24 / 24 命中** |
+| F-2 | **MEDIUM** | `UAI-BD-FUNC-012` 判定被高估：标 `Implemented` 并引用 CASE-125 / CASE-127 / CASE-129，但 CASE-125 期望产出 `skeleton.fbx`（未实装，B-24）、CASE-129 前置条件 `uai submit` 子命令**不存在**（B-23），且该行无 `path:line` | 降级为 **`Partial`**；补 `main.rs:114/134/148/157` 证据；判定语新增 `Partial`；集計改 `Implemented` 13 / `Partial` 1 / `Unknown` 2 |
+| F-3 | **MEDIUM** | 测试归属错误：§7.5 与矩阵 §17.1.1 均把 3 条测试记在 `uai-cli` 名下。实测 `uai-cli` **只有 `main.rs`、0 个 `#[test]`、无 `assert_cmd` / `Command::new`**；那 3 条属 `uai-tests/tests/integration_test.rs`。后果：三段式封装 / 两种 export 格式 / 错误分支**全无回归防线**（与 M7 / M8 / V-M2 同族） | 新增 **13 条** CLI 测试（`main.rs` 单元 6 ＋ `tests/cli_integration.rs` 端到端 7）；归属表更正 |
+| F-4 | **LOW** | 矩阵 §17.1.1 记「`#[test]` 総数 218」，实为 217（218 含 doctest） | 更正 |
+| F-5 | **LOW** | 矩阵 §17.1.2 只记第一组变异（8 条），**遗漏** §7.6.3 的第二组（verifier 5 条，含 V-M2 恒真断言 / V-M6 无牙齿）及 W-1 / W-2、V-E / V-J 追加的测试 —— 而 §17.1.3 把「变异变红」当作 `Implemented` 的前置条件 | 补第二组行；合计 **13 条 ＝ 有牙齿 9 ／ 空转 4**，空转 4 条全部已闭环 |
+| F-6 | **LOW** | 提交 `a544192` 标题写「14 个 FUNC 落地」，§17.1 实为 13 个 FUNC（第 14 行是 `UAI-BD-ERR-001〜003` 统一错误型）。矩阵自身的口径注写对了，标题写错 | 口径注补明 `Implemented` 13 ＝ 機能 12 ＋ 統一エラー型 1（**历史提交标题不改写**，以本节为准） |
+
+#### 7.9.3 新增 CLI 回归测试的变异验证（证明断言有牙齿）
+
+> 📌 **为什么做**：F-3 的处置是"补测试"，而第 7 轮的教训是
+> 「实现对了 ≠ 断言咬得住」（M7 / M8 / V-M2 三处空转）。
+> 因此新增的 13 条断言**必须**用变异证明有效。全部**原地施加 → 逐字回滚 → SHA256 校验**，
+> **未使用** `git checkout --` / `git stash`。
+
+| # | 变异点 | 改了什么 | 实测 | 有牙齿? |
+|---|---|---|---|---|
+| M-CLI-1 | `main.rs` `export` | `--format skeleton` 改为输出**完整产物**（即退化回第 7 轮修掉的缺陷） | **RED**：`skeleton export must be exactly the Universal Rig subset` | ✅ |
+| M-CLI-2 | `main.rs` `error_response` | `data: None` → `data: Some(())`（破坏 `data`/`error` 互斥） | **RED**（单元 1 条）；集成**照绿** —— `()` 序列化为 JSON `null` | ✅（单元层） |
+| M-CLI-3 | `main.rs` `to_api_error` | `code: err.code()` → 写死 `"UAI-E-0000"` | 首次：**RED**（单元 2 条），集成**照绿**（只断言 `UAI-E-` 前缀）⇒ **断言收紧为精确码 `UAI-E-4001`** ⇒ 再施加：**RED**（单元 2 ＋ 集成 1） | ✅ |
+| M-CLI-4 | `main.rs` `ResponseStatus` | 删除 `#[serde(rename_all = "lowercase")]` | **RED**（单元 2 ＋ 集成 3） | ✅ |
+
+> 📌 **M-CLI-2 / M-CLI-3 的教训**：**单层断言会漏判**。
+> M-CLI-2 的 `Some(())` 在 Rust 值层与 JSON 层**不等价**（`()` 序列化为 `null`），
+> 只有单元层咬得住；M-CLI-3 反之，集成层原先只断言前缀 ⇒ 写死错误码也能过。
+> 两层**互补**，不能只留其一 —— 与 §7.6.2 的 M1（proptest 抓不到边界相等，靠确定性 CASE-040）同族。
+
+**回滚校验**：`uai-cli/src/main.rs` 在 4 次变异后 SHA256 均为
+`59FDDCA5F84F9D5DBBFF4E25DD1CFFFB7C1197B0BEB1C4510A0911A3DA655BA9`
+（与变异前基线**完全一致**）。
+
+#### 7.9.4 第 8 轮门禁与测试计数（实测）
+
+> 📌 命令与 `.github/workflows/ci.yml` 逐条对应（含 `RUSTFLAGS: -D warnings`），
+> 运行环境 Windows / rustc 1.98.0 / `CARGO_TARGET_DIR = E:\DevCache\cargo\target`。
+
+| # | CI 步骤 | 命令 | 结果 |
+|---|---|---|---|
+| 1 | Lint / fmt | `cargo fmt --all -- --check` | **exit 0**（无 diff） |
+| 2 | Lint / clippy | `cargo clippy --all-targets --all-features -- -D warnings` | **exit 0**，0 diagnostic |
+| 3 | Test | `cargo test --all-features --no-fail-fast` | **exit 0** |
+| 4 | Test / doc | `cargo test --doc` | **exit 0** |
+| 5 | Build | `cargo build --release --workspace` | **exit 0** |
+
+| 测试目标 | 通过 | 失败 | 忽略 |
+|---|---|---|---|
+| `uai-core`（lib） | **190** | 0 | 0 |
+| `uai-mock-providers` | **19** | 0 | 0 |
+| `uai-cli`（**本轮新增**：单元 6 ＋ 端到端 7） | **13** | 0 | 0 |
+| `uai-tests`（跨 crate 集成 3 ＋ 5） | **8** | 0 | 0 |
+| doctest | 1 | 0 | 0 |
+| **合计** | **231** | **0** | **0** |
+
+> `#[test]` 静态总数 **230** ＋ doctest 1 ＝ **231**；`#[ignore]` 属性 **0** 个
+> （源码内 3 处 `#[ignore]` 字面量全部位于文档注释的历史叙述中，非属性）。
+> 218 → 231 的增量 **全部**来自本轮新增的 `uai-cli` 13 条；`uai-core` /
+> `uai-mock-providers` / `uai-tests` / doctest 的计数与第 7 轮一致。
+
+#### 7.9.5 未闭环（诚实登记）
+
+- **B-24 / B-27 仍未动**：FBX 导出（`skeleton.fbx`）、MOD-003 CASE-021~030 / MOD-008 CASE-071~080 仍未实现。
+  **B-23 已于第 9 轮关闭**（见 §7.10）—— MOD-013 域层 ＋ CLI 四子命令已落地，
+  `UAI-BD-FUNC-012` 的未满足项由 2 条收敛为 **1 条**（仅剩 CASE-125 / B-24），判定维持 `Partial`。
+  F-2 的处置是**把判定改成 `Partial`**，**不是**把缺口假装掉。
+  **后续补记**：B-24 已于第 10 轮关闭（见 §7.11），B-22 已于第 11 轮关闭（见 §7.12）；
+  B-27 于第 12 轮**部分关闭**（MOD-003 段 CASE-021~030 已补实现，见 §7.13）；
+  **B-27 的 MOD-008 段（CASE-071~080）仍未闭环**（含 skin weight 与 golden snapshot，依赖 B-25）。
+- **§7.5「218 条里有 13 条是本轮新增的回归测试」已复核（2026-12-10）**：
+  按 `fn test_*` / `fn prop_*` 命名做 `8f149d7` ↔ `HEAD` 差集 —— 基线 **69** 个测试函数，
+  HEAD **223** 个，**净增 154**。§7.6.1 / §7.8.2 **点名的 9 条**回归测试
+  （`test_quantize_floors_toward_negative_infinity_not_toward_zero` /
+  `test_topology_does_not_merge_vertices_across_origin` /
+  `test_skeleton_hash_depends_on_joint_geometry` /
+  `test_skeleton_hash_depends_on_joint_hierarchy` / `test_skeleton_invariants_hold` /
+  `test_skeleton_id_is_content_addressed` /
+  `test_compile_first_prefers_primary_and_reports_the_adopted_hypothesis` /
+  `test_semantically_invalid_llm_candidate_is_rejected_and_degradation_is_flagged` /
+  `test_all_candidates_failing_to_compile_yields_structured_error`）
+  **全部确认为新增**（基线中不存在）。
+  ⚠️ 但「**13** 条」这个数字本身**仍不可完整审计** —— 审计正文只点名了 9 条，
+  余下 4 条未列名，第三方无法核对 13 这个计数。**结论：9 条实证成立，13 这一计数待补名单。**
+- 变异覆盖仍是**抽样**（第 7 轮 13 条 ＋ 第 8 轮 4 条 ＋ 第 9 轮 4 条 ＋ 第 10 轮 6 条 ＋ 第 11 轮 3 条 ＋ 第 12 轮 8 条 ＝ **38 条**），不是全量。
+
+### 7.10 第 9 轮 B-23（MOD-013 域层 ＋ CLI 四子命令，2026-12-11）
+
+#### 7.10.1 落地范围
+
+| 项 | 落点 |
+|---|---|
+| `UAI-E-1021 JsonSchemaError`（字段级校验失败） | `uai-core/src/error.rs`（`code()` 24 分支 / 24 互异码） |
+| MOD-013 域层 | `uai-core/src/api.rs`（**新增**）：`SubmitRequest` / `StatusRequest` / `CorrectRequest` ＋ 响应、`RequestSchemaValidator`（CASE-126）、`ApiId` / `InternalModule` / `ROUTE_TABLE` / `RequestRouter`（CASE-128）、`RunRecord` / `StoreFile` / `RunStore`（`runs.json` 跨进程持久化） |
+| 经验存储跨进程持久化 | `uai-core/src/experience.rs`：`ExperienceStore` 加 `Serialize` / `Deserialize`（含 `next_id` / `scan_cursor`） |
+| CLI 四子命令 | `uai-cli/src/main.rs`：`submit` / `status` / `correct` / `batch-submit`（`main` 由 270 行拆成 8 个 `cmd_*` 函数 ＋ 1 个 `CorrectArgs` 参数结构体） |
+| 端到端回归 | `uai-cli/tests/api_cli_integration.rs`（**新增**，12 条：CASE-121/122/123/124/126/129 ＋ 跨进程持久化） |
+
+#### 7.10.2 变异验证（M-API-1~4，**逐条隔离**）
+
+> 方法：原地施加 → `cargo test -p uai-core -p uai-cli --all-features --no-fail-fast` → `edit` 逐字回滚 → SHA256 复验。
+> **不使用** `git checkout --` / `git stash`。回滚后双文件哈希与变异前基线逐字节一致。
+
+| 变异 | 内容 | RED 数 | 变红的测试 |
+|---|---|---|---|
+| M-API-1 | 删除 `validate_submit` 的 `asset_type` 必填校验 | **2** | `test_case_126_missing_asset_type_is_field_level_rejected` / `test_case_126_invalid_request_creates_no_run` |
+| M-API-2 | 删除 `submit` 的 `std::fs::metadata` 存在性探测 | **4** | `test_case_129_missing_file_is_hard_error_and_creates_no_run` / `test_case_124_batch_submit_yields_one_result_per_request` / `test_case_129_submit_missing_file_gives_friendly_error` / `test_submit_missing_file_json_gives_structured_error` |
+| M-API-3 | `deterministic_run_id` 忽略 `seq`（两个哈希都只喂 `asset_content_ref`） | **2** | `test_run_id_is_deterministic_not_random` / `test_case_124_batch_submit_yields_one_result_per_request` |
+| M-API-4 | `to_api_error` 的 `field` 写死 `None` | **4** | `test_field_level_error_exposes_structured_field` / `test_case_126_submit_rejects_unsupported_asset_type` / `test_status_unknown_run_id_is_rejected` / `test_correct_unknown_hypothesis_is_rejected` |
+
+**4 条全部有牙齿，空转 0 条。** 累计变异 17 条 ＝ 有牙齿 13 ／ 空转 4（空转 4 条已在第 7 轮闭环）。
+
+##### ⚠️ 本轮最重要的方法论发现：**合并施加会互相掩盖**
+
+首轮把 4 条变异**同时**施加，只得到 **10** 条 RED；逐条隔离后并集是 **11** 条。
+差的那一条是 `test_case_126_invalid_request_creates_no_run` —— 合并施加时它是**绿的**。
+
+根因（已实证）：`api.rs:563-568` 在 `MeshInput::from_file` 之后还有**第二层 `asset_type` 兜底校验**。
+该测试用 `asset_content_ref = "x.obj"`（不存在）＋ `asset_type = None`：
+
+- 只施加 M-API-1 ⇒ 文件探测先触发 `UAI-E-4001` ≠ 期望的 `UAI-E-1021` ⇒ **RED**
+- 同时施加 M-API-1 + M-API-2 ⇒ 探测也没了，执行流走到第二层兜底，仍返回 `UAI-E-1021` 且不建 run ⇒ **被掩盖成绿**
+
+> **结论**：合并施加的 RED 集合**可以小于**各变异 RED 集合的并集。
+> 「一次性施加多条变异」不能替代逐条隔离；否则会把「有牙齿」误判成「空转」。
+
+#### 7.10.3 刻意为之的偏离（诚实登记，不掩盖）
+
+1. **`run_id` 不是随机 UUID v4**：核心逻辑禁随机数 ⇒ 内容派生的确定性 UUID 形状标识（`asset_content_ref` ＋ 存储内序号经两次 FNV-1a）。**不保证全局唯一**，仅存储内唯一。
+2. **「未知 run / hypothesis」复用 `UAI-E-1021`**：目录 50 码全集里没有「实体不存在」类码，新增会扩大全集。**已知局限**：schema 不合法与引用完整性失败共用一码，只能靠 `field` + `reason` 区分。
+3. **域层不带响应信封**：`ResponseSerializer`（§8.0 三段式）由 `uai-cli` 的 `ApiResponse` 承担，域层一律返回 `Result<T, UaiError>`，避免双信封。
+4. **`submit` 受理语义分工**：字段不合法 / 文件不存在 / 读取失败 / 格式探测失败 ⇒ **硬错误（不创建 run）**；内容不满足受理条件 ⇒ `Rejected`（创建 run）；受理成功但流水线失败 ⇒ `Accepted` + `Failed`；失败细节一律由 `status` 查询。
+5. **`correct` 的 `physics_score`**：物理未参与时取中性先验 `NEUTRAL_PHYSICS_PRIOR = 0.5`，**不冒充已验证或已失败**；`now_unix` 由调用方注入（核心禁时间源），CLI 默认取系统时间、`--now` 可覆盖。
+6. **批量提交**：按路径排序（顺序确定），**单条失败不中断**其余；有任何失败条目 ⇒ 退出码 1（避免「全部失败却退出 0」）。
+
+#### 7.10.4 第 9 轮门禁与测试计数（实测）
+
+> 📌 命令与 `.github/workflows/ci.yml` 逐条对应（含 `RUSTFLAGS: -D warnings`），
+> 运行环境 Windows / rustc 1.98.0 / `CARGO_TARGET_DIR = E:\DevCache\cargo\target`。
+
+| # | CI 步骤 | 命令 | 结果 |
+|---|---|---|---|
+| 1 | Lint / fmt | `cargo fmt --all -- --check` | **exit 0**（无 diff） |
+| 2 | Lint / clippy | `cargo clippy --all-targets --all-features -- -D warnings` | **exit 0**，0 diagnostic |
+| 3 | Test | `cargo test --all-features --no-fail-fast` | **exit 0** |
+| 4 | Test / doc | `cargo test --doc` | **exit 0** |
+| 5 | Build | `cargo build --release --workspace` | **exit 0** |
+
+| 测试目标 | 通过 | 失败 | 忽略 |
+|---|---|---|---|
+| `uai-cli` 单元（`src/main.rs`） | **8** | 0 | 0 |
+| `uai-cli` `tests/api_cli_integration.rs`（**本轮新增**） | **12** | 0 | 0 |
+| `uai-cli` `tests/cli_integration.rs` | **7** | 0 | 0 |
+| `uai-core`（lib） | **210** | 0 | 0 |
+| `uai-mock-providers`（lib） | **19** | 0 | 0 |
+| `uai-tests` `integration_test.rs` ＋ `pipeline_integration.rs` | **8**（3 ＋ 5） | 0 | 0 |
+| doctest（`uai_core` 1 ＋ `uai_mock_providers` 0） | **1** | 0 | 0 |
+| **合计** | **265** | **0** | **0** |
+
+> 静态 `#[test]` **264** ＋ doctest 1 ＝ **265**；`#[ignore]` 属性 **0** 个。
+> 第 8 轮 231 → 第 9 轮 265，**+34**：`uai-core` 190 → 210（`api.rs` 19 ＋ `error.rs` 1）、
+> `uai-cli` 13 → 27（api 集成 12 ＋ 单元 +2）。
+
+##### ⚠️ 本轮门禁**不是一次就绿**（如实记录）
+
+首次整轮门禁实测：**fmt EXIT=1**（12 处格式差异）、**clippy EXIT=101**（5 个 error），
+`test` / `doc` / `release` 为绿。处置如下（全部是**改实现**，不是加 `allow`）：
+
+| 类别 | 位置 | 处置 |
+|---|---|---|
+| `clippy::map_unwrap_or` | `api.rs:394` / `main.rs:639` / `main.rs:661` | 改 `map_or_else` / `map_or` |
+| `clippy::derivable_impls` | `api.rs:439` `StoreFile` | 改 `#[derive(Default)]`（已实证 `ExperienceStore::default()` ≡ `new()`，`next_id = 1`，语义等价） |
+| `clippy::too_many_lines` | `main.rs` `fn main` **270 / 100** | 8 个子命令各自抽成 `cmd_*` 函数，`main` 降为薄分发 |
+| `clippy::too_many_arguments` | `cmd_correct`（10 参数） | 聚合为 `CorrectArgs` 结构体 |
+| `clippy::needless_pass_by_value` | 6 个 `cmd_*` 签名 | 未消费的参数改 `&str` / `&Path` |
+| 格式 | 12 处 | `cargo fmt --all` |
+
+修完后**重跑整轮 5 条门禁**，全部 exit 0（见上表）。
+
+### 7.11 第 10 轮 B-24（自写 ASCII FBX 导出，2026-12-12）
+
+> 方向由 `ask_user` **推荐项 60 秒超时自动选中**（`responseSource: automatic_timeout`，
+> `explicitUserConfirmation: false`）—— **非用户本人确认**，用户可随时改选。
+
+#### 7.11.1 落地范围
+
+| 项 | 落点 |
+|---|---|
+| ASCII FBX 7.4 写出器 | `uai-core/src/fbx.rs`（**新增**，**零新依赖**）：`skeleton_to_fbx` ＋ 8 个分段写入函数 |
+| 单元回归 | `fbx.rs` 内 8 条：六段布局 / 确定性 / 一关节一模型一连接 / 局部平移相对父 / 派生类型不覆盖原始 DOF / 名称净化 / 悬挂父节点回退并登记 / 非有限坐标写 0 |
+| CLI | `uai-cli/src/main.rs`：`--format fbx`；未给 `--out` 时**缺省写当前目录 `skeleton.fbx`**（CASE-125 期望本地文件）；提示语同步列出三种格式 |
+| 端到端回归 | `uai-cli/tests/cli_integration.rs` 7 → **10 条**：缺省 `skeleton.fbx` 落盘 / FBX 非 JSON 且含关节与连接 / 两次导出逐字节一致；原「`fbx` 属非法格式」测试改为 `gltf` 并加断言「提示语必须列出全部受支持格式」 |
+
+#### 7.11.2 变异验证（M-FBX-1~6，**逐条隔离**，各 1 RED）
+
+| 变异 | 内容 | 变红的测试 |
+|---|---|---|
+| M-FBX-1 | `Lcl Translation` 改写世界坐标（不减父位置） | `test_fbx_local_translation_is_relative_to_parent` |
+| M-FBX-2 | 连接一律指向场景根 `0` | `test_fbx_emits_one_model_and_connection_per_joint` |
+| M-FBX-3 | 派生类型写死 `fixed` | `test_fbx_derived_kind_does_not_replace_raw_dof` |
+| M-FBX-4 | 名称不净化（原样返回） | `test_fbx_sanitizes_joint_names` |
+| M-FBX-5 | 不登记悬挂父节点 | `test_fbx_dangling_parent_falls_back_to_root_and_is_reported` |
+| M-FBX-6 | CLI 的 FBX 缺省输出改回 stdout | `test_export_fbx_writes_default_skeleton_fbx_in_cwd` |
+
+**6 条全部有牙齿，空转 0 条**；回滚后 `fbx.rs` / `main.rs` / `cli_integration.rs` 三文件 SHA256 与变异前基线逐字节一致。
+
+> 过程记录：M-FBX-2 首版写法触发 `unused variable` 编译错误（`RUSTFLAGS: -D warnings` 下即失败），
+> 改写成**语义相同且可编译**的变异后才取得有效证据 —— 变异必须**能编译**，否则拿到的是编译错误而非断言失败。
+
+#### 7.11.3 刻意为之的偏离（诚实登记）
+
+1. **不含蒙皮**：`UAI-UT-CASE-159`（V1+）才要求 `Skeleton + Skinning`；MVP 只写 `LimbNode` 层级，**不写** `Deformer` / `Skin` / `Cluster`。
+2. **关节类型是派生值**：`Joint` 没有 `joint_type` 字段 ⇒ `UAIJointKind` 由 DOF 反推，**原始 DOF 同时原样写出**（派生值不覆盖原始数据）。
+3. **确定性**：`CreationTimeStamp` 恒为固定 epoch、模型 ID 由关节序号派生 ⇒ 相同骨架逐字节相同。
+4. **关节无旋转**：`Lcl Rotation` 恒 0，关节轴以 `UAIJointAxis` 属性携带，不参与变换。
+5. **非有限坐标写 `0`**：FBX 文本无法承载 NaN / Inf。
+
+#### 7.11.4 门禁与未验证项
+
+| # | CI 步骤 | 结果 |
+|---|---|---|
+| 1 | `cargo fmt --all -- --check` | **exit 0** |
+| 2 | `cargo clippy --all-targets --all-features -- -D warnings` | **exit 0**，0 diagnostic |
+| 3 | `cargo test --all-features --no-fail-fast` | **exit 0**（**276 passed / 0 failed / 0 ignored**） |
+| 4 | `cargo test --doc` | **exit 0** |
+| 5 | `cargo build --release --workspace` | **exit 0** |
+
+> 本轮首次 clippy 亦**不是一次就绿**：`skeleton_to_fbx` 176 行（`too_many_lines`）、
+> `format!` 追加到 `String`（`format_push_string`）、format 参数可内联（`uninlined_format_args`）。
+> 处置：拆成 8 个分段写入函数 ＋ 改 `writeln!` ＋ 内联纯标识符参数（**未加任何 `allow`**）。
+
+##### ⚠️ 未验证项（不得当作已验证）
+
+`UAI-IT-CASE-068` 期望 `skeleton.fbx`「可被外部工具读取（Maya / Blender）」。
+**本环境无 DCC 工具，未做导入实测** —— 只保证 ASCII FBX 7.4 六段文本结构与确定性。
+已登记为 **BACKLOG B-29（待取证）**；`UAI-BD-FUNC-012` 因此**维持 `Partial`**
+（未满足 0 条 / 未验证 1 条）。
+
+---
+
+### 7.12 第 11 轮 B-22（`MockConfigError → UaiError` 的 `From` 转换，2026-12-12）
+
+> 方向由 `ask_user` **推荐项 60 秒超时自动选中**（`responseSource: automatic_timeout`，
+> `explicitUserConfirmation: false`）—— **非用户本人确认**，用户可随时改选。
+
+#### 7.12.1 落地范围
+
+| 项 | 落点 |
+|---|---|
+| `UaiError` 新增两变体 | `uai-core/src/error.rs`：`MissingConfig { scenario_id }`（`UAI-E-5001`）＋ `ConfigParseError { reason }`（`UAI-E-5021`） |
+| `category()` | 两变体归入 `ErrorCategory::Config` —— 该分类此前是**死枚举值**（无任何变体映射到它），本轮起可达 |
+| `code()` | 增两条分支；机械计数 `=>\s*"UAI-E-(\d{4})"` 由 24 → **26**（互异码同为 26，1:1） |
+| `From` 转换 | `uai-mock-providers/src/lib.rs`：`impl From<MockConfigError> for UaiError`，两变体一一对应 |
+| 单元回归 | `error.rs` 1 条（`test_error_config_variants_are_distinct_and_categorized`）＋ `uai-mock-providers` 1 条（`test_mock_config_error_converts_into_uai_error`） |
+
+#### 7.12.2 归属决策（孤儿规则）
+
+BACKLOG B-22 原要求「在 `uai-core` 落地 `From` 转换」。**实测不可行**：`MockConfigError` 是
+`uai-mock-providers` 的本地类型，孤儿规则不允许在 `uai-core` 为它实现外部 trait。
+故 `From` 落在**基础设施层**。语义归属不变（配置错误仍由基础设施层产生），只是**汇入统一错误通道**，
+使调用方可用同一套 `code()` / `category()` 处理。该偏离已在代码注释与错误码目录 §6.9 / §7.4 登记。
+
+#### 7.12.3 变异验证（M-CFG-1~3，**逐条隔离**）
+
+| 变异 | 内容 | 变红的测试 | RED 数 |
+|---|---|---|---|
+| M-CFG-1 | `code()` 把 5001 / 5021 互换 | `test_error_config_variants_are_distinct_and_categorized` ＋ `test_mock_config_error_converts_into_uai_error` | 2 |
+| M-CFG-2 | `category()` 把两配置变体归到 `Parse` | 同上两条 | 2 |
+| M-CFG-3 | `From` 映射串：`ConfigParse → MissingConfig` | `test_mock_config_error_converts_into_uai_error` | 1 |
+
+**3 条全部有牙齿，空转 0 条**。回滚后 `error.rs`（`B1534F12…CA5748`）与
+`uai-mock-providers/src/lib.rs`（`34511864…A6D45F7`）SHA256 与变异前基线逐字节一致。
+
+#### 7.12.4 门禁
+
+| # | CI 步骤 | 结果 |
+|---|---|---|
+| 1 | `cargo fmt --all -- --check` | **exit 0** |
+| 2 | `cargo clippy --all-targets --all-features -- -D warnings` | **exit 0**，0 diagnostic |
+| 3 | `cargo test --all-features --no-fail-fast` | **exit 0**（**278 passed / 0 failed / 0 ignored**） |
+| 4 | `cargo test --doc` | **exit 0** |
+| 5 | `cargo build --release --workspace` | **exit 0** |
+
+#### 7.12.5 文档同步
+
+- `UAI-Error-Code-Catalog.md` **v0.7**：§6.9 由 24 实装 / 24 未实装 / 2 基础设施层 ⇒ **26 / 24 / 0**
+  （合计仍 = 全集 50，三行互斥）；删除「未汇入 `UaiError` 的已知缺口」段落（缺口已闭环）；
+  §7.4 补基础设施层 `From` 示例；§10 实装数 24 → 26。
+- `17-traceability-matrix.md`：§17.1.1 计数更新（278 / 静态 `#[test]` 277）；
+  `UAI-BD-ERR-001〜003` 行更新为 26 变体 / 26 错误码；§17.1.2 补第五组并更新累计
+  （27 → **30 条 ＝ 有牙齿 26 ／ 空转 4**）。
+- `BACKLOG.md`：**B-22 关闭**。
+
+> **v0.3 行的既往表述**：错误码目录 v0.3 曾称 `5021` 已在 `uai-core/src/error.rs` 实装，
+> 与 v0.6 §6.9 的实测（此前仅存在于 `uai-mock-providers` 的 `MockConfigError`）不符。
+> 本轮不改写历史行，在 v0.7 修订行中注明「以本行为准」。
+
+---
+
+### 7.13 第 12 轮 B-27（MOD-003 Topology Feature Engine，2026-12-15）
+
+> 方向由 `ask_user` **推荐项 60 秒超时自动选中**（`responseSource: automatic_timeout`，
+> `explicitUserConfirmation: false`）—— **非用户本人确认**，用户可随时改选。
+> 选中的范围是「**先补 MOD-003（CASE-021~030），MOD-008 留后**」；
+> 故 B-27 只能**部分关闭**，MOD-008 段（CASE-071~080）仍未闭环。
+
+#### 7.13.1 落地范围
+
+| 项 | 落点 |
+|---|---|
+| 引擎模块 | `uai-core/src/topology_features.rs`（**新增**，**零新依赖**）：`extract_topology(mesh, regions, config) -> TopologyExtraction`（`UAI-DD-MOD-003` 处理契约） |
+| 五个规格组件 | `ConnectivityAnalyzer` / `BoundarySeamDetector` / `BranchLoopDetector` / `BottleneckScorer` / `RegionAdjacencyBuilder`（此前全仓库 grep **0 命中**） |
+| 证据结构 | `TopologyEvidence`（`UAI-DD-DATA` §3.2 的 15 个字段，**不含** `is_joint` / `joint_type`）＋ `RegionAdjacencyGraph`（`RelationType` 五枚举，`UAI-DD-REL-001`） |
+| 夹具 | `tests/fixtures/edge_cases/*.obj` **8 个**（规格「前置条件」点名）：`dumbbell` / `cylinder_unifrom_thickness` / `two_disconnected_components` / `y_branch` / `closed_loop` / `open_mesh` / `closed_sphere` / `branch_detection_fail`；生成器 `scripts/gen_edge_case_fixtures.py`（确定性，**实测重跑逐字节一致**） |
+| 回归测试 | 12 条：CASE-021~030 各 1 条 ＋ 未知节点区域 ＋ 确定性 |
+| `topology.rs` 增量 | `PositionKey` / `quantize` 改 `pub(crate)`（供区域三角形反查节点 ID）；`CurvatureStats` / `MedialSummary` 补 `Serialize` / `Deserialize`（进入 `TopologyEvidence`）。**无行为变更** |
+
+#### 7.13.2 规格未锁定、本实现固定的口径（可断言 / 可复现）
+
+| 量 | 本实现口径 | 依据 / 说明 |
+|---|---|---|
+| 分支 / 环路 | 区域三角形沿主轴分箱 → 箱内按共享顶点分组件 → 跨相邻箱连边得 **Reeb 图**；`branch_count` = 度 ≥ 3 的节点数，`loop_count` = `E − V + C` | 规格只给「度数分析、环检测」；Reeb 图使两者可断言 |
+| 瓶颈分数 | `UAI-DD-ALG-001`：`clamp(1 − 本区最小截面积 / 邻区平均最小截面积, 0, 1)`；**无邻居 ⇒ 0.0** | 无邻域即无「相对收缩」证据 |
+| 最小截面积 | 沿主轴分箱，箱内顶点到**过质心主轴**的最大距离 `r` ⇒ `π r²`；**两端极值箱不计入** | 球/柱端面天然收缩，不构成瓶颈 |
+| 区域邻接 | `CONNECTS` 取原始邻接的**生成森林**（无环）；原始邻接保留在 `raw_neighbors`，丢弃的环边数记入 `omitted_cycle_edges` | CASE-027 要求邻接图无环；信息不静默丢失 |
+| 伸长度 | 归一化 `√(λ2/λ0)` ∈ (0,1]（`1` = 各向同性） | `UAI-DD-DATA` §3.2 写 `0~1`，而 `topology::elongation` 是 `≥1` 的比值 |
+| 体积 | 区域三角面有向体积之和 | 仅闭合区域为真实体积 |
+
+#### 7.13.3 变异验证（M-TOP-1~8，**逐条隔离**，8/8 有牙齿）
+
+| 变异 | 内容 | 变红的测试 | RED |
+|---|---|---|---|
+| M-TOP-1 | `BottleneckScorer::score` 恒 `0.5` | CASE-021 / CASE-022 | 2 |
+| M-TOP-2 | `BoundarySeamDetector::detect` 恒 `false` | CASE-028 | 1 |
+| M-TOP-3 | 边界判定忽略 `EdgeKind::Boundary` | CASE-029 / CASE-030 | 2 |
+| M-TOP-4 | `RegionAdjacencyBuilder` 不去环（输出全部原始邻接） | CASE-027 | 1 |
+| M-TOP-5 | `cycle_count` 恒 `0` | CASE-026 | 1 |
+| M-TOP-6 | `ConnectivityAnalyzer` 返回空表（分量恒 `0`） | CASE-024 | 1 |
+| M-TOP-7 | 区域分析失败不再标记 `evidence_incomplete` | CASE-030 | 1 |
+| M-TOP-8 | `branch_count` 恒 `0` | CASE-025 | 1 |
+
+累计 **10 RED**，空转 0 条；回滚后 `topology_features.rs` SHA256 与变异前基线
+（`440D1463…C9B2CB`）逐字节一致。
+
+> 过程记录 ①：M-TOP-2 首版写法使 `EdgeKind` 变为未使用导入 ⇒ `-D warnings` 下**编译失败**
+> （拿到的是编译错误而非断言失败），改写为语义相同且可编译的形式后才取得有效证据
+> —— 与第 10 轮 M-FBX-2 同一教训。
+> 过程记录 ②：**CASE-023 无对应变异**。该契约断言「`is_joint` / `joint_type` 字段不存在」，
+> 任何新增字段的变异都会让测试里的**穷举结构体字面量**编译失败 —— 契约由编译期强制，
+> 故不计入变异统计（如实登记，不虚增「有牙齿」计数）。
+
+#### 7.13.4 过程记录：本轮被规格测试抓出的实现缺陷
+
+`cycle_count` 初版写成 `edges.saturating_sub(nodes).saturating_add(components)`：
+树状结构 `E = V − 1` 时 `E − V` 被饱和钳成 `0`，再加 `C = 1` 得到 **1**，
+于是 CASE-025（Y 形，`loop_count` 应为 0）实测为 1 而**变红**。
+诊断确认 Reeb 图本身正确（Y：V=10 / E=9 / C=1），修正为
+`edges.saturating_add(components).saturating_sub(nodes)` 后 12 条测试全绿。
+—— 这正是「断言必须指向机制独有的那句话」的价值：公式写错被 CASE-025 当场抓住。
+
+#### 7.13.5 门禁
+
+| # | CI 步骤 | 结果 |
+|---|---|---|
+| 1 | `cargo fmt --all -- --check` | **exit 0** |
+| 2 | `cargo clippy --all-targets --all-features -- -D warnings` | **exit 0**，0 diagnostic |
+| 3 | `cargo test --all-features --no-fail-fast` | **exit 0**（**290 passed / 0 failed / 0 ignored**） |
+| 4 | `cargo test --doc` | **exit 0** |
+| 5 | `cargo build --release --workspace` | **exit 0** |
+
+#### 7.13.6 偏离与已知局限（诚实登记）
+
+1. **错误码复用**：`BranchLoopDetector` 失败时返回 `UAI-E-9001 InvariantViolation`
+   （目录无「区域内部分析失败」专用码）⇒ 登记 **B-30**。
+2. **环面的 `branch_count`**：Reeb 口径下环面会同时出现分裂点与汇合点（`branch_count = 2`）；
+   `UAI-UT-CASE-026` 只断言 `loop_count >= 1`，与该表现一致，但语义上需知悉。
+3. **夹具名沿用规格笔误**：`cylinder_unifrom_thickness.obj`（规格原文 `unifrom`），
+   以保持「前置条件」字面可核对。
+4. **`PART_OF` 边不由 MOD-003 产出**：本轮区域集合是扁平的，层级关系由 MOD-004 产出；
+   故 CASE-027 的「PART_OF 边除外」在本轮为**空条件**（如实登记）。
+5. **MOD-008 段仍未闭环**：CASE-071~080（含 skin weight 与 golden snapshot，依赖 B-25）
+   ⇒ B-27 维持**部分关闭**。
+
+#### 7.13.7 文档同步
+
+- `17-traceability-matrix.md`：`UAI-BD-FUNC-002` 行补 `topology_features.rs` ＋ CASE-021~030 ＋
+  变异 M-TOP-1~8；§17.1.1 计数更新（290 / 静态 `#[test]` 289）；§17.1.2 补第六组并更新累计
+  （30 → **38 条 ＝ 有牙齿 34 ／ 空转 4**）。
+- `BACKLOG.md`：**B-27 部分关闭**（MOD-003 段）；新增 **B-30**；汇总表按逐条状态列重算
+  （`待决策` 6 件 —— 此前**漏计 B-28**，本轮更正；`合计` 27 → **30**）。
+- 本审计：§7.8.3 补记、§7.9.5 补记、变异抽样计数 30 → 38。
+
+---
+
+### 7.14 第 13 轮 B-27（MOD-008 Rig Compiler 四段式 + skin weight，2026-12-16）
+
+> 方向与 CASE-079 口径均由 `ask_user` **推荐项 60 秒超时自动选中**
+> （`responseSource: automatic_timeout`，`explicitUserConfirmation: false`）——
+> **非用户本人确认**，用户可随时改选。选中的口径是
+> 「`ConstraintExporter` 按 `JointType` 派生缺省 axis/limits ＋ 登记新 BACKLOG 项」，
+> 而**不是**扩展 DSL 语法；CASE-080 golden snapshot 本轮**留后**（`insta` 未授权）。
+
+#### 7.14.1 落地范围
+
+| 项 | 落点 |
+|---|---|
+| 编译链模块 | `uai-core/src/rig_compiler.rs`（**新增**，**零新依赖**） |
+| 第 1 段 | `DslToStructuralGraphCompiler::compile`：`CompiledRig` → `StructuralGraph`（节点 = PART + SEGMENT；边 = `PartOf` + `SymmetricWith`；关节以 `joint_annotations` 挂在图上，**不占节点**） |
+| 第 2 段 | `StructuralToArticulationCompiler::compile` → `ArticulationGraph`（关节类型**一一对应**） |
+| 第 3 段 | `ArticulationToRigCompiler::compile` → `UniversalRigGraph`（`instance_id` 唯一；`RigPrimitive` 与 `JointType` 一一对应，`rotational` **不折叠**进 `hinge`） |
+| 第 4 段 | `SkeletonExporter` / `SkinningRegionEstimator` / `ConstraintExporter` |
+| 链式入口 | `compile_rig`（1→2→3）与 `compile_dsl_text`（DSL 文本直编） |
+| 错误 | `CompileError{stage, reason, dsl_fragment_ref}` ＋ `From<CompileError> for UaiError`（新错误码 **`UAI-E-6010`**） |
+| 夹具 | `tests/fixtures/dsl/valid_arm_with_hinge.dsl`（**新增**，3 PART / 5 SEGMENT / 3 JOINT：hinge / ball / fixed，含 `extremity` 对称部件） |
+| 回归测试 | **16 条**（CASE-071~079 各覆盖 ＋ 确定性 ＋ 缺 refs 拒绝 ＋ 重复 `instance_id` 拒绝 ＋ 无关节拒绝 ＋ 反距离有效性）；`error.rs` 另增 1 条 `UAI-E-6010` UT |
+
+#### 7.14.2 规格未锁定、本实现固定的口径
+
+| 量 | 本实现口径 | 依据 / 说明 |
+|---|---|---|
+| `PartOf` 边 | 每个 `SEGMENT` 一条，`from = SEGMENT`、`to = 所属 PART` | `Hierarchy` 约束的 `targets` 是**全部 part 的声明顺序列表**，无父子序 ⇒ **不**据此发明 part→part 层级 |
+| `SymmetricWith` 边 | `role ∈ {hub, extremity}` 的 part 内**相邻 SEGMENT 两两成对** | 与 `dsl::symmetry_constraints` 同规则，但**按 part 上下文解析**段名（段名只在 part 内唯一） |
+| 原语映射 | `JointType` → `RigPrimitive` 一一对应；每个 PART / SEGMENT 各一个 `Bone` | 折叠 `rotational` 会丢失可追溯性 |
+| 关节轴 | 缺省表：hinge/rotational/fixed → `+Y`、ball → `+Z`、slider → `+X` | DSL 无几何输入；真实几何绑定由 `rig.rs` 完成（本段**不重复实现**） |
+| 活动范围 | `RangeOfMotion::default_for(joint_type)` | 与 `rig.rs` 同一真值来源；DSL 无 limits 语法 ⇒ **B-31** |
+| 蒙皮权重 | 每顶点取**最近 K = 2** 个关节实例（距离并列取 `instance_id` 小者），权重 `1/(d+ε)` 在选中项上归一化 | 保证每顶点 Σ = 1、权重 ∈ [0,1]、且顶点至少落在一个 region（无 orphan） |
+| 失败语义 | 所有入口返回 `Result<_, CompileError>`，**无**「部分成功 + 诊断字段」旁路 | `UAI-FR-DSL-003` |
+
+#### 7.14.3 变异验证（M-RC-1~11，**逐条隔离**，11/11 有牙齿）
+
+| 变异 | 内容 | 变红的测试 | RED |
+|---|---|---|---|
+| M-RC-1 | `PartOf` 边方向反转 | CASE-071 | 1 |
+| M-RC-2 | 对称边只对 `hub` 生效（漏 `extremity`） | CASE-071 | 1 |
+| M-RC-3 | 第 2 段把关节类型一律映射为 `Fixed` | CASE-072 / 073 / 074 / 079 | 4 |
+| M-RC-4 | 段实例不再递增 `instance_id` | CASE-073（唯一性）/ CASE-074（导出器拒绝） | 2 |
+| M-RC-5 | 骨骼实例的 `source_rule_refs` 守卫失效 | CASE-076 补（缺 refs 必须被拒） | 1 |
+| M-RC-6 | 第 3 段把「关节引用未知 PART」改为静默兜底 | CASE-075 | 1 |
+| M-RC-7 | 蒙皮权重不再归一化到 1 | CASE-078 | 1 |
+| M-RC-8 | 最近邻排序反转（取最远关节） | CASE-078 补（反距离有效性） | 1 |
+| M-RC-9 | `ConstraintExporter` 上限退化为下限 | CASE-079 | 1 |
+| M-RC-10 | `SkeletonExporter` 重复 `instance_id` 守卫失效 | 重复 ID 拒绝用例 | 1 |
+| M-RC-11 | `From<CompileError>` 把 `stage` 写成固定值 | `error.rs` 的 `UAI-E-6010` UT | 1 |
+
+累计 **15 RED**，空转 **0** 条；回滚后 `rig_compiler.rs`（`2CF7B24F…3087E6E`）与
+`error.rs`（`24C63463…C9C7A50`）SHA256 均与变异前基线逐字节一致。
+
+> 过程记录：M-RC-9 首版写成 `RangeOfMotion::default_for(JointType::Fixed)`，
+> 使 `joint_type` 变为未使用变量 ⇒ `-D warnings` 下**编译失败**（拿到的是编译错误而非断言失败），
+> 改写为「上限退化为下限」的等价破坏后才取得有效证据 —— 与第一组 M7 / 第六组 M-TOP-2 同一教训。
+
+#### 7.14.4 门禁
+
+| # | CI 步骤 | 结果 |
+|---|---|---|
+| 1 | `cargo fmt --all -- --check` | **exit 0**（2026-12-16 20:01 实测） |
+| 2 | `cargo clippy --all-targets --all-features -- -D warnings` | **exit 0**，0 diagnostic |
+| 3 | `cargo test --all-features --no-fail-fast` | **exit 0**（**307 passed / 0 failed / 0 ignored**） |
+| 4 | `cargo test --doc` | **exit 0** |
+| 5 | `cargo build --release --workspace` | **exit 0** |
+
+> ⚠️ **并发改动声明（2026-12-16 实测）**：上表是 20:01 在当时工作树上的实测。提交前复核时，
+> 工作树出现**非本会话**的在途改动（`uai-core/src/pipeline.rs` / `uai-core/src/api.rs` /
+> `uai-cli/src/main.rs` / `uai-cli/tests/api_cli_integration.rs`，以及 `lib.rs` 中一处
+> `StageRecord` / `StageStatus` 导出 hunk），且这些改动使**当前**工作树的
+> `cargo fmt --all -- --check` 变红（diff 全部落在对方文件内）。
+> 本轮**不替对方修、不提交对方文件**：本轮自有文件（`rig_compiler.rs` / `error.rs` /
+> `lib.rs` 的本轮两处 hunk / 新夹具）单独 `rustfmt --edition 2021 --check` 均 **exit 0**，
+> 且 `rig_compiler` 模块测试 16/16 与 `error.rs` UT 在变异回滚后复测通过。
+
+#### 7.14.5 偏离与已知局限（诚实登记）
+
+1. **CASE-079 的「limits 符合 DSL 标注」无法按字面满足**：DSL 语法无 axis / limits
+   ⇒ 本轮断言的是「limits 与 `RangeOfMotion::default_for(joint_type)` 一致」，
+   **不是**「与 DSL 标注一致」⇒ 登记 **B-31**（二选一：扩展语法 / 改写 CASE-079 表述）。
+2. **本段无几何**：`SkeletonExporter` 产出的 `position` / `head` / `tail` 恒为原点、
+   `length` 恒 0、`parent` / `parent_joint` / `child_joint` 恒 `None`；
+   层级与几何绑定由 `rig.rs` 按 `part_<region_id>` / `seg_<node_id>` 命名约定完成。
+3. **`Hierarchy` 约束不产出 part→part 边**（见 §7.14.2），故结构图的层级信息仅来自 SEGMENT 归属。
+4. **CASE-080 golden snapshot 仍未闭环**（依赖 B-25 的 `insta`，未授权）⇒ B-27 仍为**部分关闭**。
+5. **蒙皮权重是 MVP 简化**：K = 2 的反距离分配，不含平滑 / 连续性约束
+   （`UAI-FR-PHY-006` 的 weight discontinuity 仅有归一化与取值区间断言）。
+
+#### 7.14.6 文档同步
+
+- `UAI-Error-Code-Catalog.md` v0.8：登记 `UAI-E-6010`；§6.9 由 26 / 24 / 0 ⇒ **27 / 24 / 0**，
+  目录全集 **50 → 51 码**；§10 实装数 26 → 27。
+- `17-traceability-matrix.md`：`UAI-BD-FUNC-002` / `006` / `011` 三行补 `rig_compiler.rs`；
+  §17.1.2 补第七组并更新累计（38 → **49 条 ＝ 有牙齿 45 ／ 空转 4**）。
+- `BACKLOG.md`：**B-27 推进**（MOD-008 段 CASE-071~079 已补，CASE-080 仍缺 ⇒ 维持部分关闭）；
+  新增 **B-31**；汇总 `待决策` 6 → 7、`合计` 30 → **31**。
+
+---
+
+### 7.15 第 14 轮 B-27 / B-25（CASE-080 golden snapshot，2026-12-18）
+
+> 方向由 `ask_user` **推荐项 60 秒超时自动选中**（`responseSource: automatic_timeout`，
+> `explicitUserConfirmation: false`）—— **非用户本人确认**，用户可随时改选。
+> 选中的方向是「零依赖实现 CASE-080 golden」。
+> **本轮更正了此前记录的前提**：「`insta` 未授权」与事实不符（见 §7.15.4 第 2 条）。
+
+#### 7.15.1 落地范围
+
+| 项 | 落点 |
+|---|---|
+| 快照入口 | `compile_snapshot(text) -> Result<String, CompileError>`（`uai-core/src/rig_compiler.rs`） |
+| 快照结构 | `RigSnapshot` —— 一次装入**五段产物**：`structural` / `articulation` / `rig` / `skeleton` / `constraints` |
+| 新增阶段 | `CompileStage::Snapshot`（`as_str()` = `"snapshot"`），序列化失败归入该阶段 |
+| 序列化 | `serde_json::to_string_pretty`（**既有依赖，未新增任何 crate**） |
+| 输入夹具 | `tests/fixtures/golden/standard_human_arm.dsl`（**新增**，969 字节，SHA256 `48F951BF…15CC42`；4 PART / 7 SEGMENT / 4 JOINT：ball / hinge / hinge / fixed） |
+| 基线 | `tests/fixtures/golden/standard_human_arm.snapshot.json`（**新增**，**19641 字节**，SHA256 `5DA76D70…14C6FD`） |
+| 回归测试 | **3 条**：`test_case_080_golden_snapshot_matches_baseline` / `test_case_080_snapshot_is_byte_deterministic` / `test_case_080_snapshot_covers_all_four_stages` |
+
+#### 7.15.2 本实现锁定的口径
+
+| 量 | 口径 | 说明 |
+|---|---|---|
+| 基线更新 | **不是默认路径**：仅当 `UAI_UPDATE_GOLDEN` 的取值**恰为 `"1"`** 时才重写基线文件（重写后仍走同一条断言）；常规 CI 路径**只比对、不写** | 避免「测试顺手把基线改了 ⇒ 永远绿」的自证循环。**该开关本身已实测有牙齿**：`UAI_UPDATE_GOLDEN=0` 运行后基线文件 `LastWriteTimeUtc` **未变**；`=1` 运行后 `LastWriteTimeUtc` 改变且 SHA256 与原基线**逐字节一致**（`5DA76D70…14C6FD`） |
+| 夹具缺失 | `panic!` 并打印全部候选路径，**不做内联回退** | 缺资产必须是失败，不是静默降级 |
+| 夹具定位 | `env!("CARGO_MANIFEST_DIR")` 下两个候选（crate 根 / 仓库根） | 不依赖进程 CWD |
+| 实测规模 | `structural.nodes` = **11**（4 PART + 7 SEGMENT）；`structural.edges` = **9**（7 `PartOf` + 2 `SymmetricWith`）；`rig.instances` = **15**（4 part bone + 7 segment bone + 4 关节）；`constraints` = **4** | 由**生成后的基线实测**得出，非推算 |
+
+> 过程记录：`covers_all_four_stages` 初版把节点数写成 10，**被生成基线的实测值 11 推翻**
+> （4 PART + 7 SEGMENT），已按实测改正并补全边 / 实例 / 约束断言 —— 断言数字必须来自
+> 实测产物，不得来自对规格的想象。
+
+#### 7.15.3 变异验证（M-GOLD-1~3，**逐条隔离**，3/3 有牙齿）
+
+| 变异 | 内容 | 变红的测试 | RED |
+|---|---|---|---|
+| M-GOLD-1 | `default_axis` 把 ball 的缺省轴 `+Z` 改为 `+Y` | `test_case_080_golden_snapshot_matches_baseline`（**其余 18 条全绿**，含 CASE-079 与 `covers_all_four_stages`） | 1 |
+| M-GOLD-2 | 快照序列化 `to_string_pretty` → `to_string` | `test_case_080_golden_snapshot_matches_baseline`（`byte_deterministic` / `covers_all_four_stages` 仍绿） | 1 |
+| M-GOLD-3 | 对称边 `part.segments.windows(2)` → `windows(3)` | golden ＋ `test_case_080_snapshot_covers_all_four_stages`（边 7 ≠ 9）＋ CASE-071 | 3 |
+
+累计 **5 RED**，空转 **0** 条。
+
+**两轮施加（过程记录）**：三条变异先在 `UAI_UPDATE_GOLDEN` 判定修正**之前**的代码上施加并取证
+（当时 `rig_compiler.rs` SHA256 = `2363AFC4…922A8`）；随后本轮修正了基线更新开关（见 §7.15.4 第 5 条），
+**在最终代码上把三条变异逐条重跑了一遍**，结果与上表完全一致（1 / 1 / 3 RED），
+最终代码 SHA256 = **`67955E13…F78847`**，回滚后与该基线逐字节一致，
+且 `rustfmt --edition 2021 --check` **exit 0**。
+
+> M-GOLD-1 / M-GOLD-2 的价值不在「变红」，而在**其余 18 条全绿**：
+> 这实证了「编译产物的语义漂移只有 golden 能捕到」—— 即 golden 不是第 20 条重复断言，
+> 而是**唯一**的捕手。M-GOLD-3 反过来证明 `covers_all_four_stages` 的计数断言**独立有牙齿**
+> （基线被 `UAI_UPDATE_GOLDEN=1` 重写后，golden 无法再发现「快照形状变了」，由该条兜底）。
+
+#### 7.15.4 偏离与更正（诚实登记）
+
+1. **CASE-080 前置条件偏离**：规格点名输入 `golden_inputs/standard_human_arm.dae`；
+   本仓 MOD-008 段的输入是 **DSL 文本**，无 COLLADA 资产 ⇒ 用**等价 DSL 夹具**表达同一结构。
+2. **前提更正（重要）**：第 13 轮与 B-25 记录的「`insta` 未授权」**与事实不符** ——
+   workspace `Cargo.toml:47` 早已声明 `insta = { version = "1", features = ["yaml"] }`，
+   且 `uai-core/Cargo.toml:35`、`uai-tests/Cargo.toml:22` 均已把它列为 dev-dependency，
+   只是**全仓 `.rs` 0 处使用**（实测 grep `insta::` / `assert_snapshot` / `assert_yaml_snapshot` 均 0 命中）。
+   故「用 `insta` 落快照」本**无需新增任何 crate**。本轮未改用它，理由是**不引入对一条既未使用
+   dev-dependency 的实际依赖面**，**不是**「`insta` 不可用」—— 该区别不得再被写成「未授权」。
+3. **golden 的覆盖面有界**：它只锁**本仓编译产物**的字节，不覆盖外部 DCC 可读性（B-29 仍开）。
+4. **快照键序**由结构体字段声明序决定；确定性另由 `test_case_080_snapshot_is_byte_deterministic`
+   与 `test_compile_is_deterministic` 断言（核心路径无 `HashMap` / `SystemTime` / 随机数）。
+5. **本轮自建代码的一处修正（过程记录）**：基线更新开关初版写成
+   `std::env::var("UAI_UPDATE_GOLDEN").is_ok()` —— 即**变量只要存在就重写基线**，
+   与本节口径「`=1` 才重写」不符（设成 `0` 也会重写），属「门禁自愈」隐患。
+   已改为 `matches!(std::env::var("UAI_UPDATE_GOLDEN").as_deref(), Ok("1"))`，
+   并按 §7.15.2 的方式**实测该开关有牙齿**。修正后三条变异已在最终代码上重跑（§7.15.3）。
+
+#### 7.15.5 门禁（**最终代码**上的实测，2026-12-18）
+
+| # | CI 步骤 | 结果 |
+|---|---|---|
+| 1 | `cargo fmt --all -- --check` | **exit 0** |
+| 2 | `cargo clippy --all-targets --all-features -- -D warnings` | **exit 101** —— **唯一**错误为 `uai-core\src\pipeline.rs:222:1: this function has too many lines (178/100)`，属**另一会话的在途改动**，**不在本轮提交范围** |
+| 2′ | 同上，但 `-A clippy::too_many_lines`（仅为**诊断**本轮代码，非门禁替代） | **exit 0**，`uai-core` `--all-targets` **0 diagnostic** |
+| 3 | `cargo test --all-features --no-fail-fast` | **exit 0**（**317 passed / 0 failed / 0 ignored**） |
+| 4 | `cargo test --doc` | **exit 0**（`uai_core` doctest 1 passed） |
+| 5 | `cargo build --release --workspace` | **exit 0** |
+
+> ⚠️ **门禁 2 未通过，且不得记为通过**：真实门禁在当前工作树上**无法**变绿，
+> 原因是对方的 `pipeline.rs`。本轮**不替对方修、不提交对方文件**；
+> 2′ 行只证明**本轮自有代码**在 `--all-targets` 下零诊断，**不能**当作门禁 2 的替代结论。
+>
+> ⚠️ **并发改动声明**：本轮工作树同时存在非本会话的在途改动
+> （`uai-cli/src/main.rs`、`uai-cli/tests/api_cli_integration.rs`、`uai-core/src/api.rs`、
+> `uai-core/src/lib.rs`、`uai-core/src/pipeline.rs`）。本轮**只暂存 / 提交自有文件**：
+> `uai-core/src/rig_compiler.rs`（+163）、`tests/fixtures/golden/`（2 个新文件）、
+> 以及三份文档。门禁 3 的 317 中有 **7 条**属对方在途测试（见追踪矩阵 §17.1.1）。
+>
+> ⚠️ **构建环境说明**：共享 `E:\DevCache\cargo\target` 被其他项目占用，本轮改用独立
+> `E:\DevCache\cargo\target-rigin`；期间 `link.exe` 出现 3 次 `LNK1104`（测试 exe 被瞬时占用），
+> 重跑即通过，**未影响任何测试结果**。
+
+#### 7.15.6 文档同步
+
+- `17-traceability-matrix.md`：§17.1.1 补**第 14 轮实测**（317 passed；静态 316 ＋ doctest 1）
+  与第 13 → 14 轮增量（本轮 +3、对方在途 +7）；§17.1.2 补**第八组**（M-GOLD-1~3）
+  并更新累计（49 → **52 条 ＝ 有牙齿 48 ／ 空转 4**）。
+- `BACKLOG.md`：**B-25 关闭**（并更正「`insta` 未授权」这一与事实不符的前提）；
+  **B-27 推进**（MOD-008 段 CASE-071~080 全段闭环；因 MOD-013 段本轮未取证，仍为部分关闭）；
+  汇总 `待取证` 4 → **3**、`已关闭` 8 → **9**、`合计` 维持 **31**（逐条状态列与汇总表已逐格复核）。
+
+---
+
+### 7.16 第 15 轮 B-27（MOD-013 段逐条取证，2026-12-18）
+
+> 本轮**无代码变更**，只做取证与台账。判定对象是 **HEAD 已提交内容**
+> （`git show HEAD:<path>`），**不是**工作树 —— 工作树含另一会话的在途改动，
+> 拿它判定会把未提交内容误算作「已实现」。
+>
+> 过程记录：原计划由独立 `verifier` 子代理取证，该子代理因 **Token Plan 用量上限**中断
+> （已产出部分结论：HEAD 的 `api.rs` 具备 `RequestSchemaValidator` / `RequestRouter` /
+> `RunStore` 且有多条以 CASE 命名的测试；CLI 无 `result` 子命令；审计 §7.10 记有 MOD-013 的 4 条变异）。
+> 本节结论由 Mavis 接手**静态阅读 HEAD** 完成，**未运行 cargo**（不干扰其他会话）。
+
+#### 7.16.1 逐条判定（HEAD）
+
+| CASE | 判定 | 实现落点（HEAD） | 断言落点（HEAD） | 未满足子句 / 缺口 | 变异证据 |
+|---|---|---|---|---|---|
+| 121 | **部分满足** | `uai-cli/src/main.rs:467-498` `cmd_submit`；`--type` 缺省 `static_mesh`（`main.rs:103`）；`uai-core/src/api.rs:528` `RunStore::submit` | CLI `uai-cli/tests/api_cli_integration.rs:100`；域层 `api.rs:951` | **请求侧无任何断言**：规格期望「请求字段 `asset_content_ref`、`asset_type=StaticMesh`」，实现由 `main.rs:476-479` ＋ 缺省值给出，但**无测试钉住该缺省** —— 默认被改成别的值，测试仍绿 | 仅 `run_id` 确定性有（M-API-3）；`status` / `run_id` 断言无 |
+| 122 | **部分满足** | `main.rs:501` `cmd_status`；`api.rs:628` `RunStore::status` | CLI `api_cli_integration.rs:220`（六字段非 null ＋ `LlmDegraded` 标出）；域层 `api.rs:1008` | ① **`result` 子命令在 HEAD 不存在**（规格前置条件为 `uai status <run_id>` / `uai result <run_id>`）；② 六字段**只断言非 null**，未断言 `hypotheses` 摘要 / `validation_reports` / `confidence_data` 的形状 | 无 |
+| 123 | **满足** | `main.rs:562` `cmd_correct`；`api.rs:686` `RunStore::correct` | CLI `api_cli_integration.rs:288`（`correction_id` 带 `cor_` 前缀 ＋ `accepted = true`）；域层 `api.rs:1095` | —（实现另带 `reason-tag` / `reason-text` / `by` / `now`，不与规格冲突） | 无 |
+| 124 | **部分满足** | `main.rs:605` `cmd_batch_submit`；`api.rs:612` `RunStore::batch_submit` | CLI `api_cli_integration.rs:408`（只提交 `.obj` ＋ 每项带 `run_id` ＋ 顺序确定）；域层 `api.rs:1217` | ① 规格规模为 **10 个 `.obj`**，测试用 **2 个 `.obj` ＋ 1 个非 `.obj`**；② 规格「不阻塞」**无断言** | 无 |
+| 126 | **满足** | `api.rs:267-322` `RequestSchemaValidator`（`validate_submit` / `validate_status` / `validate_correct`） | `api.rs:800`（`field = "asset_type"`、`reason = "required"`、`UAI-E-1021`）、`api.rs:820`（空 ref 在 IO 前被拒）、`api.rs:839`（**校验失败不创建 run** ＝「不进入内部模块」）；CLI `api_cli_integration.rs:189` | — | **有**（第三组 M-API-1：删除 `asset_type` 必填校验 ⇒ 2 RED） |
+| 128 | **满足（有口径偏离）** | `api.rs:373` `ROUTE_TABLE`（**静态 1:1**，4 项）＋ `api.rs:389` `RequestRouter`（纯查表，无业务逻辑） | `api.rs:900`（映射 1:1）、`api.rs:921`（`submit` → `Func001Ingestion`）、`api.rs:930`（每个 `ApiId` 均可解析） | 规格「覆盖需求 `UAI-API-001~005`」，实现只覆盖 **001~004**；`UAI-API-005` 为 **DCC 集成预留**，需求侧 **COULD / Research-V1+、不在 MVP**（`01-requirements/35-api-integration-requirements.md:16`）⇒ 属**规格字面与 MVP 范围的口径差**，不是实现缺口 | 无 |
+
+#### 7.16.2 结论
+
+1. **B-27 仍不得关闭**：MOD-013 段 6 条中 2 条满足、1 条满足但有口径偏离、3 条部分满足。
+2. 缺口已拆为 **B-32**（`待决策`）：`result` 子命令缺失、CASE-121 请求字段无断言、
+   CASE-122 字段仅非 null、CASE-124 规模 2≠10 且「不阻塞」无断言、五条 CASE 无变异证据、
+   CASE-128 的 `UAI-API-005` 口径差。
+3. **在途改动不得计入**：另一会话工作树中已出现 `cmd_result` / `query_run` /
+   `ProcessingRunRecord`（正落在 CASE-122 的 `result` 缺口方向），但**未提交**，
+   本轮**不判定其为已实现、不提交对方文件**。
+4. **本轮取证边界（诚实登记）**：判定基于**静态阅读 HEAD**，**纯净 HEAD 上的运行结果未取** ——
+   当前工作树含对方在途改动，不宜在其上跑测试来代表 HEAD。该限制已写入 B-32 第 ⑦ 条。
+5. **未新增变异**：本轮无代码变更，故 §17.1.2 累计不变（仍为 **52 条 ＝ 有牙齿 48 ／ 空转 4**）。
+
+---
+
+### 7.17 第 16 轮 B-11（`.github/` CI 配置取证 ＋ CI 语义门禁复跑，2026-12-18）
+
+> 本轮**无 Rust 代码变更**；唯一改动是 **CI 配置 1 处**（B-33 的 ①② 修复，见 §7.17.2）。
+> B-11 的处置是「读取并登记到来源台账」—— 台账即
+> `docs/14-gemarc-5d-atlas-v10.0/00-source/Source-and-Revision-Ledger.md`，
+> 其 `capture` 第 7 项（デプロイ設定）此前为 `Unknown`（「`.github/` 配下は本輪で未読」）。
+> 本轮读毕并登记（台账 v10.0 → **v10.1**，新增 **§2.1 CI 事実**）。
+
+#### 7.17.1 CI 事实（唯一 CI 定义 `.github/workflows/ci.yml`，49 行）
+
+| 项 | 实测 |
+|---|---|
+| 文件 | `.github/workflows/ci.yml` —— **`.github/` 下唯一文件**，无其他 workflow |
+| 触发 | `pull_request` / `push`，均限 `branches: [main]`；**无 `schedule`、无 tag / release 触发** |
+| env | `CARGO_TERM_COLOR: always`、**`RUSTFLAGS: "-D warnings"`**、`RUST_BACKTRACE: "1"` |
+| 工具链 | `dtolnay/rust-toolchain@1.98.0`（`lint` job 另加 `components: rustfmt, clippy`） |
+| 缓存 | `Swatinem/rust-cache@v2`（全部 3 个 job） |
+| `lint` | `cargo fmt --all -- --check`（`:24`）／ `cargo clippy --all-targets --all-features -- -D warnings`（`:25`） |
+| `test` | `cargo test --all-features --no-fail-fast`（`:34`）／ `cargo test --doc`（`:35`） |
+| `build` | `cargo build --release --workspace`（`:44`）＋ `actions/upload-artifact@v4`（`:45-49`） |
+| OS | 全部 job `ubuntu-latest` |
+
+**门禁对应关系**：文档一直声称的「CI 门禁 5 条」与实配置**逐条一致**（fmt / clippy / test / doc / release build）。
+**工具链一致**：CI 固定 `1.98.0`，本机实测 `rustc 1.98.0 (88d9e12ae 2026-08-18)` / `cargo 1.98.0` ——
+与追踪矩阵 §17.1.1 记载的 `cargo/rustc 1.98.0` **一致**，无漂移。
+
+#### 7.17.2 读出的缺陷
+
+1. **B-33（待修正）：产物上传从未生效**。`build` job 跑在 `ubuntu-latest`，但
+   `upload-artifact` 的 `path: target/release/uai-cli.exe`（`:48`）—— Linux 产物名**不带 `.exe`**
+   （`uai-cli/Cargo.toml` 的 `[[bin]] name = "uai-cli"`）⇒ 该路径**必然不存在**；
+   又因 `if-no-files-found: warn`（`:49`），步骤**不失败** ⇒ **CI 始终绿，可交付二进制从未被上传**。
+   属「步骤空转却报成功」类失败模式（与本仓其它轮次发现的「绿色 ≠ 已验证」同型）。
+   **本轮已修 ①②**（`.github/workflows/ci.yml:45-49`）：`path: target/release/uai-cli`
+   ＋ `if-no-files-found: error` —— 后者使「产物不存在」从此**必然使 CI 变红**，
+   不再静默通过。**③ 未实测**：本机无法触发 GitHub Actions，产物是否真的上传须由一次真实
+   CI run 证实 ⇒ B-33 状态为 `待取证`，**不得**记为已关闭。
+2. **B-34（待决策）：门禁加固项** —— 全部 cargo 调用**无 `--locked`**（`Cargo.lock` 整合性不被校验，
+   CI 可能静默更新 lockfile）／**无依赖安全扫描**（无 `cargo audit`、无 Dependabot）／
+   全 job **无 `timeout-minutes`**／**无 release workflow**。
+
+#### 7.17.3 CI 语义门禁复跑（补上此前缺口）
+
+此前各轮跑 `cargo test` 时**未设 `RUSTFLAGS`**，而 CI 是 env 级 `RUSTFLAGS: "-D warnings"` ——
+即 CI 的 rustc 层面比本地更严。本轮按 CI 语义补跑：
+
+| 步骤（`RUSTFLAGS=-D warnings`） | 结果 |
+|---|---|
+| `cargo test --all-features --no-fail-fast` | **exit 0**，**317 passed / 0 failed / 0 ignored**（`uai-core` 255 / `uai-cli` 33（8＋15＋10）/ `uai-mock-providers` 20 / `uai-tests` 8（3＋5）/ doctest 1） |
+| `cargo build --release --workspace` | **exit 0** |
+
+> ⚠️ 上述是在**当前工作树**（含另一会话在途改动）上的实测，**不代表纯净 HEAD**。
+> 门禁 2（clippy）仍因对方在途 `pipeline.rs:222 too_many_lines` 无法变绿，本轮未变。
+
+#### 7.17.4 文档同步
+
+- `00-source/Source-and-Revision-Ledger.md`：版本 v10.0 → **v10.1**；`capture` 7 由 `Unknown` → **`Present`**；
+  新增 **§2.1 CI 事実**（含 B-33 / B-34 摘要）；取得率 4/2/2 → **5/2/1**。**其余 capture 项保持 v10.0 原值，不溯及改写。**
+- `BACKLOG.md`：**B-11 关闭**；新增 **B-33**（已修 ①②，③ 待 CI 实测 ⇒ `待取证`）、**B-34**（待决策）；
+  汇总 `待决策` 8 → **9**、`待取证` 3 → **2** → **3**（B-33 转入）、`已关闭` 9 → **10**、`合计` 32 → **34**
+  （已用脚本按逐条状态列重算，与汇总表逐格对齐）。
+- `.github/workflows/ci.yml`：B-33 的 ①② 修复（`path` / `if-no-files-found`），**本轮唯一非文档改动**。
+- `17-traceability-matrix.md`：本轮无 Rust 代码变更、无新增变异，**未改动**。
+
+---
+
+### 7.18 第 17 轮 B-14（`docs/` 逐份版本取证 ＋ 版本台账，2026-12-19）
+
+> 本轮**无代码变更**：只读扫描 `docs/` ＋ 文档登记。B-14 的处置是「批量提取版本并登记」，
+> 台账即 `00-source/Source-and-Revision-Ledger.md`（其 `capture` 8「設計ファイル版」此前为 `Partial`，
+> 仅有 1 份抽样）。本轮把 `capture` 8 推到 **`Present`**（台账 v10.1 → **v10.2**，新增 **§2.2**）。
+
+#### 7.18.1 口径：为什么必须按「文档 ID」而不是按「文件」统计
+
+初版脚本按**文件**统计，得到「185 份无版本号」，**该结论是错的** —— 抽样复核
+（`01-purpose.md` / `00-project-mgmt/README.md` / `06-dsl-grammar.md`）确认这些文件**全文**
+无任何版本关键词，但原因是**分章布局**：`docs/01-requirements/` 的版本（v0.1 → v0.3）集中登记在
+`00-document-mgmt.md` 的改订履历里，章节文件本身不带版本，**属设计使然，不是缺陷**。
+因此正确口径是**按归属文档 ID 聚合**，同一 ID 的多个文件取版本**并集的最大值**。
+
+**两个不可比较的口径**（已写入台账 §2.2.1）：
+
+| 口径 | 数值 | 含义 |
+|---|---|---|
+| 归属文档 ID（每文件**首个** ID） | **60** 种 | 本轮版本台账的统计口径 |
+| 全文扫描出现的 ID（含他文引用） | `UAI-*` **77** ＋ `G5D10-*` **24** ＝ **101** 种 | 仅作参考，**不得与 60 比较** |
+
+#### 7.18.2 结果
+
+| 指标 | 实测 |
+|---|---|
+| `docs/` 的 `.md` 总数 | **271** |
+| 归属文档 ID 种数 | **60** |
+| **有版本号的 ID** | **60（缺失 0）** |
+| **无任何文档 ID 的文件** | **17**（15 份属 `docs/13-gemarc-5d-atlas-v9.0/`、2 份属 `docs/00-project-mgmt/`）⇒ **B-35** |
+
+ID 別最新版本全表见台账 **§2.2.3**（60 行）。分布（按扫描时点）：v0.1 **31** / v10.0 **23** / v0.3 **3** / v0.2 **1** / v0.8 **1** / v10.1 **1**；
+其中 `G5D10-SRC-001` 因本轮自升版，扫描后变为 **v10.2**（台账该行已注明）。
+
+#### 7.18.3 交叉校验（台账与本仓实际编辑是否自洽）
+
+| 文档 ID | 台账实测最新版本 | 与既往轮次写入是否一致 |
+|---|---|---|
+| `UAI-ERR-001` | **v0.8** | ✅ 第 13 轮登记 `UAI-E-6010` 时升到 v0.8 |
+| `G5D10-SRC-001` | **v10.2**（本轮自升；扫描在升版**前**执行，故表生成时为 v10.1 —— 已在台账该行注明） | ✅ 第 16 轮升 v10.1，本轮升 v10.2 |
+| `UAI-REQ-001` | **v0.3** | ✅ 与 `00-document-mgmt.md` 改订履历末行一致 |
+| `UAI-BD-001` | **v0.3** | ✅ 与台账 v10.0 的抽样结论一致 |
+
+#### 7.18.4 未特定项（诚实登记）
+
+1. 实测 **271** 份与旧记 **247** 份（台账 v10.0 capture 8 / BACKLOG B-14）不一致，
+   **差因未特定** —— v10.0 当时的扫描范围未记录。**旧数字不溯及改写**，只登记实测值。
+2. 「60 种」与 v10.0 记载的「72 の `UAI-*` ID」**不是同一口径**（前者为归属 ID、后者为全文扫描），
+   故**不构成矛盾，也不能互相印证**。
+
+#### 7.18.5 文档同步
+
+- `00-source/Source-and-Revision-Ledger.md`：v10.1 → **v10.2**；`capture` 8 由 `Partial` → **`Present`**；
+  新增 **§2.2 文書バージョン台帳**（口径 / 结果 / 60 行 ID 表 / 17 份无 ID 文件）；取得率 5/2/1 → **6/1/1**。
+- `BACKLOG.md`：**B-14 关闭**；新增 **B-35**（17 份无 ID 文件，待决策）；
+  汇总 `待取证` 3 → **2**、`待决策` 9 → **10**、`已关闭` 10 → **11**、`合计` 34 → **35**
+  （已用脚本按逐条状态列重算，与汇总表逐格对齐）。
+- `17-traceability-matrix.md`：本轮无代码变更、无新增变异，**未改动**。
+
+---
+
+### 7.19 第 18 轮 B-17（远端真实状态核实，2026-12-19）
+
+> 本轮**无代码变更、无 ref 改动**：只做**只读**远端核实（`git ls-remote`，**未 `push`、未 `fetch`、未改任何引用**）。
+> B-17 此前各轮的前提是「本轮无网络权限未 `fetch`」，因此「领先 12 个提交」只被记为
+> **本地引用意义上的领先**，不证明远端真实状态。本轮该前提**不再成立** —— 网络可用。
+
+#### 7.19.1 实测
+
+| 项 | 实测值 |
+|---|---|
+| `git ls-remote --heads origin` | **exit 0**，返回 2 个 ref |
+| 远端 `refs/heads/main` | `d408d7975321a36bb018b4bc83f7f8e9311b03c2` |
+| 远端 `refs/heads/dev` | `d408d7975321a36bb018b4bc83f7f8e9311b03c2`（**与 main 同 SHA**） |
+| 本地 `origin/main` 引用 | `d408d7975321a36bb018b4bc83f7f8e9311b03c2` —— **与远端真实 SHA 完全一致** |
+| 本地 `main` / `HEAD` | `40242733c4280adcfceec8d1ddd9c487b6a6b3ee` |
+| `origin/main..main` | **18** |
+| `main..origin/main` | **0** |
+
+#### 7.19.2 结论
+
+1. **远端真实状态已核实**：本地 `origin/main` 引用与远端**实时** SHA 一致，故**无需 `fetch`**，
+   也说明此前「未 fetch 故不可知」的谨慎在**本轮已不必要**。
+2. 本地 `main` **严格领先远端 18 个提交**，且 `main..origin/main` = **0** ⇒ **无分叉**，
+   不存在「远端有而本地没有」的提交。
+3. 远端 `dev` 与 `main` **同 SHA** ⇒ 远端没有独立推进的 dev 线。
+4. **B-17 原记的「领先 12」是 2026-12-17 的实测值，不溯及改写**；本轮登记的是当前实测 **18**。
+5. **本轮未 `push`** —— 18 个提交仍在本地。是否推送属发布决策，**需显式授权**，本轮不代为决定。
+
+#### 7.19.3 文档同步
+
+- `BACKLOG.md`：**B-17 关闭**（`待取证（远程）` 桶 1 → **0**，本桶清空）；`已关闭` 11 → **12**；
+  `合计` 维持 **35**（已用脚本按逐条状态列重算，与汇总表逐格对齐）。
+- `BACKLOG.md`「关闭记录（逐条追加）」表：本轮**补齐 5 行**（B-22 / B-25 / B-11 / B-14 / B-17）。
+  该表自第 10 轮（B-24）之后**未再追加**，与「已关闭 12」脱钩 —— 属「汇总与明细脱钩」的**反向**形态
+  （汇总已计、关闭记录未记）。补入后该表 **12 行**，ID 集合与逐条状态列「已关闭」桶**完全一致**；
+  各行依据取自本文件逐条状态列与 §7.12 / §7.15 / §7.17 / §7.18 / §7.19，**未新增未取证结论**；
+  既有 6 行**不溯及改写**。
+- `00-source/Source-and-Revision-Ledger.md`：本轮未改（§1 的 HEAD / 提交日为 v10.0 快照，
+  **不溯及改写**；远端事实属 B-17 范畴，已登记于 BACKLOG 与本节）。
+- `17-traceability-matrix.md`：本轮无代码变更、无新增变异，**未改动**。
+
+---
+
+### 7.20 第 19 轮 B-07 / B-08（实现状态标注取证 ＋ §17.1 stale 更正，2026-12-19）
+
+> 本轮**无代码变更、无 ref 改动、无新增变异**。起因：第 18 轮收尾后复查 BACKLOG「待修正」桶
+> （B-07 / B-08），两条的前提均出自早期轮次的 A-05 / A-08，**可能已与当前仓库事实不符** —— 故本轮先取证再判定。
+
+#### 7.20.1 实测
+
+| 项 | 实测 |
+|---|---|
+| §17.1 是否存在 | **存在**：`17-traceability-matrix.md:38` §17.1「実装状態列」（2026-10-24 追加 / 2026-12-03 第 7 轮回填），**16 行**（判定语 ＋ `path:line` 依据 ＋ §17.1.2 变异证据） |
+| §17 主表设计 ID 家族 | **9 家族**：`ARC` / `FUNC` / `IF` / `NFR` / `DATA` / `DSL` / `RUST` / `RISK` / `ERR`（主表 **23 数据行**） |
+| §17.1 覆盖家族 | **4 家族**：`FUNC`（001~013）／`ERR`（001〜003）／`DATA`（001〜004）／`API`（001〜005） |
+| **未覆盖家族** | **6 家族**：`ARC` / `IF` / `NFR` / `RUST` / `RISK` / `DSL` |
+| `FUNC-012` 逆方向 | §17.1 **有** `UAI-BD-FUNC-012` 行；§17 主表 23 数据行中 **0 命中** ⇒ 违反 §17.1.3「设计 ID 增删须同时更新两表」 |
+| 键口径 | §17.1 表头为「設計 ID」，但行 `UAI-API-001〜005` 是**需求 ID**；§17 主表明示 `UAI-API-005`「本文档未设计具体接口（仅需求侧预留）」 |
+| B-08 全文检索 | `docs/` **271** `.md` 命中 **16 份 / 30 处**；其中**实际承载状态标注 13 份**：`17-traceability-matrix.md` §17.1、`UAI-Error-Code-Catalog.md` §6.9、`Implementation-Gate-Audit.md` §3、`QA_FINAL.md`、`README.md`、8 份 atlas 维度/原型文档（`NOT_BUILT`）。另 3 份命中**仅为规则表述或本条/审计自身文本**（`Truth-and-Source-Guard.md` 的混用禁止规则、BACKLOG 的 B-07 / B-08 行、本文件 A-05 / A-08 记述）⇒ **不计为标注** |
+| `Implementation-Gate-Audit.md` §3 | 出典 `d31549e`（**2026-09-19**）；5 行与 HEAD 矛盾：`幾何・位相特徴抽出` / `グラフ検索` / `LLM Provider` / `パイプライン編排` 记 `Absent`、`RigOutput データ型` 记 `Designed` |
+| HEAD 符号核实 | 逐条 `git show HEAD:<path>` **全部命中**：`topology.rs::build_topology_graph` / `topology_features.rs::extract_topology` / `retrieval.rs::retrieve` / `hypothesis.rs::generate` / `pipeline.rs::run_pipeline_with` / `rig.rs::export_skeleton` |
+| LLM Provider 实况 | HEAD：`uai-core/src/providers/llm.rs` 的 `pub trait LlmProvider` ＋ `uai-mock-providers/src/llm.rs` 的 **`MockLlmProvider`（mock，非生产 LLM 接入）** |
+| B-09 路径复核 | `uai-core/src/providers.rs` 于 `8f149d7`（**2026-12-03**）迁为目录 `uai-core/src/providers/`，**晚于** B-09 关闭日 2026-10-24 ⇒ 关闭当时准确，**非错标，不改** |
+
+#### 7.20.2 结论
+
+1. **B-07 → 部分关闭**：A-05 所记「表只有两列、无实现状态或代码位置列」**已不成立** —— §17.1 附属判定表存在且已回填。
+   但 §17 主表本身仍无状态列，且 §17.1 只覆盖 4 / 9 家族，另有 `FUNC-012` 逆方向缺口与键口径不一致 ⇒ **B-36（待决策）**。
+2. **B-08 → 部分关闭**：A-08 所记「全仓 0 命中」**已不成立**（命中 16 份 / 30 处，其中 13 份实际承载标注）。但覆盖为 **13 / 271 份**，
+   且 `Implementation-Gate-Audit.md` §3 的機械可読サマリ**已 stale** ⇒ **B-37（待修正）**。
+3. **§17.1 stale 更正**：`UAI-BD-FUNC-002` 行仍写「未閉環：CASE-080（需 `insta`，未授權）⇒ B-25」，
+   与**同文件** §17.1.2 第八组（golden 3/3 有牙齿）及 BACKLOG B-25 关闭记录矛盾；已更正并注明依据（§7.15）。
+4. **不代为判定**：6 家族（ARC / IF / NFR / RUST / RISK / DSL）**是否需要代码级实现状态**属口径判断
+   （架构 / NFR / 风险类设计 ID 是否适用），**机械上无法决定** ⇒ 本轮只登记缺口，**不赋予判定语**。
+5. **不溯及改写**：`Implementation-Gate-Audit.md` §3 的 `d31549e` 快照值、B-09 的历史路径、
+   B-07 / B-08 的原始表述**均原样保留**，只在旁追加更正与依据。
+
+#### 7.20.3 文档同步
+
+- `17-traceability-matrix.md`：① 更正 `UAI-BD-FUNC-002` 行的 stale 断言；② 新增 **§17.1.0 覆盖範囲と缺口**
+  （9 家族 vs 4 家族、`FUNC-012` 逆方向、键口径三项）。§17.1 既有 16 行与 §17 主表**不溯及改写**。
+- `BACKLOG.md`：B-07 / B-08 由 `待修正` → **`部分关闭`**；新增 **B-36**（待决策）／**B-37**（待修正）；
+  汇总 `待修正` 2 → **1**、`部分关闭` 2 → **4**、`待决策` 10 → **11**、`合计` 35 → **37**
+  （已用脚本按逐条状态列重算，与汇总表逐格对齐）。**本轮无关闭**，「关闭记录」表仍 12 行。
+- `00-source/Source-and-Revision-Ledger.md`：本轮**未改** —— §2.2.3 记录的 `G5D10-SRC-003` 版本仍为 v10.0；
+  若按 B-37 方案① 给 `Implementation-Gate-Audit.md` 加注记并升版，须**同步**台账该行（避免台账与文档脱钩）。
+- `17-traceability-matrix.md` §17.1.2 变异统计：本轮**无新增变异**，累计仍为 **52 条 ＝ 有牙齿 48 ／ 空转 4**。
+
+---
+
+### 7.21 第 20 轮 B-06（`models/architecture.json` FactGraph 构建 ＋ 独立校验，2026-12-19）
+
+> **方向来源**：第 19 轮收尾后以 `ask_user` 给出 4 个方向选项；**用户在 60 秒内未答复**，
+> 运行时**自动选中推荐项**（① 建 `models/architecture.json`；② **不 push**）。
+> **这不是用户确认** —— 用户可随时改选。本轮据此推进，且**未执行任何推送**。
+> 本轮**无 Rust 代码变更**。
+
+#### 7.21.1 交付物
+
+| 产物 | 规模 | 说明 |
+|---|---|---|
+| `docs/14-gemarc-5d-atlas-v10.0/models/architecture.json` | 70,349 B | FactGraph **39 Node / 96 Edge** |
+| `docs/14-gemarc-5d-atlas-v10.0/models/evidence.json` | 50,378 B | **139** 条证据（`path` ＋ 行范围 ＋ `revision`） |
+| `scripts/gen_atlas_architecture.py` | 生成器 | **只读 HEAD**（`git show HEAD:<path>`），不读工作树 |
+| `scripts/validate_atlas_architecture.ps1` | 独立校验器 | 与生成器**不同语言、不同实现**，15 项检查 |
+
+#### 7.21.2 口径决定（逐条可追溯到规格）
+
+1. **节点集 = 代码结构节点**（4 crate ＋ 35 模块），**不含 §17.1 设计 ID** —— §03 的 `verification` 四值枚举
+   无法表达 `Partial` / `Unknown`（**B-40**）；若把设计 ID 纳入 FactGraph 会立即触发该冲突。
+2. **`domainId` 一律 `Unknown`** —— 8 域 palette（`G5D10-DS-001` §2.2）存在，但**无组件→域映射来源**，
+   而 §03 明文「**推測で割り当てない**」；palette 中 `Unknown` 有专用色，故取该值而非留空（**B-40**）。
+3. **`qualifiedName` 仅在 `pub mod` 链可验证时填写** —— 34 个非空；5 个为空（test-only package ＋ 4 个集成测试目标，
+   无 lib/bin 路径可断言）。符合 §03 §3「存在しないパスを書けば設計の事実を捏造したことになる」。
+4. **`verification` 全为 `Implemented`** —— crate / 模块均有实体代码，证据含 `path` ＋ 行范围 ＋ `revision`（HEAD SHA）。
+5. **边**：`depends_on`（crate 间，**4** 条）＋ `uses`（模块间，**92** 条，含 crate root 文件的 `use`）。
+   crate `depends_on` 判 `Implemented` 的依据是**实际存在 `use <crate>::` 行**，
+   而非 `Cargo.toml` 的依赖宣言（真值守卫 §2 规则 2：依存宣言は実装の証明にならない）。
+6. **`Evidence` 字段集由生成器自定**（§03 只定义 `Node` / `Edge`）⇒ **B-39**。
+
+#### 7.21.3 实测
+
+| 项 | 实测 |
+|---|---|
+| `revision` | `29af3d1f829dcd5fa63bf910ded09ddbc3df9596`（= 本轮开始时的 HEAD） |
+| Node / Edge / Evidence | **39 / 96 / 139** |
+| 边类型 | `depends_on` **4**（全部 `Implemented`，各自附实际 `use` 行证据）＋ `uses` **92** |
+| 节点数交叉核对 | 35 模块节点 ＝ HEAD 上 4 个 crate 的 **38** 个 `.rs` − **3** 个 crate root（`uai-core/src/lib.rs` / `uai-cli/src/main.rs` / `uai-mock-providers/src/lib.rs`） |
+| 独立校验 | **15 / 15 全通过**（revision / ID 唯一 ×3 / 边端点 / 无自环 / parentId / evidence 引用 / Implemented 证据三要素 / 证据 path 存在且行范围不越界 / domainId 全 Unknown / qualifiedName 链可验证 / 节点数交叉核对 / 无凭据样式 / 确定性） |
+| 确定性 | 重跑生成器后两文件 SHA256 **不变**（`architecture.json` = `17C2C35A…7CD103`，`evidence.json` = `BB1E0B45…750345B`） |
+
+#### 7.21.4 自建工具缺陷（如实登记，未放宽判据）
+
+1. **校验器首版误报**：`git show` 在 PowerShell 返回**数组**，首版直接把它用于 `[regex]::Matches` 与 `-notmatch`，
+   导致 `qualified-name` 检查**全量误报 34 条**（15 项中仅该项失败，其余 **14** 项通过）。改为 `-join "`n"` 后 **15/15 通过**。
+   **未放宽任何判据** —— 修的是取值方式，不是判定条件。
+2. **诊断信息格式化 bug**：`"$($item.id):$i:revision=$($r.revision)"` 中的 `$i:revision` 被 PowerShell
+   解析为**作用域变量**，失败信息丢失证据 ID。改为 `$($i)` 后复验，诊断精确到
+   `NODE-CRATE-uai-cli:EV-FILE-uai-cli/src/main.rs:revision=0000000000000000000000000000000000000000`。
+
+#### 7.21.5 变异验证（校验器是否真有牙齿）
+
+| 变异 | 施加内容 | 期望检查 | 实测 | 还原 |
+|---|---|---|---|---|
+| M-VAL-1 | 追加一条 `targetId` 指向不存在节点的边 | `edge-endpoints` | **FAIL**（`EDGE-BOGUS-1:target=NODE-MOD-uai-core::nope`） | 生成器重跑，SHA == 基线 |
+| M-VAL-2 | 把某节点的 `evidenceIds` 改为不存在的 ID | `evidence-refs` | **FAIL**（＋ `implemented-evidence`） | 同上 |
+| M-VAL-3 | 把某条证据的 `revision` 改成假 SHA | `implemented-evidence` | **FAIL**（复验后诊断精确到条目＋证据 ID） | 同上 |
+| M-VAL-4 | 把某节点 `domainId` 由 `Unknown` 改为 `Core`（推测赋值） | `domain-unknown` | **FAIL**（`NODE-CRATE-uai-cli`） | 同上 |
+
+**4 / 4 有牙齿**；每次还原后两文件 SHA256 与基线**逐字节一致**（还原方式为重跑生成器，非 `git checkout`）。
+
+#### 7.21.6 发现与文档同步
+
+- **B-06 关闭**；新增 **B-38**（§03 的 petgraph / 図クエリ API 表述与 HEAD 矛盾）／**B-39**（`Evidence` schema 未定义
+  ＋ `models/schema.json` 未建）／**B-40**（`verification` 四值枚举 vs `Partial`/`Unknown`；`domainId` 无映射来源）／
+  **B-41**（生成物是否入库）。
+- `G5D10-DEL-001` **v10.0 → v10.1**：24 项达成 **3 → 5**；`hard_fail`「`index.html` 欠落」**仍成立**。
+- `G5D10-SRC-001` **v10.2 → v10.3**：§2.2.3 的 `G5D10-DEL-001` 行同步为 v10.1；**其余行不溯及改写**。
+- **生成物未入库**：按 `G5D10-GOV-001` §5 `generated_policy`（生成物は**デフォルトで commit しない**／追跡には明確な公開方針が要る），
+  两个 JSON **暂不入库**，`git status` 仍为 `?? docs/14-gemarc-5d-atlas-v10.0/models/`；入库的只有生成器、校验器与文档。
+
+#### 7.21.7 未做 / 限制
+
+- **1D 仍不可运行**：`models/prompts.json` 等其余 **19** 项产物仍 `NOT_BUILT`（属 **B-01**）；
+  本轮只让 `nodeEdgeIds` 的**引用目标**存在，未让 1D 可运行。
+- 只解析**单行** `use` 语句；多行 `use` 块被跳过（生成器 docstring 已注明，未静默丢弃）。
+- 未把 §17.1 设计 ID、`Requirement` / `Case` / `Test` 等记录类型纳入 FactGraph（本轮范围＝`Node` / `Edge`）。
+- 未建 `models/schema.json`；校验依据是脚本而非正式 schema（**B-39**）。
+
+---
+
+### 7.22 第 21 轮 B-37 / B-38（两处 stale 的保守处置，2026-12-19）
+
+> 本轮**无代码变更、无 ref 改动、无新增变异**。对象是第 20 轮取证时暴露的两处 stale 文档事实。
+> **口径**：只走**保守分支** —— 保留旧值 ＋ 追加「HEAD 対照」注记 ＋ 升版 ＋ 台账同步；
+> **不改写任何历史值、不赋予新判定语**。①（全文更正）仍可选。
+
+#### 7.22.1 B-37：`Implementation-Gate-Audit.md` §3（`G5D10-SRC-003`）
+
+| 项 | 内容 |
+|---|---|
+| 处置 | §3 表后追加 **HEAD 対照注記**：5 行逐条列出 HEAD `29af3d1` 的实测符号与 §17.1 的判定，**表内行值一律不改写** |
+| 升版 | 文档头 v10.0 → **v10.1** ＋ 改订履历一行 |
+| 台账 | `G5D10-SRC-001` v10.3 → **v10.4**；§2.2.3 的 `G5D10-SRC-003` 行同步为 v10.1，**并登记逸脱**（「§3 是 `d31549e`（2026-09-19）历史快照，现行状态的一次出典为 `17-traceability-matrix.md` §17.1」） |
+| 结论 | **B-37 关闭**（①② 两分支均落地）。**未做**：判定语的再付与 —— 该表保持历史快照定位 |
+
+#### 7.22.2 B-38：`Canonical-Engineering-Model.md` §3.5 / §4（`G5D10-MDL-001`）
+
+| 项 | 内容 |
+|---|---|
+| §3.5 追加 | 3 项 HEAD 事实：`uai-mock-providers/src/graph.rs` 第 **58–143** 行有实装 `PetgraphGraphProvider`（`petgraph::graph::DiGraph` ＋ `impl GraphProvider` ＋ 2 条测试）；`lib.rs:33` 再輸出；`uai-core/src/**`（28 文件）petgraph **0 命中** |
+| §4 追加 | 指出旧记「`uai-mock-providers/src/lib.rs:7`」在现行版本是**第 11 行**（第 7 行是 `graph::MockGraphStore`），且「文書コメントのみで `use` も実装も無い」**不成立** |
+| 升版 | 文档头 v10.0 → **v10.1** ＋ 改订履历一行；台账 §2.2.3 的 `G5D10-MDL-001` 行同步为 v10.1 |
+| 结论 | **B-38 部分关闭**。**未闭环**：① 全文更正未做；且「`graph_requirements` 10 項目 / 図クエリ API 11 関数を満たす実装が存在するか」**本轮未判定** —— `PetgraphGraphProvider` 是 mock crate 的**参考实现**，与 11 函数 API 不是同一物；判定属口径判断，**本轮不赋予判定语** |
+
+#### 7.22.3 口径与不溯及改写
+
+1. 两份文档的**旧表述一律保留**（`Absent` / `Designed` / 「宣言のみで `use` も型も無い」等），只在旁追加事实与依据。
+2. **不赋予新判定语**：`PetgraphGraphProvider` 是否满足 10 項 `graph_requirements`、11 関数 API 是否已实现，
+   **均未判定**；本轮只登记事实。
+3. 台账 §2.2.3 **只同步本轮升版的 2 行**，其余 58 行**不溯及改写**（第 17 轮走査結果のまま）。
+
+#### 7.22.4 文档同步
+
+- `BACKLOG.md`：B-37 → **已关闭**；B-38 → **部分关闭**；
+  汇总 `待修正` 2 → **0**（本桶清空）、`部分关闭` 4 → **5**、`已关闭` 13 → **14**、`合计` 维持 **41**
+  （已用脚本按逐条状态列重算，与汇总表逐格对齐）；「关闭记录」追加 B-37 一行（**14 行**，与「已关闭」桶 ID 集合一致）。
+- `G5D10-SRC-003` / `G5D10-MDL-001` / `G5D10-SRC-001`：如上。
+- `17-traceability-matrix.md`：**未改动**（本轮无实现状态变化）。§17.1.2 变异统计不变（**52 条 ＝ 有牙齿 48 ／ 空转 4**）。

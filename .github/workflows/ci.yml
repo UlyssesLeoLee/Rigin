@@ -71,11 +71,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       # RUSTDOCFLAGS 收紧到 "-D warnings" (G-15 收尾时完成)。
       # 历史: 本行原先**故意不加**该 flag, 注释记的原因有两类断链 ——
-      #   (a) uai-mock-providers/src/lib.rs:4-7 的 4 处 intra-doc link 指向占位类型;
+      #   (a) uai-mock-providers 的 4 处 intra-doc link 指向占位类型
+      #       (dev 的单体 lib.rs → 合并后已拆分为 llm.rs / physics.rs /
+      #       vector.rs / graph.rs, 断链位置随之迁移);
       #   (b) uai-core 的 5 处 (pipeline.rs ×2 指向私有项 derive_skeleton_id,
       #       skeleton.rs ×3 的 "[0,1]" 被当成 intra-doc link 解析失败)。
       # 两类均已修复, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace`
       # 现在 exit 0, 故按原注释的意图 ("等断链修完再收紧") 转为阻塞门禁。
+      # 合并 main 后本 job 的通过性由 `scripts/run_ci_gates.ps1` 的第 4 道门禁复核。
       - run: cargo doc --no-deps --workspace
         env:
           RUSTDOCFLAGS: -D warnings
@@ -104,7 +107,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --workspace
       # uai-core 单元测试用相对路径 `../tests/fixtures/*.obj` 读 fixture, 依赖测试进程
-      # CWD = package 根目录。已在 Windows 本地实测通过 (34 + 3 = 37 tests ok)。
+      # CWD = package 根目录。合并 main 后用例数已变 (main 的 rig-centric 线新增
+      # 了 MOD-003 / MOD-008 / MOD-013 侧的用例), 此处不再写死计数, 以实际 run 为准。
       - run: cargo test --workspace --no-fail-fast
       - run: cargo test --doc
 

@@ -17,11 +17,15 @@
 //!
 //! `f` 语句支持任意 `n >= 3` 个顶点索引, 按**扇形三角化** (`indices[0]` 为
 //! 扇心) 展开: 三角面产出 1 个三角形, 四边形产出 2 个, n 边形产出 `n - 2` 个。
-//! 负索引 (OBJ 相对索引) 与 `v/vt/vn` 斜杠语法均照常解析。
+//! `v/vt/vn` 斜杠语法照常解析 (只取第一段作顶点索引)。
 //!
-//! **已知局限 (`PoC`)**: 扇形法不处理凹面 —— 对凹 n 边形会产出落在多边形外
-//! 的劣质三角形。生产级网格需要耳切法 (ear clipping) 或 `earcutr` 依赖;
-//! 本阶段不引入新依赖, 故仅在文档中记录该局限。
+//! **已知局限 (`PoC`)**:
+//!
+//! 1. 扇形法不处理凹面 —— 对凹 n 边形会产出落在多边形外的劣质三角形。
+//!    生产级网格需要耳切法 (ear clipping) 或 `earcutr` 依赖; 本阶段不引入
+//!    新依赖, 故仅在文档中记录该局限。
+//! 2. OBJ 的**负索引** (相对索引, 如 `f -1 -2 -3`) 当前**不被支持** ——
+//!    顶点索引用 `usize` 解析, 遇到负号会返回 `UAI-E-4003`。
 
 use crate::error::{Result, UaiError};
 use serde::{Deserialize, Serialize};
@@ -158,6 +162,26 @@ impl Triangle {
         Self { v0, v1, v2 }
     }
 
+    /// 计算法向 (边叉积, **未归一化**; 长度 = 2×面积)
+    ///
+    /// `UAI-Logic-Design` §4.1/§4.3 的面法向计算基准。
+    pub fn normal(&self) -> Vec3 {
+        let edge1 = self.v1 - self.v0;
+        let edge2 = self.v2 - self.v0;
+        edge1.cross(&edge2)
+    }
+
+    /// 计算**单位**法向; 退化面返回 `None`
+    pub fn unit_normal(&self) -> Option<Vec3> {
+        let n = self.normal();
+        let len = n.norm();
+        if len > f32::EPSILON {
+            Some(n / len)
+        } else {
+            None
+        }
+    }
+
     /// 计算面积 (叉积长度 / 2)
     pub fn area(&self) -> f32 {
         let edge1 = self.v1 - self.v0;
@@ -278,18 +302,12 @@ impl Mesh {
         self.triangles.len()
     }
 
-    /// 只读 AABB —— **不写缓存**, 每次调用都重新扫一遍顶点
-    ///
-    /// [`Mesh::aabb`] 需要 `&mut self` (懒缓存), 因此只持有 `&Mesh` 的调用方
-    /// (如 `pipeline::run_pipeline_core` 的步骤 6/9, 要把包围盒交给
-    /// `LlmProvider` / `PhysicsProvider`) 拿不到包围盒。本方法是那条只读路径。
-    ///
-    /// 代价是每次 O(V)。对一个包围盒而言这与 [`Mesh::aabb`] 首次计算同阶, 且
-    /// 管线里只在接了 provider 时才调用, 不进入纯几何热路径。
-    ///
-    /// **顶点非空由构造保证** ([`Mesh::new`] 对空顶点列表返回 `UAI-E-1002`),
-    /// 因此返回值恒有限, 不会产出 `±inf` 包围盒。
-    pub fn bounds(&self) -> Aabb {
+    /// 计算并缓存 AABB
+    #[instrument(skip(self), fields(vertex_count = self.vertices.len()))]
+    pub fn aabb(&mut self) -> Aabb {
+        if let Some(cached) = self.aabb {
+            return cached;
+        }
         let mut min = Vec3::new(f32::INFINITY, f32::INFINITY, f32::INFINITY);
         let mut max = Vec3::new(f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
         for v in &self.vertices {
@@ -298,16 +316,7 @@ impl Mesh {
                 max[i] = max[i].max(v[i]);
             }
         }
-        Aabb::new(min, max)
-    }
-
-    /// 计算并缓存 AABB
-    #[instrument(skip(self), fields(vertex_count = self.vertices.len()))]
-    pub fn aabb(&mut self) -> Aabb {
-        if let Some(cached) = self.aabb {
-            return cached;
-        }
-        let aabb = self.bounds();
+        let aabb = Aabb::new(min, max);
         debug!(?aabb, "computed AABB");
         self.aabb = Some(aabb);
         aabb
@@ -482,7 +491,7 @@ impl Mesh {
                             })
                     };
                     // 扇形三角化: 以 indices[0] 为扇心, 逐个 (i, i+1) 铺开。
-                    // 3 顶点时恰好退化为 1 个三角形 (行为与旧版一致);
+                    // 3 顶点时恰好退化为 1 个三角形 (行为与"仅支持三角面"时一致);
                     // 凹面可能产生劣质三角形, 故扇形法只作 PoC 兜底 (见模块文档)。
                     let v0 = lookup(indices[0])?;
                     for pair in indices[1..].windows(2) {
@@ -491,9 +500,13 @@ impl Mesh {
                         triangles.push(Triangle::new(v0, v1, v2));
                     }
                 }
-                // vt/vn/g/s/o/mtllib/usemtl 等非几何行: 有内容也一律忽略,
-                // 没有内容的行同样什么都不做 —— 两者行为相同, 合并成一个分支。
-                Some(_) | None => {}
+                // 忽略 vt/vn/g/s/o/mtllib/usemtl 等非几何行。
+                //
+                // 本分支的 `_` 同时覆盖 `Some(<非几何关键字>)` 与 `None`（行首
+                // 没有关键字）两种情况, 与 dev 分支的显式写法
+                // `Some(_) | None => {}` **语义完全等价** —— 两者都是
+                // "什么都不做", 不产生顶点 / 三角面, 也不报错。
+                _ => {}
             }
         }
 
@@ -510,10 +523,25 @@ impl Mesh {
 mod tests {
     use super::*;
     use crate::ErrorCategory;
+    use std::path::Path;
+
+    /// 测试资产路径（**不依赖当前工作目录**）
+    ///
+    /// 夹具统一存放在仓库根的 `tests/fixtures/`（测试资产集中一处，不进产品代码），
+    /// 但**相对路径 `"../tests/..."` 依赖 CWD**——`cargo test` 在别的目录
+    /// （或 IDE 手动跑单测）会解析到错误位置。改用编译期已知的
+    /// `CARGO_MANIFEST_DIR` 锚定，与运行目录无关。
+    fn fixture(name: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("tests")
+            .join("fixtures")
+            .join(name)
+    }
 
     #[test]
     fn test_parse_obj_cube() {
-        let input = MeshInput::from_file("../tests/fixtures/cube.obj").unwrap();
+        let input = MeshInput::from_file(fixture("cube.obj")).unwrap();
         let mesh = Mesh::parse(&input).unwrap();
         assert_eq!(mesh.vertex_count(), 8);
         assert_eq!(mesh.triangle_count(), 12);
@@ -521,7 +549,7 @@ mod tests {
 
     #[test]
     fn test_parse_obj_tetrahedron() {
-        let input = MeshInput::from_file("../tests/fixtures/tetrahedron.obj").unwrap();
+        let input = MeshInput::from_file(fixture("tetrahedron.obj")).unwrap();
         let mesh = Mesh::parse(&input).unwrap();
         assert_eq!(mesh.vertex_count(), 4);
         assert_eq!(mesh.triangle_count(), 4);
@@ -529,7 +557,7 @@ mod tests {
 
     #[test]
     fn test_parse_obj_file_not_found() {
-        let input = MeshInput::from_file("../tests/fixtures/nonexistent.obj").unwrap();
+        let input = MeshInput::from_file(fixture("nonexistent.obj")).unwrap();
         let err = Mesh::parse(&input).unwrap_err();
         assert!(matches!(err, UaiError::FileNotFound { .. }));
         assert_eq!(err.code(), "UAI-E-4001");
@@ -554,10 +582,10 @@ mod tests {
     /// 基线行为: `parse_obj` 只接受恰好 3 顶点的 `f` 语句, 因此真实建模
     /// 软件导出的四边形 OBJ **整个文件加载失败**。本用例锁定扇形三角化:
     /// `quad_cube.obj` 只有 6 个四边形面, 必须解析出 8 顶点 / 12 三角面,
-    /// 且与全三角化的 `cube.obj` 面积、体积一致。
+    /// 且表面积与全三角化的 `cube.obj` 一致。
     #[test]
     fn test_parse_obj_quad_faces_are_fan_triangulated() {
-        let input = MeshInput::from_file("../tests/fixtures/edge_cases/quad_cube.obj")
+        let input = MeshInput::from_file(fixture("edge_cases/quad_cube.obj"))
             .expect("quad_cube.obj must be present");
         let quads = Mesh::parse(&input).expect("quad faces must parse, not error out");
 
@@ -565,17 +593,12 @@ mod tests {
         assert_eq!(quads.vertex_count(), 8);
         assert_eq!(quads.triangle_count(), 12);
 
-        // 与全三角化的 cube.obj 逐项对比: 面积与体积必须一致
+        // 与全三角化的 cube.obj 逐项对比: 表面积必须一致
         let tri_input =
-            MeshInput::from_file("../tests/fixtures/cube.obj").expect("cube.obj must be present");
+            MeshInput::from_file(fixture("cube.obj")).expect("cube.obj must be present");
         let tri = Mesh::parse(&tri_input).expect("cube.obj must parse");
 
-        let area_of = |m: &Mesh| {
-            m.triangles
-                .iter()
-                .map(crate::mesh::Triangle::area)
-                .sum::<f32>()
-        };
+        let area_of = |m: &Mesh| m.triangles.iter().map(Triangle::area).sum::<f32>();
         assert!(
             (area_of(&quads) - 6.0).abs() < 1e-4,
             "quad cube surface area should be 6.0, got {}",
@@ -629,9 +652,41 @@ mod tests {
         );
     }
 
+    /// 非几何行 (vt/vn/g/s/o/mtllib/usemtl) 必须被忽略, 且不得影响几何行解析
+    ///
+    /// 该分支在 main 里写作 `_ => {}`, 覆盖 `Some(<非几何关键字>)` 与 `None`
+    /// 两种情况, 与 dev 的显式写法 `Some(_) | None => {}` 语义等价。本用例把
+    /// "等价即"忽略"这件事钉住: 非几何行既不产生顶点 / 三角面, 也不报错。
+    #[test]
+    fn test_parse_obj_ignores_non_geometry_lines() {
+        let input = MeshInput {
+            source: MeshSource::Bytes(
+                b"# comment\n\
+                  mtllib scene.mtl\n\
+                  o cube\n\
+                  usemtl material\n\
+                  g group\n\
+                  s 1\n\
+                  v 0 0 0\n\
+                  vt 0 0\n\
+                  vn 0 0 1\n\
+                  v 1 0 0\n\
+                  v 0 1 0\n\
+                  f 1/1/1 2/2/1 3/3/1\n"
+                    .to_vec(),
+            ),
+            format: MeshFormat::OBJ,
+            coord_system: CoordSystem::YUpZForwardRH,
+            length_unit: LengthUnit::Meter,
+        };
+        let mesh = Mesh::parse(&input).expect("non-geometry lines must be ignored");
+        assert_eq!(mesh.vertex_count(), 3);
+        assert_eq!(mesh.triangle_count(), 1);
+    }
+
     #[test]
     fn test_aabb_cube() {
-        let input = MeshInput::from_file("../tests/fixtures/cube.obj").unwrap();
+        let input = MeshInput::from_file(fixture("cube.obj")).unwrap();
         let mut mesh = Mesh::parse(&input).unwrap();
         let aabb = mesh.aabb();
         // cube 顶点都在 [-0.5, 0.5]
@@ -688,7 +743,7 @@ mod tests {
 
     #[test]
     fn test_mesh_validate_cube_clean() {
-        let input = MeshInput::from_file("../tests/fixtures/cube.obj").unwrap();
+        let input = MeshInput::from_file(fixture("cube.obj")).unwrap();
         let mesh = Mesh::parse(&input).unwrap();
         let warnings = mesh.validate();
         // 干净的 cube 应该没有警告 (顶点有重复因 [-0.5,-0.5,-0.5] 等唯一)
@@ -697,7 +752,7 @@ mod tests {
 
     #[test]
     fn test_filter_degenerate() {
-        let input = MeshInput::from_file("../tests/fixtures/cube.obj").unwrap();
+        let input = MeshInput::from_file(fixture("cube.obj")).unwrap();
         let mesh = Mesh::parse(&input).unwrap();
         let filtered = mesh.filter_degenerate(1e-12).unwrap();
         // cube 没有退化三角面
@@ -717,7 +772,7 @@ mod tests {
     /// 仍可作为最小 happy-path 等价验证 (`vertex_count` + `triangle_count` + name 字段)
     #[test]
     fn test_case_001_obj_parse_happy_path() {
-        let input = MeshInput::from_file("../tests/fixtures/cube.obj").unwrap();
+        let input = MeshInput::from_file(fixture("cube.obj")).unwrap();
         let mesh = Mesh::parse(&input).expect("cube.obj must parse");
         assert_eq!(mesh.vertex_count(), 8);
         assert_eq!(mesh.triangle_count(), 12);
@@ -760,7 +815,7 @@ mod tests {
         assert_eq!(MeshFormat::from_extension("png"), None);
         assert_eq!(MeshFormat::from_extension("jpg"), None);
         // 2) MeshInput::from_file 链路返回 InvalidMeshFormat
-        let err = MeshInput::from_file("../tests/fixtures/dummy.png").unwrap_err();
+        let err = MeshInput::from_file(fixture("dummy.png")).unwrap_err();
         assert!(matches!(err, UaiError::InvalidMeshFormat { .. }));
         assert_eq!(err.code(), "UAI-E-1001");
     }
@@ -774,7 +829,7 @@ mod tests {
     #[test]
     fn test_case_004_module_skeleton_non_manifold() {
         // (1) validate API 形状: 接受 &self → Vec<MeshWarning>
-        let input = MeshInput::from_file("../tests/fixtures/cube.obj").unwrap();
+        let input = MeshInput::from_file(fixture("cube.obj")).unwrap();
         let mesh = Mesh::parse(&input).unwrap();
         let _warnings: Vec<MeshWarning> = mesh.validate();
         // (2) 未来 IngestError::IntegrityViolation 对应的 UaiError 变体可枚举
@@ -825,7 +880,7 @@ mod tests {
     /// 干净 mesh 通过 validate (等价 "孤立顶点 = 0 → 无警告" 负向断言)
     #[test]
     fn test_case_006_module_skeleton_isolated_vertex() {
-        let input = MeshInput::from_file("../tests/fixtures/cube.obj").unwrap();
+        let input = MeshInput::from_file(fixture("cube.obj")).unwrap();
         let mesh = Mesh::parse(&input).unwrap();
         let warnings = mesh.validate();
         // cube 顶点全部被引用, 无孤立 → 现有 validate 应无警告
@@ -845,8 +900,9 @@ mod tests {
     #[test]
     fn test_case_007_module_skeleton_size_limit() {
         // (1) 大规模 mesh 构造应可成功 (5000 顶点, PoC 上限内)
-        let vertices: Vec<Vec3> = (0..100)
-            .map(|i| Vec3::new(i as f32 * 0.01, 0.0, 0.0))
+        let vertices: Vec<Vec3> = (0..100u16)
+            .map(|i| f32::from(i) * 0.01)
+            .map(|x| Vec3::new(x, 0.0, 0.0))
             .collect();
         let triangles: Vec<Triangle> = (0..99)
             .map(|i| Triangle::new(vertices[i], vertices[i + 1], vertices[0]))
@@ -854,9 +910,10 @@ mod tests {
         let mesh = Mesh::new(vertices, triangles);
         assert!(mesh.is_ok(), "100v/99t mesh should construct");
         // (2) 三个 MeshWarning 变体必须两两可区分。原先这里写的是
-        // `let _warning_placeholder = ...` —— 一行只为让 lint 安静的空代码,
-        // 什么都没验。换成真实断言: 下游要按 warning 做去重/过滤, 若两个不同
-        // 告警意外比较相等 (例如 V1+ 新增变体时把字段抄错), 其中一个会被吞掉。
+        // `let _ = MeshWarning::NonFiniteCoordinate { vertex_index: 0 };` ——
+        // 一行只为让 lint 安静的空代码, 什么都没验。换成真实断言: 下游要按
+        // warning 做去重/过滤, 若两个不同告警意外比较相等 (例如 V1+ 新增变体时
+        // 把字段抄错), 其中一个会被吞掉。
         let warnings = [
             MeshWarning::DegenerateTriangle {
                 index: 0,

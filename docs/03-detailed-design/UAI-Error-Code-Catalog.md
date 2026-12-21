@@ -89,6 +89,8 @@
 | **Provider** | `UAI-E-3xxx` | Provider 调用 / 切换 |
 | **IO** | `UAI-E-4xxx` | 文件 / 网络 IO |
 | **Config** | `UAI-E-5xxx` | 配置 / 参数 |
+| **DSL** | `UAI-E-6xxx` | Structural DSL 解析 / 语义校验 / 编译 |
+| **Learning** | `UAI-E-7xxx` | 人工修正录入 / 规律挖掘 |
 | **Internal** | `UAI-E-9xxx` | 内部断言 / panic 兜底 |
 
 ---
@@ -159,8 +161,34 @@
 | `UAI-E-5003` | `ConfigFileNotFound` | Warning | 配置文件不存在 | 使用默认值, 记录 |
 | `UAI-E-5010` | `UnsupportedProvider` | Error | Provider 配置不支持 | 终止处理, 列出支持列表 |
 | `UAI-E-5020` | `SeedMissing` | Warning | 随机种子未设置 | 使用默认 `0xDEADBEEF` |
+| `UAI-E-5021` | `ConfigParseError` | Error | 配置文件解析失败 (YAML 语法错误或**未知字段**) | 终止处理, 显示字段名 |
+### 6.6 DSL (6xxx)
 
-### 6.6 Internal (9xxx)
+> 本段为 2026-12-03 对抗审查第 7 轮**新增**（原目录缺 DSL / 编译类错误码，
+> 导致 `UAI-DD-DSL-006` 要求的「语法错误与语义错误须有不同错误码」无处落地）。
+
+| 错误码 | 名称 | 严重度 | 描述 | 恢复策略 |
+|---|---|---|---|---|
+| `UAI-E-6001` | `DslSyntaxError` | Error | DSL **语法**错误（未知关键字 / 缺 `}` / 非法 role 值 / 非法标识符） | 终止该候选假设的编译, 降级或换下一候选 |
+| `UAI-E-6002` | `DslSemanticError` | Error | DSL **语义**错误（PART 无 SEGMENT / JOINT 无相邻 SEGMENT / 名称重复） | 同上 |
+| `UAI-E-6010` | `RigCompileFailed` | Error | **Rig 编译子阶段**失败（`UAI-DD-MOD-008` 四段式：引用无效 / 缺 `source_rule_refs` 等），携带 `stage` 与 `dsl_fragment_ref` | 终止本次编译, 不产出部分 Rig; 换下一候选或回退规则驱动 |
+
+> **语义边界**：`6001` = 结构不合法；`6002` = 结构合法但违反约束。二者**必须**可区分
+> （`UAI-DD-DSL-006`）。
+> `6010` 与前两者**再区分一层**：DSL **文本合法**（已通过 `6001` / `6002`），
+> 失败发生在**编译子阶段**（`UAI-DD-MOD-008` §2.8 的 `CompileError{stage, reason, dsl_fragment_ref}`）。
+> 三码互不相同，调用方据此区分「文本不合法」与「编译阶段失败」。
+
+### 6.7 Learning (7xxx)
+
+> 本段为 2026-12-03 对抗审查第 7 轮**新增**（人工修正与规律挖掘原无错误码落点）。
+
+| 错误码 | 名称 | 严重度 | 描述 | 恢复策略 |
+|---|---|---|---|---|
+| `UAI-E-7001` | `InvalidCorrection` | Error | 人工修正记录非法（快照 / 修正值 / 目标为空、physics score 越界或非有限、已接受但无原因标签） | 拒绝该条修正, 不写入 Experience Graph |
+| `UAI-E-7002` | `PatternVersionConflict` | Error | 模式版本冲突（乐观锁失败） | 重新读取模式后重试 |
+
+### 6.8 Internal (9xxx)
 
 | 错误码 | 名称 | 严重度 | 描述 | 恢复策略 |
 |---|---|---|---|---|
@@ -169,6 +197,36 @@
 | `UAI-E-9003` | `NumericalInstability` | Warning | 数值不稳定 (SVD/求逆) | 降级 / 重试 / 跳过 |
 | `UAI-E-9004` | `MemoryAllocation` | Error | 内存分配失败 | 终止处理 |
 | `UAI-E-9999` | `Unknown` | Error | 未知错误 | panic + report bug |
+
+### 6.9 実装状態（登记 ≠ 实装）
+
+> **本节是本目录的关键防误读条款**。
+> 上表是**全集**（含 V1+ 才落地的码）；`uai-core/src/error.rs` 的 `UaiError`
+> 只包含**代码中真实存在**的变体。二者差集必须显式登记，
+> 不得把「目录已登记」读作「代码已实装」。
+>
+> 核查命令（2026-12-03 实测）:
+> `Select-String -Path uai-core/src/error.rs -Pattern '"UAI-E-\d+"'`
+>
+> 复核命令（2026-12-16 实测，按 `code()` 分支机械计数，避免 `\{` 形态漏计）:
+> `[regex]::Matches(([System.IO.File]::ReadAllText('uai-core/src/error.rs')), '=>\s*"UAI-E-(\d{4})"').Count` → **27**（互异码同为 27）
+>
+> **三行互斥，合计 = 目录全集 51 码**（2026-12-16 实测复核；第 13 轮新增 `6010` 后全集由 50 增至 51）：
+> `uai-core/src/error.rs` 的 `code()` 分支 **27** 条 ⇔ 27 个错误码（1:1）；
+> 基础设施层 **0** 码（第 11 轮 B-22 已全部汇入 `UaiError`）；其余 **24** 码仅登记未实装。
+> `5001` / `5021` 只出现在「已实装」行，**不得**在「未实装」行或「基础设施层」行重复登记。
+
+| 状态 | 错误码 | 说明 |
+|---|---|---|
+| **已实装**（27） | `1001` `1002` `1003` `1004` `1021` `2030` `2010` `2012` `2020` `3001` `3010` `3011` `3012` `3020` `3021` `3031` `4001` `4003` `5001` `5021` `6001` `6002` `6010` `7001` `7002` `9001` `9003` | `uai-core/src/error.rs` 有对应变体 + `code()` + `category()` + UT |
+| **目录已登记，代码未实装（V1+）**（24） | `1005` `1010` `1020` `2001` `2002` `2003` `2011` `2021` `2022` `2023` `3002` `3030` `3040` `3041` `4002` `4004` `4010` `5002` `5003` `5010` `5020` `9002` `9004` `9999` | 目录保留登记；触发它们的代码路径尚未落地 |
+| **基础设施层实现**（0） | — | 原 `5001` / `5021`（`uai-mock-providers` 的 `MockConfigError`）已于第 11 轮 B-22 经 `From<MockConfigError> for UaiError` 汇入 `UaiError`，本行归零 |
+
+> **原「未汇入 `UaiError` 的已知缺口」已闭环**（B-22）：`MockConfigError` 现经
+> `From<MockConfigError> for UaiError` 汇入统一错误通道，参与 `ErrorCategory::Config` 分类
+> （`UAI-Coding-Standards` §5.4「错误转换用 `From` 实现」）。
+> 该 `From` 落在 `uai-mock-providers` 而非 `uai-core`：`MockConfigError` 是该 crate 的本地类型，
+> 孤儿规则不允许在 `uai-core` 为它实现外部 trait；语义归属不变（配置错误仍由基础设施层产生）。
 
 ---
 
@@ -247,6 +305,21 @@ impl From<serde_json::Error> for UaiError {
 }
 ```
 
+> 基础设施层错误同样用 `From` 汇入（第 11 轮 B-22 实装，落在 `uai-mock-providers`，
+> 受孤儿规则约束）：
+>
+> ```rust
+> // uai-mock-providers/src/lib.rs
+> impl From<MockConfigError> for UaiError {
+>     fn from(e: MockConfigError) -> Self {
+>         match e {
+>             MockConfigError::ConfigParse { reason } => Self::ConfigParseError { reason },
+>             MockConfigError::MissingConfig { scenario_id } => Self::MissingConfig { scenario_id },
+>         }
+>     }
+> }
+> ```
+
 ---
 
 ## 8. 错误码到模块的映射
@@ -278,13 +351,33 @@ impl From<serde_json::Error> for UaiError {
 
 ## 10. 自评
 
-**完整性**: ✓ 30+ 错误码覆盖 6 大类
-**可扩展性**: ✓ 编号段预留 (1xxx / 2xxx / 3xxx / 4xxx / 5xxx / 9xxx)
+**完整性**: ✓ 30+ 错误码覆盖 8 大类（2026-12-03 新增 DSL 6xxx / Learning 7xxx）
+**可扩展性**: ✓ 编号段预留 (1xxx / 2xxx / 3xxx / 4xxx / 5xxx / 6xxx / 7xxx / 9xxx)
 **可操作性**: ✓ 每个错误码有严重度 + 恢复策略
-**下一步**: PoC 实施时按本目录创建 `UaiError` enum；任何新错误先登记
+**实装状态 (2026-12-16 第 13 轮 MOD-008)**: `UaiError` enum 位于 `uai-core/src/error.rs`，
+当前实装 **27 个变体**（对应 27 个错误码，1:1；详见 §6.9 実装状態）。
+本轮新增 `UAI-E-6010 RigCompileFailed`（`UAI-DD-MOD-008` 四段式编译子阶段失败，
+携带 `stage` / `reason` / `dsl_fragment_ref`），经
+`From<crate::rig_compiler::CompileError> for UaiError` 汇入统一错误通道，
+与 `6001` / `6002`（DSL 文本不合法）**严格区分**。
+上一轮（第 11 轮 B-22）新增 `UAI-E-5001 MissingConfig` 与 `UAI-E-5021 ConfigParseError` 两变体，
+并由「基础设施层实现」转为**已实装**（经 `From<MockConfigError> for UaiError` 汇入统一错误通道）。
+`ErrorCategory::Config` 自此不再是死枚举值。
+上一轮（第 9 轮 B-23）新增 `UAI-E-1021 JsonSchemaError`（请求字段级校验失败，`UAI-DD-MOD-013` / CASE-126），
+由「目录已登记未实装」转为已实装。
+v0.2 / v0.3 记录的「实装 9 个变体」**已过期**，且当时未登记
+「目录已登记 ≠ 代码已实装」这一关键区别 —— §6.9 为此设立。
+其余错误码按 §9 流程在实现时逐个补入。
 
 ## 11. 修订履历
 
 | 版本 | 日期 | 变更 | 作成者 |
 |---|---|---|---|
 | v0.1 | 2026-08-20 | 初版：30+ 错误码覆盖 6 大类 | Mavis |
+| v0.2 | 2026-10-24 | `UAI-E-2030 SkeletonGenerationFailed` 由「目录已登记 / 代码缺失」补齐为**已实装**（`uai-core/src/error.rs`）；§10 增记当前实装变体清单 | Mavis |
+| v0.3 | 2026-10-24 | 3xxx Provider 段（3010/3011/3012/3020/3021）与 5xxx `UAI-E-5021 ConfigParseError` **在代码中实装**（`uai-core/src/error.rs` + `uai-mock-providers`）；此前「UAI-E-1020 JsonParseError」被误用于 YAML 解析，已改用 5021 | Mavis |
+| v0.4 | 2026-12-03 | 对抗审查第 7 轮：① 新增 §6.6 DSL (6xxx: `6001` 语法 / `6002` 语义) 与 §6.7 Learning (7xxx: `7001` / `7002`) 两段 —— 原目录**没有 DSL / 编译 / 学习类错误码落点**，导致 `UAI-DD-DSL-006` 的「语法错误与语义错误须有不同错误码」无法落地；② 新增 §6.9「実装状態」表，显式登记**目录已登记 ≠ 代码已实装**（23 实装 / 25 目录已登记未实装 / 2 基础设施层实现，合计 = 目录全集 50 码，三行互斥）；③ 分类表 6 大类 → 8 大类；④ §10 实装数由「9 个变体」更正为 23 | Mavis |
+| v0.5 | 2026-12-03 | 复核修正：§6.9「目录已登记未实装」行原把 `5001` 与「基础设施层实现」行**重复登记**（导致该行 26 码、三行合计 51 ≠ 全集 50）；已移除 `5001` ⇒ 该行 25 码，三行合计 50。§10 实装数由「24 个变体」更正为 **23**（实测 `error.rs` 的 `code()` 分支 23 条，`PhysicsNaN` 是单元变体、易被 `\{` 形态的正则漏计） | Mavis |
+| v0.6 | 2026-12-11 | 第 9 轮 B-23：`UAI-E-1021 JsonSchemaError`（请求字段级校验失败）随 `UAI-DD-MOD-013` `RequestSchemaValidator` 实装，由「目录已登记未实装」转为**已实装**。§6.9 由 23 实装 / 25 未实装 / 2 基础设施层 ⇒ **24 / 24 / 2**，三行合计仍 = 全集 50（互斥不变）；§10 实装数 23 → 24。复核改用按 `code()` 分支的机械计数正则（实测 24 分支 / 24 互异码） | Mavis |
+| v0.7 | 2026-12-12 | 第 11 轮 B-22：`UAI-E-5001 MissingConfig` 与 `UAI-E-5021 ConfigParseError` 增为 `UaiError` 变体，并经 `From<MockConfigError> for UaiError`（落在 `uai-mock-providers`，孤儿规则）汇入统一错误通道；`ErrorCategory::Config` 由死枚举值转为有变体。§6.9 由 24 实装 / 24 未实装 / 2 基础设施层 ⇒ **26 / 24 / 0**，三行合计仍 = 全集 50（互斥不变）；「未汇入 `UaiError` 的已知缺口」段落随缺口闭环删除；§7.4 补基础设施层 `From` 示例；§10 实装数 24 → 26。机械计数实测 26 分支 / 26 互异码。**注**：v0.3 行称 5021 已在 `uai-core/src/error.rs` 实装，与 v0.6 §6.9 实测（此前仅存在于 `uai-mock-providers` 的 `MockConfigError`）不符，以本行为准 | Mavis |
+| v0.8 | 2026-12-16 | 第 13 轮 MOD-008：新增 `UAI-E-6010 RigCompileFailed`（Rig 编译子阶段失败，携带 `stage` / `reason` / `dsl_fragment_ref`），经 `From<crate::rig_compiler::CompileError> for UaiError` 汇入统一错误通道；§6.6 增行并写明与 `6001` / `6002` 的三层语义边界。§6.9 由 26 / 24 / 0 ⇒ **27 / 24 / 0**，**目录全集由 50 码增至 51 码**（新增即登记，未实装行不变，三行互斥）；§10 实装数 26 → 27。机械计数实测 27 分支 / 27 互异码 | Mavis |

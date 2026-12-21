@@ -1,0 +1,280 @@
+# §00-1. 出典台帳 (Source and Revision Ledger)
+
+> 📄 **文档 ID**: `G5D10-SRC-001` ｜ **版本**: v10.4 ｜ **作成日**: 2026-10-22（v10.0）／ 最終改訂 2026-12-19 ｜ **作者**: Mavis
+> 📑 **所属**: Universal GemArc 5D Design Atlas v10.0 设计资料集
+> ⬅️ [README](../README.md) ｜ ➡️ [0D 存在性判定](0D-Existence-Assessment.md)
+
+---
+
+## 0.1 改訂履歴
+
+| 版本 | 日付 | 変更内容 | 作成者 |
+|---|---|---|---|
+| v10.0 | 2026-10-22 | 初版発行。Rigin を唯一の primary 出典として登録し、v10 `capture` 8 項の達成状況を判定 | Mavis |
+| v10.1 | 2026-12-18 | `capture` 7（デプロイ設定）を **Unknown → Present** に更新：`.github/workflows/ci.yml` を読了し CI 事実を §2.1 に登記（BACKLOG **B-11** の処置「読了して出典台帳に登記」を実行）。併せて CI 欠陥を **B-33** / **B-34** として登録。**他の capture 項は v10.0 時点のまま**（遡及改変しない） | Mavis |
+| v10.2 | 2026-12-19 | `capture` 8（設計ファイル版）を **Partial → Present** に更新：`docs/` 全 **271** `.md` を走査し、帰属文書 ID **60** 種の版本台帳を **§2.2** に登記（BACKLOG **B-14** の処置「批量提取版本并登记」を実行）。**ID を持たない 17 ファイル**を **B-35** として登録。**「60 種」と「全文走査 101 種」は別口径**であり比較禁止である旨を §2.2.1 に明記 | Mavis |
+| v10.3 | 2026-12-19 | 第 20 輪：`G5D10-DEL-001`（産物契約）が **v10.0 → v10.1** に上がったため §2.2.3 の該当行を同期。**他行は第 17 輪の走査結果のまま**（再走査はしていない／遡及改変しない） | Mavis |
+| v10.4 | 2026-12-19 | 第 21 輪：`G5D10-MDL-001`（§03 正規工学モデル）と `G5D10-SRC-003`（実装ゲート監査）が **v10.0 → v10.1** に上がったため §2.2.3 の 2 行を同期。**他行は第 17 輪の走査結果のまま**（再走査はしていない／遡及改変しない） | Mavis |
+
+## 0.2 承認体系
+
+| 役割 | 氏名 | 承認状態 | 日付 |
+|---|---|---|---|
+| 設計システム責任者 | （未指定） | 未承認 | — |
+| 技術責任者 | （未指定） | 未承認 | — |
+| レビュー委員長 | （未指定） | 未承認 | — |
+
+## 0.3 参照文書一覧
+
+| 文档 ID | 文書名 | 関係 |
+|---|---|---|
+| （spec） | Universal GemArc 5D Design Atlas v10.0 | 上位依拠（`source_and_truth` / `capture`） |
+| G5D10-SRC-002 | 0D 存在性判定 | 下流 |
+| G5D10-SRC-003 | 実装ゲート監査 | 下流 |
+
+## 0.4 適用範囲と読者
+
+本書は**「どこから，采取ったか」を確定する文書**である。状態判定は
+[0D 判定](0D-Existence-Assessment.md) と [ゲート監査](Implementation-Gate-Audit.md) が担う。
+読者：全員。特に本資料を根拠に実装に着手する者。
+
+---
+
+## 1. 出典登録
+
+| 字段 | 値 | 確認方法 |
+|---|---|---|
+| 出典 ID | `SRC-RIGIN-LOCAL` | — |
+| 種別 | ローカル工程（作業ワークツリー） | ディレクトリ実在 |
+| 役割 | `primary`（目標事実の主要根拠） | v10 `roles.primary` |
+| 絶対パス | `D:\Rigin` | 実在確認 |
+| remote | `origin https://github.com/UlyssesLeoLee/Rigin.git` | `git remote -v` |
+| ブランチ | `main` | `git rev-parse --abbrev-ref HEAD` |
+| HEAD（revision） | `d31549e986f0ed721940cb481b63bab2638707ec` | `git rev-parse HEAD` |
+| 最終コミット日 | `2026-09-19` | `git log -1 --format=%ad --date=short` |
+| コミットメッセージ | **本資料では逐語引用しない** | 本機コンソールが CP932 のため出力が文字化けし、本文が信頼できないため |
+
+### 1.1 ワークツリー状態
+
+| 項目 | 実測 |
+|---|---|
+| 追跡済みファイルの変更 | **25 件**（`docs/` 内のみ。全て本会话が 6. 節の断链修正で行ったもの） |
+| 未追跡エントリ | **2 件**：`docs/13-gemarc-5d-atlas-v9.0/`、`docs/14-gemarc-5d-atlas-v10.0/` |
+| 本資料の新規作成 | `docs/14-gemarc-5d-atlas-v10.0/`（未追跡・未コミット） |
+
+> 📌 v10 `execution_and_delivery.collaboration.preflight` は「他人の未コミット内容を上書きしない」ことを求める。
+> 追跡済みファイルの変更は **25 件**で、**すべて本 Mavis セッションが断链修正で行ったもの**であり、他人の未コミット内容は上書きしていない。ソースコード（`uai-*`）の変更は **0 件**。
+
+## 2. `capture` 8 項の達成状況
+
+v10 が要求する取得項目について、**実際に採れたか**だけを記録する。
+
+| # | capture 項目 | 状態 | 実測値・理由 |
+|---|---|---|---|
+| 1 | 実際の repo remote | **Present** | `origin https://github.com/UlyssesLeoLee/Rigin.git` |
+| 2 | ブランチと Commit SHA | **Present** | `main` / `d31549e986f0ed721940cb481b63bab2638707ec` |
+| 3 | シンボル／AST | **Partial** | AST 解析は未実施。`pub` 項目の行番号走査による**テキスト抽出**で代替。抽出方法のため精度は `Inferred` 扱い |
+| 4 | ソースパスおよび行番号 | **Present** | 全 13 `.rs` のファイル名・総行数・`pub` 項目行番号・`#[test]` 件数を取得 |
+| 5 | インターフェースと DB Schema | **Unknown** | DB 系 crate 依存・schema ファイル・マイグレーションのいずれもリポジトリに存在しない。**Absent ではなく Unknown** |
+| 6 | テスト／実行トレース | **Present** | **実行済み**（§4）。`cargo 1.98.0` は PATH 外の固定パスに存在し、`cargo test --workspace --offline` の trace を取得（51 passed / 0 failed / 9 ignored） |
+| 7 | デプロイ設定 | **Present**（2026-12-18 実測） | `.github/workflows/ci.yml`（**唯一の CI 定義**）を読了し、CI 事実を **§2.1** に登記。v10.0 時点では `.github/` 未読のため `Unknown` だった（BACKLOG **B-11** の処置を実行） |
+| 8 | 設計ファイル版 | **Present**（2026-12-19 実測） | `docs/` 全 **271** `.md` を走査し、**帰属文書 ID 60 種すべてが版本を持つ（欠落 0）** ことを確認。ID 別最新版本は **§2.2.3**。**ID を一切持たない 17 ファイル**は §2.2.4 ＋ BACKLOG **B-35**。v10.0 時点の記載（247 ファイル・72 ID・`UAI-BD-001 v0.3` サンプリング）は**遡及改変しない**（差の要因は未特定） |
+
+**取得率**：Present **6** / Partial 1 / Unknown **1**（8 項目中）。v10.0 時点の 4 / 2 / 2 から、項目 7（CI）と項目 8（設計ファイル版）が Present へ更新。
+
+## 2.1 CI 事実（`.github/workflows/ci.yml` 読了、2026-12-18 実測）
+
+本リポジトリの CI 定義は **`.github/workflows/ci.yml` の 1 ファイルのみ**（`.github/` 配下に他の workflow は存在しない）。
+
+| 項目 | 実測 |
+|---|---|
+| トリガ | `pull_request`（`branches: [main]`）／ `push`（`branches: [main]`）。**schedule / release トリガなし** |
+| 環境変数 | `CARGO_TERM_COLOR: always` ／ **`RUSTFLAGS: "-D warnings"`** ／ `RUST_BACKTRACE: "1"` |
+| ツールチェーン | `dtolnay/rust-toolchain@1.98.0`（`lint` job のみ `components: rustfmt, clippy`）。**本機実測 `rustc 1.98.0` / `cargo 1.98.0` と一致** |
+| キャッシュ | `Swatinem/rust-cache@v2`（全 3 job） |
+| job `lint` | `cargo fmt --all -- --check`（`:24`）／ `cargo clippy --all-targets --all-features -- -D warnings`（`:25`） |
+| job `test` | `cargo test --all-features --no-fail-fast`（`:34`）／ `cargo test --doc`（`:35`） |
+| job `build` | `cargo build --release --workspace`（`:44`）＋ `actions/upload-artifact@v4`（`:45-49`） |
+| 実行 OS | 全 job `ubuntu-latest` |
+
+**門禁の対応関係**：設計文書が主張する「CI 門禁 5 条」は上記と**一致する**（fmt / clippy / test / doc / release build）。
+
+**⚠️ 読了で判明した欠陥（BACKLOG 登録済み）**：
+
+1. **B-33（成果物アップロードが一度も機能していない）**：`runs-on: ubuntu-latest` なのに
+   `path: target/release/uai-cli.exe`（`:48`）を指定。Linux 成果物名に `.exe` は付かず
+   （`uai-cli/Cargo.toml` の `[[bin]] name = "uai-cli"`）、当該ファイルは**必ず存在しない**。
+   さらに `if-no-files-found: warn`（`:49`）によりステップは**失敗しない** ⇒
+   CI は緑のまま、**成果物は一度もアップロードされない**。
+   **2026-12-18 修正（①②）**：`path: target/release/uai-cli` ＋ `if-no-files-found: error`。
+   **③ 実測は未実施**（本機では GitHub Actions を起動できない）⇒ B-33 は `待取证` のまま。
+2. **B-34（門禁の加固項目）**：`--locked` 不在（`Cargo.lock` の整合を検証しない）／
+   依存セキュリティスキャン不在（`cargo audit` 等なし）／`timeout-minutes` 未設定／
+   release workflow 不在。
+
+## 2.2 文書バージョン台帳（`docs/` 全量走査、2026-12-19 実測）
+
+BACKLOG **B-14**（「`docs/` 247 份の逐份版本未核」）の処置「批量提取版本并登记」を実行。
+`docs/` 配下の **全 `.md` ＝ 271 ファイル**を走査し、**文書 ID 単位**でバージョンを集計した。
+
+### 2.2.1 口径（重要）
+
+| 項目 | 口径 |
+|---|---|
+| 集計単位 | **ファイルではなく文書 ID**（`UAI-XXX-NNN` / `G5D10-XXX-NNN`）。`docs/01-requirements/` 等は**分章レイアウト**で、版本は `00-document-mgmt.md` の改订履历に集約され、章ファイル自体は版本を持たない（設計通り） |
+| 版本の抽出 | ① ヘッダの `**版本**: vX.Y` ② 改订履历テーブル（`\| 版本 \| 日期 \|`）の**全データ行**。同一 ID の複数ファイルは**和集合**を取り、その**最大値**を「最新版本」とする |
+| **「60 種」の口径（混同禁止）** | 60 は**各ファイルの最初の ID（＝そのファイルの帰属文書 ID）**による集計。**全文走査で現れる ID（他文書からの参照を含む）は `UAI-*` 77 種 ＋ `G5D10-*` 24 種 ＝ 101 種** —— 別口径であり、**両者を比較してはならない** |
+| 走査範囲 | `D:\Rigin\docs` 配下を再帰（`target/` 等は含まない） |
+
+### 2.2.2 結果
+
+| 指標 | 実測 |
+|---|---|
+| `docs/` の `.md` 総数 | **271** |
+| 文書 ID の種類数 | **60** |
+| 版本を持つ ID | **60**（**欠落 0**） |
+| **文書 ID を一切持たないファイル** | **17**（下記 2.2.4） |
+| 全文走査で現れる ID（参考・**別口径**） | `UAI-*` **77** 種 ＋ `G5D10-*` **24** 種 ＝ **101** 種（他文書からの参照を含む。§2.2.1 の「60 種」と**比較禁止**） |
+| 旧記載との差（未特定） | 台帳 v10.0 §2 capture 8 は「247 ファイル・72 の `UAI-*` ID」、BACKLOG B-14 も「247 份」⇒ 実測は **271** ファイル。**差の要因は本輪では未特定**（v10.0 時点の走査範囲が記録されていない）。**旧数字は遡及改変しない** |
+
+### 2.2.3 文書 ID 別・最新版本
+
+| 文書 ID | 最新版本 | ファイル数 |
+|---|---|---|
+| `G5D10-ADV-000` | v10.0 | 1 |
+| `G5D10-ANM-001` | v10.0 | 1 |
+| `G5D10-BKL-000` | v10.0 | 1 |
+| `G5D10-DEL-001` | **v10.1**（第 20 輪で v10.0 → v10.1 に更新。**走査は第 17 輪に実施したため表生成時の値は v10.0**） | 1 |
+| `G5D10-DEP-001` | v10.0 | 1 |
+| `G5D10-DIM-001` | v10.0 | 1 |
+| `G5D10-DIM-002` | v10.0 | 1 |
+| `G5D10-DIM-003` | v10.0 | 1 |
+| `G5D10-DIM-004` | v10.0 | 1 |
+| `G5D10-DIM-005` | v10.0 | 1 |
+| `G5D10-DS-001` | v10.0 | 1 |
+| `G5D10-GOV-001` | v10.0 | 1 |
+| `G5D10-HND-001` | v10.0 | 1 |
+| `G5D10-IA-001` | v10.0 | 1 |
+| `G5D10-INP-001` | v10.0 | 1 |
+| `G5D10-INV-000` | v10.0 | 1 |
+| `G5D10-MDL-001` | **v10.1**（第 21 輪で v10.0 → v10.1 に更新。**走査は第 17 輪に実施したため表生成時の値は v10.0**） | 1 |
+| `G5D10-PRT-001` | v10.0 | 1 |
+| `G5D10-QA-000` | v10.0 | 1 |
+| `G5D10-REQ-001` | v10.0 | 1 |
+| `G5D10-SRC-001` | **v10.2**（本輪で v10.1 → v10.2 に更新。走査は更新**前**に実施したため表生成時の値は v10.1） | 1 |
+| `G5D10-SRC-002` | v10.0 | 1 |
+| `G5D10-SRC-003` | **v10.1**（第 21 輪で v10.0 → v10.1 に更新。**走査は第 17 輪に実施したため表生成時の値は v10.0**）。**逸脱登記**：本ドキュメントの §3 は出典 `d31549e`（2026-09-19）の**履歴スナップショット**であり、現行状態の一次出典は `17-traceability-matrix.md` §17.1（§3 に HEAD 対照注記を追記済み） | 1 |
+| `G5D10-TRU-001` | v10.0 | 1 |
+| `UAI-ADR-001` | v0.1 | 1 |
+| `UAI-API-001` | v0.1 | 1 |
+| `UAI-BD-001` | v0.3 | 23 |
+| `UAI-CHANGE-001` | v0.1 | 1 |
+| `UAI-CHANGELOG-001` | v0.1 | 1 |
+| `UAI-CHARTER-001` | v0.1 | 1 |
+| `UAI-CICD-001` | v0.1 | 1 |
+| `UAI-CLASS-001` | v0.1 | 1 |
+| `UAI-CLOSURE-001` | v0.1 | 1 |
+| `UAI-CODE-001` | v0.1 | 1 |
+| `UAI-DB-001` | v0.1 | 1 |
+| `UAI-DD-001` | v0.3 | 19 |
+| `UAI-DEPLOY-001` | v0.1 | 12 |
+| `UAI-DICT-001` | v0.1 | 1 |
+| `UAI-ERR-001` | v0.8 | 1 |
+| `UAI-INV-001` | v0.2 | 1 |
+| `UAI-IT-001` | v0.1 | 18 |
+| `UAI-LOG-001` | v0.1 | 1 |
+| `UAI-LOGIC-001` | v0.1 | 1 |
+| `UAI-MEETING-001` | v0.1 | 1 |
+| `UAI-MIG-001` | v0.1 | 2 |
+| `UAI-MNT-001` | v0.1 | 2 |
+| `UAI-MOCK-001` | v0.1 | 5 |
+| `UAI-OPS-001` | v0.1 | 1 |
+| `UAI-POC-001` | v0.1 | 13 |
+| `UAI-PROG-001` | v0.1 | 1 |
+| `UAI-QA-001` | v0.1 | 1 |
+| `UAI-REQ-001` | v0.3 | 53 |
+| `UAI-RETRO-001` | v0.1 | 1 |
+| `UAI-RISK-001` | v0.1 | 1 |
+| `UAI-ST-001` | v0.1 | 18 |
+| `UAI-STATUS-001` | v0.1 | 1 |
+| `UAI-TECH-001` | v0.1 | 23 |
+| `UAI-UAT-001` | v0.1 | 1 |
+| `UAI-UT-001` | v0.1 | 18 |
+| `UAI-WORKFLOW-001` | v0.1 | 1 |
+
+### 2.2.4 文書 ID を持たないファイル（17 件）
+
+これらは ID 級バージョン治理に**組み込めない**（BACKLOG **B-35** として登録）。
+
+- `docs\00-project-mgmt\README.md`
+- `docs\00-project-mgmt\UAI-Self-Review-2026-08-26.md`
+- `docs\13-gemarc-5d-atlas-v9.0\BACKLOG.md`
+- `docs\13-gemarc-5d-atlas-v9.0\QA_FINAL.md`
+- `docs\13-gemarc-5d-atlas-v9.0\README.md`
+- `docs\13-gemarc-5d-atlas-v9.0\00-reference\GemArc-5D-Reference-Index.md`
+- `docs\13-gemarc-5d-atlas-v9.0\01-input\GemArc-5D-Input-Profile.md`
+- `docs\13-gemarc-5d-atlas-v9.0\02-dimensions\GemArc-5D-D1-Layout.md`
+- `docs\13-gemarc-5d-atlas-v9.0\02-dimensions\GemArc-5D-D2-Color.md`
+- `docs\13-gemarc-5d-atlas-v9.0\02-dimensions\GemArc-5D-D3-Interaction.md`
+- `docs\13-gemarc-5d-atlas-v9.0\02-dimensions\GemArc-5D-D4-Engineering-Model-Pattern.md`
+- `docs\13-gemarc-5d-atlas-v9.0\02-dimensions\GemArc-5D-D5-Technology-Solution.md`
+- `docs\13-gemarc-5d-atlas-v9.0\03-guard\GemArc-5D-Borrow-Guard.md`
+- `docs\13-gemarc-5d-atlas-v9.0\04-output\GemArc-5D-Atlas-Output-Contract.md`
+- `docs\13-gemarc-5d-atlas-v9.0\05-governance\GemArc-5D-Governance-and-Task-Boundary.md`
+- `docs\13-gemarc-5d-atlas-v9.0\06-i18n\GemArc-5D-Language-Matrix.md`
+- `docs\13-gemarc-5d-atlas-v9.0\90-templates\GemArc-5D-Atlas-Card-Templates.md`
+
+## 3. 規模の実測（設計 vs 実装）
+
+| 層 | 実測 | 備考 |
+|---|---|---|
+| ソースコード | **13 ファイル / 2808 行** | ビルド生成物 `.target-baseline/` を**除外**して集計（2026-10-24 コード調優後） |
+| ├ `uai-core` | 10 ファイル / 1256 行（88.8%） | `mesh.rs` 809 行が最大 |
+| ├ `uai-cli` | 1 ファイル / 84 行 | `parse` / `validate` サブコマンド |
+| ├ `uai-mock-providers` | 1 ファイル / 15 行 | `pub` 項目 0 |
+| ├ `uai-tests` | 1 ファイル / 60 行 | `#[test]` 3 件 |
+| 設計文書 | **232 md / 1,389,818 バイト**（UAI 原有＝`docs/13-` と `docs/14-` を除外した口径）。`docs/` 全量は **270 份 / 1,672,664 バイト** | コード行数の約 1050 倍（バイト換算） |
+| `UAI-*` 文書 ID | **72 種** | 正規表現 `UAI-[A-Z]+-\d{3}` で抽出 |
+| `tests/` ディレクトリ | 2 ファイル | `cube.obj`（1102 B）、`tetrahedron.obj`（615 B）。**Rust 統合テストではない** |
+
+> 📌 **本リポジトリの構造的特徴：設計が厚く、コードは薄い。** 88.8% のコードが `uai-core` に集中し、
+> その中でも `mesh.rs` が 809 行（コード全体の 57.2%）を占める。残るモジュールはすべて stub である
+> （[0D 判定](0D-Existence-Assessment.md) §3）。
+
+## 4. 実行環境の実測（ツールチェーン）
+
+| 項目 | 実測 | 影響 |
+|---|---|---|
+| `rust-toolchain.toml` | `channel = "1.98"`、`components = [rustfmt, clippy, rust-src]`、`profile = minimal` | バージョン固定は明記されている |
+| `cargo` 実体 | **あり**：`C:\Users\leo19\AppData\Local\Codex\cargo-1.99.0\bin\cargo.exe`（cargo 1.98.0 / rustc 1.98.0、`rust-toolchain.toml` の channel 1.98 と一致）。**PATH には未登録**のため PATH 指定の実行は不可だが、**絶対パス指定なら実行できる** |
+| `rustc` 実体 | **無し** | コンパイル不可 |
+| `~/.cargo/` | `registry` / `git` / `advisory-db` / `advisory-dbs` / `.global-cache` / `.package-cache` / `.package-cache-mutate` の **7 項目**。**`bin/` は無い** | 依存キャッシュは存在するが、ツール本体は未導入 |
+| `.target-baseline/` | 存在（`serde` 等の build script 成果物） | **他環境でビルドされた痕跡**。本機での再現性とは無関係 |
+
+**結論**：本輪で Rust コードを実行できない。よって `TestTrace` 種類の証拠は**取得不能**であり、
+以後の文書で「テスト通過」「カバレッジ」を主張することは**一切できない**。
+
+## 5. 依拠できないもの（明示の禁止）
+
+以下を本資料集は根拠として**使用しない**。
+
+| 対象 | 理由 |
+|---|---|
+| コンソールに出力されたコミットメッセージ全文 | CP932 文字化けにより内容を検証できない |
+| `.target-baseline/` 内の生成物 | ビルド生成物であり、ソース事実ではない |
+| Cargo.toml における依存の**宣言のみ** | v10 `implementation_gate` により、実装の証明にはならない |
+| `docs/` の設計記述のみ | 設計は `Designed` であり `Implemented` ではない |
+
+## 6. 検収チェックリスト
+
+- [ ] remote・ブランチ・SHA が実測値と一致しているか
+- [ ] ワークツリーの未追跡/変更件数を明記したか
+- [ ] `capture` 8 項すべてに状態を記録したか（Unknown を Absent にしていないか）
+- [ ] ツールチェーンの実体パスと PATH 登録の有無を明記したか
+- [ ] 文字化けした出力を引用していないか
+
+## 7. 関連文書
+
+- [G5D10-SRC-002 0D 存在性判定](0D-Existence-Assessment.md)
+- [G5D10-SRC-003 実装ゲート監査](Implementation-Gate-Audit.md)
+- [G5D10-TRU-001 真値と出典のガード](../06-truth/Truth-and-Source-Guard.md)

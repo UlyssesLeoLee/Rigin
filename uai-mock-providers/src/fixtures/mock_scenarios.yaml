@@ -1,0 +1,47 @@
+# Mock Provider 场景资产 (YAML)
+#
+# 依 UAI-MOCK-001 §C.1-§C.3 的字段级配置。
+# 本文件是**测试资产**：集中存放在 fixtures/ 目录，不进产品代码。
+#
+# 语义约定:
+# - 未知字段/未知 mode 一律**报错**(deny_unknown_fields)，不得静默忽略
+# - `preset_overall_pass` 缺省为 false（保守）——未声明即"未通过"
+# - `preset_self_confidence` 的作用域**仅限** `mode=unparsable_dsl`（合成候选的
+#   置信度）。`mode=normal` 以各候选自带的 `self_confidence` 为准，配置级值**不覆盖**
+#   ——把它挂在 normal 场景下就是**死配置**（代码路径根本读不到），而真正读它的
+#   unparsable 场景反而会退回 0.0 缺省值。
+scenarios:
+  normal:
+    mode: normal
+    preset_hypotheses:
+      # 预置 DSL 必须符合 UAI-DD-DSL-* 的 EBNF（STRUCTURE/PART/SEGMENT/JOINT），
+      # 且 PART 的 role 为必填属性（UAI-BD-DSL-002）。
+      - id: h1
+        dsl: "STRUCTURE main { PART part_0 { role: trunk SEGMENT seg_0 JOINT hinge } }"
+        self_confidence: 0.9
+        is_primary: true
+      - id: h2
+        dsl: "STRUCTURE alt { PART part_1 { role: appendage SEGMENT seg_1 JOINT ball } }"
+        self_confidence: 0.4
+        is_primary: false
+  timeout:
+    mode: timeout
+  unparsable:
+    mode: unparsable_dsl
+    # 唯一生效的场景：合成候选的置信度取此值。
+    preset_self_confidence: 0.8
+  physics_fail:
+    preset_penetration: true
+    preset_stretching_score: 0.9
+    preset_joint_instability_score: 0.1
+    preset_overall_pass: false
+  vector:
+    preset_candidates:
+      - reference: "ref-a"
+        score: 0.9
+      - reference: "ref-b"
+        score: 0.3
+  graph:
+    preset_matches:
+      - reference: "sub-1"
+        score: 0.8

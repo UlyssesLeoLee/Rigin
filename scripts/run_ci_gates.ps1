@@ -1,0 +1,107 @@
+# Runs the 5 CI gates locally, with CI semantics.
+#
+# 来源: 会话 mvs_ee916c19（对抗式审核功能完善度检查）在 2026-12-19 的取证书据脚本，
+# 原件在 E:\DevCache\rigin-gates.ps1；该会话因 compaction_failed 中断后，脚本未入库，
+# 由合并 dev 时收进仓内（scripts/）。相对原件的改动：仓库根、target 目录、门禁清单
+# 全部参数化，不再硬编码绝对路径。
+#
+# 用法:
+#   pwsh -File scripts/run_ci_gates.ps1
+#   pwsh -File scripts/run_ci_gates.ps1 -RepoRoot D:\rigin-wt\dev -TargetDir E:\DevCache\cargo\target-rigin-gates
+#
+# 门禁与 .github/workflows/ci.yml 对齐:
+#   1 fmt     -> cargo fmt --all -- --check
+#   2 clippy  -> cargo clippy --all-targets --all-features -- -D warnings
+#   3 test    -> cargo test --all-features --no-fail-fast
+#   4 doc     -> cargo test --doc
+#   5 release -> cargo build --release --workspace
+#
+# 本机约束（见 AGENTS.md §2）: cargo 不在 PATH 上, 需用 rustup toolchain 的绝对路径;
+# 全局 CARGO_TARGET_DIR 指向共享目录, 多 agent 并行时必须覆盖为 lane 私有目录;
+# 全部编译类命令必须带 `-j 1` —— 本机 31.8GB 内存, 实测空闲余量多次低于 6GB,
+# 默认并行度下 rustc 会以 0xc0000409 STATUS_STACK_BUFFER_OVERRUN 崩掉
+# (连 unicode-ident 这种平凡 crate 都会挂, 报错完全不指向真正原因)。
+
+param(
+    # 仓库根（默认取本脚本所在目录的上一级）
+    [string]$RepoRoot = (Split-Path -Parent $PSScriptRoot),
+    # 私有 target 目录（避免与他人 lane 抢同一把锁）
+    [string]$TargetDir = 'E:\DevCache\cargo\target-rigin-gates',
+    # cargo 可执行文件（默认取 PATH 上的 rustup proxy —— 它按仓库根
+    # rust-toolchain.toml 解析 toolchain，与 CI 的 1.98.0 一致；
+    # 直接调 toolchain 目录里的 cargo.exe 会绕过该 pin）
+    [string]$Cargo = '',
+    # 只跑指定门禁（默认全部 5 道）
+    [string[]]$Only = @()
+)
+
+$ErrorActionPreference = 'Continue'
+
+if ([string]::IsNullOrWhiteSpace($Cargo)) {
+    $cmd = Get-Command cargo -ErrorAction SilentlyContinue
+    if ($cmd) {
+        $Cargo = $cmd.Source
+    }
+    else {
+        $Cargo = 'C:\Users\leo19\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\cargo.exe'
+    }
+}
+
+if (-not (Test-Path $Cargo)) {
+    Write-Host "cargo 未找到: $Cargo" -ForegroundColor Red
+    Write-Host '可用工具链:' -ForegroundColor Yellow
+    Get-ChildItem 'C:\Users\leo19\.rustup\toolchains' -ErrorAction SilentlyContinue |
+        ForEach-Object { Write-Host "  $($_.Name)" }
+    exit 2
+}
+
+$env:CARGO_TARGET_DIR = $TargetDir
+$env:RUSTFLAGS = '-D warnings'
+$env:RUST_BACKTRACE = '1'
+
+Push-Location $RepoRoot
+try {
+    $head = (& git rev-parse HEAD).Trim()
+    $dirty = (& git status --porcelain | Measure-Object).Count
+    Write-Host "REPO=$RepoRoot"
+    Write-Host "HEAD=$head  dirty_entries=$dirty"
+    Write-Host "CARGO=$Cargo  TARGET_DIR=$TargetDir  RUSTFLAGS=$env:RUSTFLAGS"
+    Write-Host ("rustc: " + (& rustc --version))
+
+    $gates = @(
+        @{ Name = '1 fmt';     Args = @('fmt', '--all', '--', '--check') },
+        @{ Name = '2 clippy';  Args = @('clippy', '--all-targets', '--all-features', '-j', '1', '--', '-D', 'warnings') },
+        @{ Name = '3 test';    Args = @('test', '--all-features', '--no-fail-fast', '-j', '1') },
+        @{ Name = '4 doc';     Args = @('test', '--doc', '-j', '1') },
+        @{ Name = '5 release'; Args = @('build', '--release', '--workspace', '-j', '1') }
+    )
+
+    $results = @()
+    foreach ($g in $gates) {
+        if ($Only.Count -gt 0 -and ($Only -notcontains $g.Name)) { continue }
+        Write-Host ''
+        Write-Host "===== GATE $($g.Name) ====="
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        $out = & $Cargo @($g.Args) 2>&1
+        $code = $LASTEXITCODE
+        $sw.Stop()
+        $seconds = [math]::Round($sw.Elapsed.TotalSeconds, 1)
+        $out | Select-Object -Last 25 | ForEach-Object { Write-Host $_ }
+        Write-Host "EXIT=$code  SECONDS=$seconds"
+        $results += [pscustomobject]@{ Gate = $g.Name; Exit = $code; Seconds = $seconds }
+    }
+
+    Write-Host ''
+    Write-Host '===== RESULT TABLE ====='
+    $results | Format-Table -AutoSize | Out-String | Write-Host
+    $failed = @($results | Where-Object { $_.Exit -ne 0 })
+    if ($failed.Count -gt 0) {
+        Write-Host "FAILED GATES: $($failed.Count) / $($results.Count)"
+        exit 1
+    }
+    Write-Host "ALL GATES PASSED: $($results.Count) / $($results.Count)"
+    exit 0
+}
+finally {
+    Pop-Location
+}

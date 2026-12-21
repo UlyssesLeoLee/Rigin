@@ -16,10 +16,22 @@ name = "uai-cli"
 path = "src/main.rs"
 
 [dependencies]
+# 只依赖 uai-core（UAI-API-Reference:67「uai-cli 只依赖 uai-core」）。
+# uai-mock-providers 曾在 2026-10-24 之前被声明但零引用，已移除。
+#
+# `version` 必填：`cargo package` 会剥掉 `path` 并改从 crates.io 解析 ——
+# 只写 `path` 而不写 `version` 的**成员间**依赖会让 `cargo package` 直接失败
+# （见 dev `d52602c` fix(packaging): add version to inter-member path deps）。
+# 版本号与根 `Cargo.toml` 的 `[workspace.package] version = "0.1.0"` 对齐，
+# 写法与 `uai-mock-providers` / `uai-tests` 保持一致。
 uai-core = { path = "../uai-core", version = "0.1.0" }
-uai-mock-providers = { path = "../uai-mock-providers", version = "0.1.0" }
 
 clap = { workspace = true }
 anyhow = { workspace = true }
+# `rig --json` 需要序列化流水线产物（serde_json 已在 workspace 依赖树内，
+# 非新增外部 crate）。`serde` 同样已在依赖树内（uai-core 依赖它），
+# 此处只是让 CLI crate 直接使用 derive 宏。
+serde = { workspace = true }
+serde_json = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }

@@ -1,0 +1,1033 @@
+{
+  "structural": {
+    "name": "standard_human_arm",
+    "nodes": [
+      {
+        "id": 0,
+        "name": "shoulder",
+        "kind": "Part",
+        "role": "Hub",
+        "parent_part": null,
+        "source_rule_refs": [
+          "rule-hub"
+        ]
+      },
+      {
+        "id": 1,
+        "name": "clavicle",
+        "kind": "Segment",
+        "role": null,
+        "parent_part": "shoulder",
+        "source_rule_refs": [
+          "rule-chain"
+        ]
+      },
+      {
+        "id": 2,
+        "name": "scapula",
+        "kind": "Segment",
+        "role": null,
+        "parent_part": "shoulder",
+        "source_rule_refs": [
+          "rule-symmetry"
+        ]
+      },
+      {
+        "id": 3,
+        "name": "upper_arm",
+        "kind": "Part",
+        "role": "Appendage",
+        "parent_part": null,
+        "source_rule_refs": [
+          "rule-chain"
+        ]
+      },
+      {
+        "id": 4,
+        "name": "humerus",
+        "kind": "Segment",
+        "role": null,
+        "parent_part": "upper_arm",
+        "source_rule_refs": [
+          "rule-chain"
+        ]
+      },
+      {
+        "id": 5,
+        "name": "forearm",
+        "kind": "Part",
+        "role": "Appendage",
+        "parent_part": null,
+        "source_rule_refs": [
+          "rule-chain"
+        ]
+      },
+      {
+        "id": 6,
+        "name": "radius",
+        "kind": "Segment",
+        "role": null,
+        "parent_part": "forearm",
+        "source_rule_refs": [
+          "rule-symmetry"
+        ]
+      },
+      {
+        "id": 7,
+        "name": "ulna",
+        "kind": "Segment",
+        "role": null,
+        "parent_part": "forearm",
+        "source_rule_refs": [
+          "rule-symmetry"
+        ]
+      },
+      {
+        "id": 8,
+        "name": "hand",
+        "kind": "Part",
+        "role": "Extremity",
+        "parent_part": null,
+        "source_rule_refs": [
+          "rule-symmetry"
+        ]
+      },
+      {
+        "id": 9,
+        "name": "palm",
+        "kind": "Segment",
+        "role": null,
+        "parent_part": "hand",
+        "source_rule_refs": [
+          "rule-symmetry"
+        ]
+      },
+      {
+        "id": 10,
+        "name": "fingers",
+        "kind": "Segment",
+        "role": null,
+        "parent_part": "hand",
+        "source_rule_refs": [
+          "rule-symmetry"
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "from": 1,
+        "to": 0,
+        "kind": "PartOf"
+      },
+      {
+        "from": 2,
+        "to": 0,
+        "kind": "PartOf"
+      },
+      {
+        "from": 4,
+        "to": 3,
+        "kind": "PartOf"
+      },
+      {
+        "from": 6,
+        "to": 5,
+        "kind": "PartOf"
+      },
+      {
+        "from": 7,
+        "to": 5,
+        "kind": "PartOf"
+      },
+      {
+        "from": 9,
+        "to": 8,
+        "kind": "PartOf"
+      },
+      {
+        "from": 10,
+        "to": 8,
+        "kind": "PartOf"
+      },
+      {
+        "from": 1,
+        "to": 2,
+        "kind": "SymmetricWith"
+      },
+      {
+        "from": 9,
+        "to": 10,
+        "kind": "SymmetricWith"
+      }
+    ],
+    "joint_annotations": [
+      {
+        "name": "shoulder.0",
+        "joint_type": "Ball",
+        "part": "shoulder",
+        "anchor_segment": "scapula",
+        "source_rule_refs": [
+          "rule-bottleneck"
+        ]
+      },
+      {
+        "name": "upper_arm.0",
+        "joint_type": "Hinge",
+        "part": "upper_arm",
+        "anchor_segment": "humerus",
+        "source_rule_refs": [
+          "rule-bottleneck"
+        ]
+      },
+      {
+        "name": "forearm.0",
+        "joint_type": "Hinge",
+        "part": "forearm",
+        "anchor_segment": "ulna",
+        "source_rule_refs": [
+          "rule-bottleneck"
+        ]
+      },
+      {
+        "name": "hand.0",
+        "joint_type": "Fixed",
+        "part": "hand",
+        "anchor_segment": "fingers",
+        "source_rule_refs": [
+          "rule-symmetry"
+        ]
+      }
+    ],
+    "source_rule_refs": [
+      "rule-structure",
+      "rule-hub",
+      "rule-chain",
+      "rule-symmetry",
+      "rule-bottleneck"
+    ]
+  },
+  "articulation": {
+    "name": "standard_human_arm",
+    "parts": [
+      {
+        "name": "shoulder",
+        "role": "Hub",
+        "source_rule_refs": [
+          "rule-hub"
+        ]
+      },
+      {
+        "name": "upper_arm",
+        "role": "Appendage",
+        "source_rule_refs": [
+          "rule-chain"
+        ]
+      },
+      {
+        "name": "forearm",
+        "role": "Appendage",
+        "source_rule_refs": [
+          "rule-chain"
+        ]
+      },
+      {
+        "name": "hand",
+        "role": "Extremity",
+        "source_rule_refs": [
+          "rule-symmetry"
+        ]
+      }
+    ],
+    "segments": [
+      {
+        "name": "clavicle",
+        "part": "shoulder",
+        "source_rule_refs": [
+          "rule-chain"
+        ]
+      },
+      {
+        "name": "scapula",
+        "part": "shoulder",
+        "source_rule_refs": [
+          "rule-symmetry"
+        ]
+      },
+      {
+        "name": "humerus",
+        "part": "upper_arm",
+        "source_rule_refs": [
+          "rule-chain"
+        ]
+      },
+      {
+        "name": "radius",
+        "part": "forearm",
+        "source_rule_refs": [
+          "rule-symmetry"
+        ]
+      },
+      {
+        "name": "ulna",
+        "part": "forearm",
+        "source_rule_refs": [
+          "rule-symmetry"
+        ]
+      },
+      {
+        "name": "palm",
+        "part": "hand",
+        "source_rule_refs": [
+          "rule-symmetry"
+        ]
+      },
+      {
+        "name": "fingers",
+        "part": "hand",
+        "source_rule_refs": [
+          "rule-symmetry"
+        ]
+      }
+    ],
+    "joints": [
+      {
+        "name": "shoulder.0",
+        "joint_type": "Ball",
+        "part": "shoulder",
+        "anchor_segment": "scapula",
+        "source_rule_refs": [
+          "rule-bottleneck"
+        ]
+      },
+      {
+        "name": "upper_arm.0",
+        "joint_type": "Hinge",
+        "part": "upper_arm",
+        "anchor_segment": "humerus",
+        "source_rule_refs": [
+          "rule-bottleneck"
+        ]
+      },
+      {
+        "name": "forearm.0",
+        "joint_type": "Hinge",
+        "part": "forearm",
+        "anchor_segment": "ulna",
+        "source_rule_refs": [
+          "rule-bottleneck"
+        ]
+      },
+      {
+        "name": "hand.0",
+        "joint_type": "Fixed",
+        "part": "hand",
+        "anchor_segment": "fingers",
+        "source_rule_refs": [
+          "rule-symmetry"
+        ]
+      }
+    ],
+    "source_rule_refs": [
+      "rule-structure",
+      "rule-hub",
+      "rule-chain",
+      "rule-symmetry",
+      "rule-bottleneck"
+    ]
+  },
+  "rig": {
+    "name": "standard_human_arm",
+    "instances": [
+      {
+        "instance_id": 0,
+        "kind": "Bone",
+        "name": "shoulder",
+        "part": "shoulder",
+        "joint_type": null,
+        "dof": {
+          "translational": 0,
+          "rotational": 0
+        },
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "axis": null,
+        "source_rule_refs": [
+          "rule-hub"
+        ]
+      },
+      {
+        "instance_id": 1,
+        "kind": "Bone",
+        "name": "upper_arm",
+        "part": "upper_arm",
+        "joint_type": null,
+        "dof": {
+          "translational": 0,
+          "rotational": 0
+        },
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "axis": null,
+        "source_rule_refs": [
+          "rule-chain"
+        ]
+      },
+      {
+        "instance_id": 2,
+        "kind": "Bone",
+        "name": "forearm",
+        "part": "forearm",
+        "joint_type": null,
+        "dof": {
+          "translational": 0,
+          "rotational": 0
+        },
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "axis": null,
+        "source_rule_refs": [
+          "rule-chain"
+        ]
+      },
+      {
+        "instance_id": 3,
+        "kind": "Bone",
+        "name": "hand",
+        "part": "hand",
+        "joint_type": null,
+        "dof": {
+          "translational": 0,
+          "rotational": 0
+        },
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "axis": null,
+        "source_rule_refs": [
+          "rule-symmetry"
+        ]
+      },
+      {
+        "instance_id": 4,
+        "kind": "Bone",
+        "name": "clavicle",
+        "part": "shoulder",
+        "joint_type": null,
+        "dof": {
+          "translational": 0,
+          "rotational": 0
+        },
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "axis": null,
+        "source_rule_refs": [
+          "rule-chain",
+          "rule-hub"
+        ]
+      },
+      {
+        "instance_id": 5,
+        "kind": "Bone",
+        "name": "scapula",
+        "part": "shoulder",
+        "joint_type": null,
+        "dof": {
+          "translational": 0,
+          "rotational": 0
+        },
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "axis": null,
+        "source_rule_refs": [
+          "rule-symmetry",
+          "rule-hub"
+        ]
+      },
+      {
+        "instance_id": 6,
+        "kind": "Bone",
+        "name": "humerus",
+        "part": "upper_arm",
+        "joint_type": null,
+        "dof": {
+          "translational": 0,
+          "rotational": 0
+        },
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "axis": null,
+        "source_rule_refs": [
+          "rule-chain"
+        ]
+      },
+      {
+        "instance_id": 7,
+        "kind": "Bone",
+        "name": "radius",
+        "part": "forearm",
+        "joint_type": null,
+        "dof": {
+          "translational": 0,
+          "rotational": 0
+        },
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "axis": null,
+        "source_rule_refs": [
+          "rule-symmetry",
+          "rule-chain"
+        ]
+      },
+      {
+        "instance_id": 8,
+        "kind": "Bone",
+        "name": "ulna",
+        "part": "forearm",
+        "joint_type": null,
+        "dof": {
+          "translational": 0,
+          "rotational": 0
+        },
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "axis": null,
+        "source_rule_refs": [
+          "rule-symmetry",
+          "rule-chain"
+        ]
+      },
+      {
+        "instance_id": 9,
+        "kind": "Bone",
+        "name": "palm",
+        "part": "hand",
+        "joint_type": null,
+        "dof": {
+          "translational": 0,
+          "rotational": 0
+        },
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "axis": null,
+        "source_rule_refs": [
+          "rule-symmetry"
+        ]
+      },
+      {
+        "instance_id": 10,
+        "kind": "Bone",
+        "name": "fingers",
+        "part": "hand",
+        "joint_type": null,
+        "dof": {
+          "translational": 0,
+          "rotational": 0
+        },
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "axis": null,
+        "source_rule_refs": [
+          "rule-symmetry"
+        ]
+      },
+      {
+        "instance_id": 11,
+        "kind": "Ball",
+        "name": "shoulder.0",
+        "part": "shoulder",
+        "joint_type": "Ball",
+        "dof": {
+          "translational": 0,
+          "rotational": 3
+        },
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "axis": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "source_rule_refs": [
+          "rule-bottleneck",
+          "rule-hub"
+        ]
+      },
+      {
+        "instance_id": 12,
+        "kind": "Hinge",
+        "name": "upper_arm.0",
+        "part": "upper_arm",
+        "joint_type": "Hinge",
+        "dof": {
+          "translational": 0,
+          "rotational": 1
+        },
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "axis": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "source_rule_refs": [
+          "rule-bottleneck",
+          "rule-chain"
+        ]
+      },
+      {
+        "instance_id": 13,
+        "kind": "Hinge",
+        "name": "forearm.0",
+        "part": "forearm",
+        "joint_type": "Hinge",
+        "dof": {
+          "translational": 0,
+          "rotational": 1
+        },
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "axis": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "source_rule_refs": [
+          "rule-bottleneck",
+          "rule-chain"
+        ]
+      },
+      {
+        "instance_id": 14,
+        "kind": "Fixed",
+        "name": "hand.0",
+        "part": "hand",
+        "joint_type": "Fixed",
+        "dof": {
+          "translational": 0,
+          "rotational": 0
+        },
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "axis": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "source_rule_refs": [
+          "rule-symmetry"
+        ]
+      }
+    ],
+    "source_rule_refs": [
+      "rule-structure",
+      "rule-hub",
+      "rule-chain",
+      "rule-symmetry",
+      "rule-bottleneck"
+    ]
+  },
+  "skeleton": {
+    "id": 5523699783676489964,
+    "name": "standard_human_arm",
+    "joints": [
+      {
+        "id": 11,
+        "name": "shoulder.0",
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "axis": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "dof": {
+          "translational": 0,
+          "rotational": 3
+        },
+        "range_of_motion": {
+          "min": -3.1415927,
+          "max": 3.1415927
+        },
+        "parent": null,
+        "region_id": null,
+        "source_rule_refs": [
+          "rule-bottleneck",
+          "rule-hub"
+        ]
+      },
+      {
+        "id": 12,
+        "name": "upper_arm.0",
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "axis": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "dof": {
+          "translational": 0,
+          "rotational": 1
+        },
+        "range_of_motion": {
+          "min": -1.5707964,
+          "max": 1.5707964
+        },
+        "parent": null,
+        "region_id": null,
+        "source_rule_refs": [
+          "rule-bottleneck",
+          "rule-chain"
+        ]
+      },
+      {
+        "id": 13,
+        "name": "forearm.0",
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "axis": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "dof": {
+          "translational": 0,
+          "rotational": 1
+        },
+        "range_of_motion": {
+          "min": -1.5707964,
+          "max": 1.5707964
+        },
+        "parent": null,
+        "region_id": null,
+        "source_rule_refs": [
+          "rule-bottleneck",
+          "rule-chain"
+        ]
+      },
+      {
+        "id": 14,
+        "name": "hand.0",
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "axis": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "dof": {
+          "translational": 0,
+          "rotational": 0
+        },
+        "range_of_motion": {
+          "min": 0.0,
+          "max": 0.0
+        },
+        "parent": null,
+        "region_id": null,
+        "source_rule_refs": [
+          "rule-symmetry"
+        ]
+      }
+    ],
+    "bones": [
+      {
+        "id": 0,
+        "name": "shoulder",
+        "parent_joint": null,
+        "child_joint": null,
+        "length": 0.0,
+        "head": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "tail": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": 1,
+        "name": "upper_arm",
+        "parent_joint": null,
+        "child_joint": null,
+        "length": 0.0,
+        "head": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "tail": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": 2,
+        "name": "forearm",
+        "parent_joint": null,
+        "child_joint": null,
+        "length": 0.0,
+        "head": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "tail": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": 3,
+        "name": "hand",
+        "parent_joint": null,
+        "child_joint": null,
+        "length": 0.0,
+        "head": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "tail": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": 4,
+        "name": "clavicle",
+        "parent_joint": null,
+        "child_joint": null,
+        "length": 0.0,
+        "head": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "tail": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": 5,
+        "name": "scapula",
+        "parent_joint": null,
+        "child_joint": null,
+        "length": 0.0,
+        "head": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "tail": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": 6,
+        "name": "humerus",
+        "parent_joint": null,
+        "child_joint": null,
+        "length": 0.0,
+        "head": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "tail": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": 7,
+        "name": "radius",
+        "parent_joint": null,
+        "child_joint": null,
+        "length": 0.0,
+        "head": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "tail": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": 8,
+        "name": "ulna",
+        "parent_joint": null,
+        "child_joint": null,
+        "length": 0.0,
+        "head": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "tail": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": 9,
+        "name": "palm",
+        "parent_joint": null,
+        "child_joint": null,
+        "length": 0.0,
+        "head": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "tail": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": 10,
+        "name": "fingers",
+        "parent_joint": null,
+        "child_joint": null,
+        "length": 0.0,
+        "head": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "tail": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    ],
+    "unresolved_names": [],
+    "source_rule_refs": [
+      "rule-structure",
+      "rule-hub",
+      "rule-chain",
+      "rule-symmetry",
+      "rule-bottleneck"
+    ]
+  },
+  "constraints": [
+    {
+      "joint_ref": "shoulder.0",
+      "constraint_type": "Ball",
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "lower_limit": -3.1415927,
+      "upper_limit": 3.1415927
+    },
+    {
+      "joint_ref": "upper_arm.0",
+      "constraint_type": "Hinge",
+      "axis": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "lower_limit": -1.5707964,
+      "upper_limit": 1.5707964
+    },
+    {
+      "joint_ref": "forearm.0",
+      "constraint_type": "Hinge",
+      "axis": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "lower_limit": -1.5707964,
+      "upper_limit": 1.5707964
+    },
+    {
+      "joint_ref": "hand.0",
+      "constraint_type": "Fixed",
+      "axis": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "lower_limit": 0.0,
+      "upper_limit": 0.0
+    }
+  ]
+}

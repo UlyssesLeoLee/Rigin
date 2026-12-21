@@ -35,5 +35,5 @@
 ## 使用说明
 
 - 每个拆分文件的头部包含元信息（来源 / 所属文档 / 上一节 / 下一节），可逐节导航。
-- 若需查阅完整上下文，请打开 [`docs/02-basic-design/UAI-Technology-Selection.md`](../UAI-Technology-Selection.md) 原文。
+- 若需查阅完整上下文，请打开 [`../UAI-Technology-Selection.md`](../UAI-Technology-Selection.md) 原文。
 - 跨节引用（如 §45 追踪矩阵 → §15 需求）请使用文档内文中的原始 §N 编号，新文件路径以文件名表为准。

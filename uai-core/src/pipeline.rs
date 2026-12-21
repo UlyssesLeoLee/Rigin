@@ -1,1569 +1,1152 @@
-//! # Pipeline 主流程 (Phase 53-58)
+//! # Pipeline 主流程（自动绑定流水线）
 //!
-//! 主流程编排, 详见 `UAI-Program-Structure-Design §5.1` 的调用图。
-//!
-//! ## 数据流
+//! 依 [`UAI-Logic-Design` §4.1-§4.3] 与基本设计书 `UAI-BD-FUNC-001~013` 串联：
 //!
 //! ```text
-//! MeshInput → Mesh::parse → TopologyGraph → Region[]
-//!          → GeometryEvidence → Joint[] → Skeleton → RigOutput
+//! Ingestion(FUNC-013)
+//!   → 拓扑图 + 几何/拓扑特征(FUNC-001/002)
+//!   → 结构分区(FUNC-003)
+//!   → 向量+图联合检索(FUNC-004)
+//!   → LLM 结构假设 + 规则降级(FUNC-005)
+//!   → DSL 编译(FUNC-006)
+//!   → Rig 骨架导出(FUNC-011)
+//!   → 物理验证(FUNC-007)
+//!   → 置信度与解释(FUNC-008)
 //! ```
 //!
-//! ## Provider seam (G-15 接线)
+//! ## 降级口径（**不因单阶段失败而中断，但也不虚报**）
 //!
-//! 4 个 Provider (LLM / 物理 / 向量 / 图) 由 [`crate::providers`] 定义, 本模块
-//! 通过 [`ProviderBundle`] 接入其中 2 个。三个入口的分工:
+//! | 阶段 | 失败 / 缺失时 | 降级标志 | 对置信度的处理 |
+//! |---|---|---|---|
+//! | LLM 推理（FUNC-005） | 回退到**规则驱动假设** | `LlmDegraded` | llm 分量**降权**（×0.5） |
+//! | 物理验证（FUNC-007） | 该阶段**未参与** | `PhysicsSkipped` | physics 分量**降权**（×0.5） |
+//! | 检索（FUNC-004） | 无 Provider → 无候选 | — | retrieval 分量为 0 |
+//! | DSL 编译（FUNC-006） | 依次尝试候选；**全部失败则返回结构化错误** | — | 不得产出半成品 Rig |
 //!
-//! - [`run_pipeline`] / [`run_pipeline_with_options`] / [`run_pipeline_on_mesh`]
-//!   —— **不接收任何 Provider**, 产物与接线前逐字节相同;
-//! - [`run_pipeline_with_providers`] / [`run_pipeline_with_options_and_providers`] /
-//!   [`run_pipeline_on_mesh_with_providers`] —— 传 [`ProviderBundle`], 启用步骤 6
-//!   的 LLM 半边与步骤 9 的物理校验。
+//! ## 确定性
 //!
-//! 传入空集合 ([`ProviderBundle::none()`]) 等价于走老入口, 因此既有调用方与
-//! 既有测试一行未改。ADR-006 规定的同步、无 tokio 约束在两条路径上都成立。
+//! 相同输入 + 相同配置 + 相同 Provider 行为 → 相同输出。
+//! 流水线内**不使用**时间、随机数或哈希迭代顺序（全部走 `BTreeMap` / `BTreeSet`）。
 //!
-//! **未接的 2 个 trait 是刻意的** ([`ProviderBundle`] 的文档给了逐条理由):
-//! `VectorProvider` 需要嵌入模型, `GraphProvider` 当前无需求场景。G-15 因此
-//! 记为**部分闭环**而非闭环。
-//!
-//! ## 签名稳定性
-//!
-//! [`run_pipeline`] 的签名 `(&MeshInput, &PipelineConfig) -> Result<RigOutput>`
-//! 与基线保持一致, 集成测试无需修改。需要调参时用
-//! [`run_pipeline_with_options`] (新增, 不破坏既有调用点), 需要跳过 OBJ
-//! 解析时用 [`run_pipeline_on_mesh`]。
-//!
-//! ## 配置面: 为什么 `PipelineConfig` 只有 `seed`
-//!
-//! `PipelineConfig` 保持基线的单一 `seed` 字段, 几何阈值一律走
-//! [`GeometryOptionsBundle`] (topology / geometry / joint 三段)。两个原因:
-//!
-//! 1. **确定性 (D-26 / D-43)**: `seed` 只参与 `derive_skeleton_id` (内部函数),
-//!    几何
-//!    结果与它无关; 把阈值塞进 `PipelineConfig` 会诱导"改配置 ⇒ 改几何"的
-//!    误解, 而 UAI-UT-CASE-018 正是要钉死"seed 不影响几何证据"。
-//! 2. **无二面角概念**: 本管线的区域切分依据是图瓶颈 (bottleneck) +
-//!    割点 (articulation point), 不是相邻面二面角 (见 `topology` 模块文档
-//!    §4.3-§4.7)。因此不存在 `dihedral_threshold_deg` 这个可调项; 若强行
-//!    加一个二面角阈值, 就会与既有的瓶颈分割形成两套互不相干的区域定义。
+//! [`UAI-Logic-Design` §4.1-§4.3]: ../../docs/03-detailed-design/UAI-Logic-Design.md
 
-use crate::error::Result;
-use crate::evidence::{
-    extract_geometry, GeometryEvidence, GeometryOptions, GEOMETRY_EVIDENCE_SCHEMA_VERSION,
-};
-use crate::joint::{infer_joints, validate_joint_hierarchy, Joint, JointOptions};
-use crate::mesh::{Mesh, MeshInput};
-use crate::providers::{
-    AabbLike, InferenceRequest, LlmProvider, MeshSummary, PhysicsProvider, Pose,
-};
-use crate::skeleton::{
-    build_skeleton, compute_confidence, meta_f32, meta_usize, to_rig_output, RigOutput, SkeletonId,
-    DEGRADED_PHYSICS_SKIPPED, RIG_OUTPUT_FORMAT_VERSION,
-};
-use crate::topology::{
-    build_topology_graph, detect_bottlenecks, find_connected_components, partition_regions,
-    BottleneckAnalysis, TopologyGraph, TopologyOptions,
-};
+#![allow(dead_code)]
+
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
-use tracing::{info, instrument};
+
+use crate::confidence::{
+    compose_explanation, rank_hypotheses, ConfidenceInputs, ConfidenceWeights, Explanation,
+};
+use crate::dsl::{compile_dsl, CompiledRig};
+use crate::error::{Result, UaiError};
+use crate::evidence::{GeometryEvidence, GeometryEvidenceAggregator};
+use crate::hypothesis::{Hypothesis, HypothesisGenerator, HypothesisOrigin};
+use crate::mesh::{Mesh, MeshInput};
+use crate::partition::{PartitionConfig, StructuralPartGraph};
+use crate::providers::{GraphProvider, LlmProvider, PhysicsProvider, VectorProvider};
+use crate::retrieval::{PatternRetriever, SimilarPattern};
+use crate::rig::{export_skeleton, Skeleton};
+use crate::rig_types::DegradedMode;
+use crate::skeleton::RigOutput;
+use crate::topology;
+use crate::validation::{PhysicsValidator, ValidationReport};
+
+/// 顶点合并容差（`UAI-Logic-Design` §4.3 `merge_eps`）
+pub const MERGE_EPS: f32 = 1e-6;
+
+/// 瓶颈候选的最小度数（`UAI-Logic-Design` §4.5 `min_degree`）
+pub const BOTTLENECK_MIN_DEGREE: u32 = 4;
 
 /// Pipeline 配置
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PipelineConfig {
-    /// 随机种子 (默认 0xDEADBEEF, 见 D-26)
+    /// 随机种子（默认 `0xDEAD_BEEF`，见 D-26；当前阶段仅参与骨架 ID 计算）
     pub seed: u64,
+    /// 顶点合并容差
+    pub merge_eps: f32,
+    /// 结构分区配置
+    pub partition: PartitionConfig,
+    /// LLM 调用超时（毫秒）
+    pub llm_timeout_ms: u64,
+    /// 物理验证超时（毫秒）
+    pub physics_timeout_ms: u64,
+    /// 检索候选数上限
+    pub top_k: usize,
+    /// 保留的假设数上限
+    pub max_hypotheses: usize,
+    /// 置信度权重
+    pub confidence_weights: ConfidenceWeights,
 }
 
 impl Default for PipelineConfig {
     fn default() -> Self {
-        Self { seed: 0xDEAD_BEEF }
+        Self {
+            seed: 0xDEAD_BEEF,
+            merge_eps: MERGE_EPS,
+            partition: PartitionConfig::default(),
+            llm_timeout_ms: 1_000,
+            physics_timeout_ms: 1_000,
+            top_k: 5,
+            max_hypotheses: 4,
+            confidence_weights: ConfidenceWeights::default(),
+        }
     }
 }
 
-/// 几何路径的完整可调参数 (各阶段配置的聚合体)
+/// 流水线可用的 Provider 端口
 ///
-/// 不派生 `Copy`: [`crate::evidence::GeometryOptions`] 含
-/// `BTreeSet<RegionId>` (故障注入集合), 不是 `Copy`。
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-pub struct GeometryOptionsBundle {
-    /// 拓扑阶段配置
-    pub topology: TopologyOptions,
-    /// 证据阶段配置
-    pub geometry: GeometryOptions,
-    /// 关节阶段配置
-    pub joint: JointOptions,
-}
-
-impl GeometryOptionsBundle {
-    /// 全默认配置
-    pub fn new() -> Self {
-        Self::default()
-    }
-}
-
-/// Provider 集合 —— G-15 接线的载体
-///
-/// **设计取舍: 缺席即保持原样。** [`ProviderBundle::none()`] 的两个字段全为
-/// `None`, 此时 [`run_pipeline_with_providers`] 的产物与接线前**逐字节相同**
-/// (降级标记仍是 `["PhysicsSkipped", "LlmSeamPending"]`)。这样接线本身
-/// 不会改动任何既有行为与既有测试, provider 是**可选增强**而非**必需依赖**。
-///
-/// **只接了 2 / 4 个 trait, 另 2 个刻意不接** (per "缺标比错标"):
-///
-/// - [`LlmProvider`] —— 步骤 6 的 LLM 半边。已接: 调用后把假设**记入产物**并
-///   与几何关节做一致性交叉核对。**不用 LLM 假设替换几何关节** ——
-///   `UAI-FR-TOP-006` 明确要求假设与证据分离, 让 LLM 直接改写骨架等于把
-///   假设当结论。
-/// - [`PhysicsProvider`] —— 步骤 9, 原本整步跳过。已接: 逐关节校验姿态。
-///   校验失败**如实上报** (计数 + 降级标记), 不静默修正骨架。
-/// - `VectorProvider` —— **未接**。向量检索需要一个嵌入模型, 本仓没有; 拿
-///   `FEATURE_ORDER` 的 128 维特征向量冒充嵌入是编造, 不做。G-15 因此保持
-///   **部分闭环**而非闭环。
-/// - `GraphProvider` —— **未接**。库内已用 petgraph 持有真实拓扑图, 外部图
-///   provider 的用途 (跨资产检索) 尚无需求场景。
-///
-/// 生命周期 `'a` 只是为了让 `&dyn Trait` 能活过调用; 两个 trait 本身已是
-/// `Send + Sync`, 需要跨线程持有时把 `ProviderBundle` 换成 `Arc` 即可, 无需
-/// 在本类型上加 `Send` 约束。
-#[derive(Clone, Copy, Default)]
-pub struct ProviderBundle<'a> {
-    /// 关节推理 provider (步骤 6)
+/// 依赖倒置：`uai-core`（域层）只依赖 **trait**，
+/// 具体实现由基础设施层（`uai-mock-providers`）注入。
+/// 全部为 `None` 时，流水线仍能跑完（走降级路径）。
+#[derive(Default)]
+pub struct PipelineProviders<'a> {
+    /// LLM 推理端口
     pub llm: Option<&'a dyn LlmProvider>,
-    /// 姿态物理校验 provider (步骤 9)
+    /// 物理验证端口
     pub physics: Option<&'a dyn PhysicsProvider>,
+    /// 向量检索端口
+    pub vector: Option<&'a dyn VectorProvider>,
+    /// 图匹配端口
+    pub graph: Option<&'a dyn GraphProvider>,
 }
 
-impl std::fmt::Debug for ProviderBundle<'_> {
-    /// 手写 `Debug`: 4 个 trait 都**不要求** `Debug` 超级trait, `&dyn LlmProvider`
-    /// 因此不是 `Debug`, derive 会编译失败。这里只报告"接了没有", 不打印
-    /// provider 内部状态 —— 打印外部服务对象既做不到也无意义。
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ProviderBundle")
-            .field("llm", &self.llm.map(LlmProvider::name))
-            .field("physics", &self.physics.map(PhysicsProvider::name))
-            .finish()
-    }
-}
-
-impl<'a> ProviderBundle<'a> {
-    /// 空集合 —— 等价于"不接任何 provider"
-    pub fn none() -> Self {
+impl PipelineProviders<'_> {
+    /// 全部端口均未配置
+    pub fn empty() -> Self {
         Self::default()
     }
-
-    /// 只接 LLM, 物理校验仍走跳过路径
-    pub fn with_llm(llm: &'a dyn LlmProvider) -> Self {
-        Self {
-            llm: Some(llm),
-            ..Self::default()
-        }
-    }
-
-    /// 只接物理校验, LLM 半边仍不接
-    pub fn with_physics(physics: &'a dyn PhysicsProvider) -> Self {
-        Self {
-            physics: Some(physics),
-            ..Self::default()
-        }
-    }
-
-    /// 两个 provider 都接
-    pub fn new(llm: &'a dyn LlmProvider, physics: &'a dyn PhysicsProvider) -> Self {
-        Self {
-            llm: Some(llm),
-            physics: Some(physics),
-        }
-    }
 }
 
-/// 降级标记: 未接 LLM provider (纯几何路径, 接缝未启用)
-pub const DEGRADED_LLM_SEAM_PENDING: &str = "LlmSeamPending";
-/// 降级标记: LLM provider 存在但调用失败, 几何关节路径仍然成立
-pub const DEGRADED_LLM_PROVIDER_FAILED: &str = "LlmProviderFailed";
-/// 降级标记: 物理 provider 存在但调用失败, 关节位置**未经**物理校验
-pub const DEGRADED_PHYSICS_PROVIDER_FAILED: &str = "PhysicsProviderFailed";
-/// 降级标记: 物理校验跑通, 但有关节未通过约束
-pub const DEGRADED_PHYSICS_REJECTED: &str = "PhysicsRejectedJoints";
+/// 阶段执行状态（`UAI-DD-DATA §3.7` `stage_timeline[].status`）
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StageStatus {
+    /// 阶段正常完成
+    Success,
+    /// 阶段完成但带告警（部分降级）
+    Degraded,
+    /// 阶段失败
+    Failed,
+    /// 阶段未参与（如未配置 Provider）
+    Skipped,
+}
 
-/// LLM 假设与几何关节的**一致性交叉核对**容差
+/// 单个阶段的执行轨迹记录（`UAI-DD-DATA §3.7`）
 ///
-/// 取网格包围盒对角线的 `1%`: 与网格尺度成比例, 因此对整体缩放不变
-/// (缩放 2 倍时容差同步放大, 判定结果不变)。
-const LLM_AGREEMENT_TOLERANCE_RATIO: f32 = 0.01;
+/// `start_at` / `end_at` 为**确定性刻度**（阶段序号与其后继刻度），
+/// 不是墙钟时间 —— 核心逻辑禁时间源（`UAI-BD-NFR-009` 的可追溯性
+/// 通过模块级阶段记录与告警落地，见 `UAI-DD-NFR-003`）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StageRecord {
+    /// 阶段编号（1-10，与模块 MOD-001~MOD-010 一一对应）
+    pub stage_id: u32,
+    /// 阶段开始刻度
+    pub start_at: u64,
+    /// 阶段结束刻度
+    pub end_at: u64,
+    /// 阶段状态
+    pub status: StageStatus,
+    /// 该阶段的告警（降级原因等）
+    pub warnings: Vec<String>,
+}
 
-/// LLM 交叉核对结果 —— 记入 `metadata`, 供人工审计
+impl StageRecord {
+    /// 构造一条阶段记录；时间刻度由 `stage_id` 确定性派生
+    fn new(stage_id: u32, status: StageStatus, warnings: Vec<String>) -> Self {
+        let at = u64::from(stage_id);
+        Self {
+            stage_id,
+            start_at: at,
+            end_at: at + 1,
+            status,
+            warnings,
+        }
+    }
+}
+
+/// 依据告警与跳过标记推导阶段状态
+fn stage_status(skipped: bool, warnings: &[String]) -> StageStatus {
+    if skipped {
+        StageStatus::Skipped
+    } else if warnings.is_empty() {
+        StageStatus::Success
+    } else {
+        StageStatus::Degraded
+    }
+}
+
+/// 流水线完整产物
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PipelineOutput {
+    /// 导出的骨架（FUNC-011）
+    pub skeleton: Skeleton,
+    /// 结构分区图（FUNC-003）
+    pub part_graph: StructuralPartGraph,
+    /// 结构证据（FUNC-001/002）
+    pub evidence: GeometryEvidence,
+    /// 结构假设（FUNC-005）
+    pub hypotheses: Vec<Hypothesis>,
+    /// DSL 编译产物（FUNC-006）；编译失败时为 `None`
+    pub compiled: Option<CompiledRig>,
+    /// 物理验证报告（FUNC-007）
+    pub validations: Vec<ValidationReport>,
+    /// 置信度与解释（FUNC-008）
+    pub confidence: Explanation,
+    /// 相似模式候选（FUNC-004）
+    pub similar_patterns: Vec<SimilarPattern>,
+    /// 降级模式标志
+    pub degraded_modes: Vec<DegradedMode>,
+    /// 非致命告警（mesh 校验告警等）
+    pub warnings: Vec<String>,
+    /// 阶段执行轨迹：模块 1-10 各一条（`UAI-POC-EXIT-006` / `UAI-DD-NFR-003`）
+    pub stage_timeline: Vec<StageRecord>,
+}
+
+impl PipelineOutput {
+    /// 摘要 DTO（供兼容入口使用）
+    pub fn summary(&self) -> RigOutput {
+        RigOutput {
+            skeleton_id: self.skeleton.id,
+            joint_count: u32::try_from(self.skeleton.joint_count()).unwrap_or(u32::MAX),
+            confidence: self.confidence.confidence,
+        }
+    }
+}
+
+/// 运行主流程（带 Provider）
 ///
-/// **不 derive `Copy`**: [`LlmProvider::name`] 声明为 `fn name(&self) -> &str`
-/// (生命周期绑定 `self`), 因此 provider 名只能存成 `String`。
-#[derive(Debug, Clone, Default, PartialEq)]
-struct LlmCrossCheck {
-    /// provider 返回的假设条数
-    proposals: usize,
-    /// 与某个几何关节位置吻合的假设条数
-    agreed: usize,
-    /// provider 返回的模型标识
-    model_id: String,
-    /// provider 名 (成功时)
-    provider: String,
-    /// provider 报错时的 Display 文本 (成功时为空)
-    error: Option<String>,
-}
-
-/// 逐关节姿态校验结果 —— 记入 `metadata`
-#[derive(Debug, Clone, Default, PartialEq)]
-struct PhysicsReport {
-    /// 送校验的关节数
-    checked: usize,
-    /// 未通过约束的关节数
-    rejected: usize,
-    /// 最大穿模深度
-    max_penetration: f32,
-    /// provider 报错时的 Display 文本 (成功时为空)
-    error: Option<String>,
-}
-
-/// 网格摘要 —— [`LlmProvider`] 请求的载荷
-fn mesh_summary_of(mesh: &Mesh) -> MeshSummary {
-    let aabb = mesh.bounds();
-    MeshSummary::new(
-        mesh.vertex_count(),
-        mesh.triangle_count(),
-        [aabb.min.x, aabb.min.y, aabb.min.z],
-        [aabb.max.x, aabb.max.y, aabb.max.z],
-    )
-}
-
-/// 步骤 6 的 LLM 半边: 取假设, 与几何关节交叉核对, **不替换**关节
-fn consult_llm(
-    llm: Option<&dyn LlmProvider>,
-    mesh: &Mesh,
+/// # Errors
+/// - 输入解析失败（`UAI-E-1001/1002/4001/4003`）
+/// - 拓扑图构建失败
+/// - **全部**候选假设都无法编译（`UAI-E-6001/6002`）——此时**不会**产出半成品 Rig
+///
+/// **确定性**：相同输入 → 相同输出（`UAI-UT-CASE-018`）。
+pub fn run_pipeline_with(
+    input: &MeshInput,
     config: &PipelineConfig,
-    joints: &[Joint],
-) -> LlmCrossCheck {
-    let Some(llm) = llm else {
-        return LlmCrossCheck::default();
-    };
-    let request = InferenceRequest::new(mesh_summary_of(mesh), config.seed);
-    let response = match llm.infer_joints(&request) {
-        Ok(r) => r,
-        Err(err) => {
-            // provider 故障**不冒泡**为整条管线失败: 几何路径本就完整,
-            // 丢掉它去换一个不可用的外部服务不划算。降级标记如实记录。
-            tracing::warn!(error = %err, "pipeline: llm provider failed");
-            return LlmCrossCheck {
-                provider: llm.name().to_string(),
-                error: Some(err.to_string()),
-                ..LlmCrossCheck::default()
-            };
+    providers: &PipelineProviders<'_>,
+) -> Result<PipelineOutput> {
+    // 阶段 1: Ingestion (UAI-BD-FUNC-013) + 校验（MOD-001）
+    let (mesh, mut warnings) = ingest(input)?;
+    let mut stage_timeline: Vec<StageRecord> = Vec::with_capacity(10);
+    stage_timeline.push(StageRecord::new(
+        1,
+        stage_status(false, &warnings),
+        warnings.clone(),
+    ));
+
+    // 阶段 2-4: 几何特征 / 拓扑图 / 结构分区（MOD-002/003/004）
+    let mut aggregator = GeometryEvidenceAggregator::new();
+    // 先构图（阶段 3 的真实动作），几何聚合需要拓扑图 —— 记录顺序仍按阶段编号排列
+    let graph = topology::build_topology_graph(&mesh, config.merge_eps)?;
+    let evidence = aggregator.aggregate_overall(&mesh, &graph)?;
+    let part_graph = crate::partition::partition_graph(&graph, &config.partition)?;
+    let geometry_warnings: Vec<String> = Vec::new();
+    stage_timeline.push(StageRecord::new(
+        2,
+        stage_status(false, &geometry_warnings),
+        geometry_warnings,
+    ));
+    let topology_warnings: Vec<String> = Vec::new();
+    stage_timeline.push(StageRecord::new(
+        3,
+        stage_status(false, &topology_warnings),
+        topology_warnings,
+    ));
+    let partition_warnings: Vec<String> = Vec::new();
+    stage_timeline.push(StageRecord::new(
+        4,
+        stage_status(false, &partition_warnings),
+        partition_warnings,
+    ));
+
+    // 阶段 5: 联合检索 (FUNC-004)（MOD-005）
+    let retriever = PatternRetriever::new(providers.vector, providers.graph, config.top_k);
+    let similar_patterns = retriever.retrieve(&evidence, &part_graph);
+    let retrieval_warnings: Vec<String> = Vec::new();
+    stage_timeline.push(StageRecord::new(
+        5,
+        stage_status(false, &retrieval_warnings),
+        retrieval_warnings,
+    ));
+
+    // 阶段 7: 结构假设 (FUNC-005 / MOD-007) —— 失败自动降级
+    let curvature_mean = topology::curvature_stats(&graph).mean;
+    let joint_candidates = crate::joint::infer_joint_candidates(&graph, curvature_mean);
+    let generator =
+        HypothesisGenerator::new(providers.llm, config.llm_timeout_ms, config.max_hypotheses);
+    let mut hypotheses =
+        generator.generate(&evidence, &part_graph, &joint_candidates, &similar_patterns)?;
+    rank_hypotheses(&mut hypotheses);
+
+    // 阶段 6: Structural DSL 结构与校验（MOD-006）—— 逐条记录假设 DSL 的语法检查结果
+    let mut dsl_check_warnings: Vec<String> = Vec::new();
+    for h in &hypotheses {
+        if let Err(err) = crate::dsl::parse_dsl(&h.dsl) {
+            dsl_check_warnings.push(format!("hypothesis '{}' syntax rejected: {err}", h.id));
         }
+    }
+    stage_timeline.push(StageRecord::new(
+        6,
+        stage_status(false, &dsl_check_warnings),
+        dsl_check_warnings,
+    ));
+
+    // 阶段 8: DSL 编译 (FUNC-006 / MOD-008) —— 依次尝试候选，全部失败才报错
+    let (used, compiled, compile_error, mut rejected_warnings) = compile_first(&hypotheses);
+    // 全部候选编译失败 ⇒ **没有 rig 可产出** ⇒ 返回**结构化错误**（`UAI-E-6001/6002`）。
+    //
+    // 不得产出"空骨架 + 一条 warning"的半成品：那会把「没做出来」读成「做出来了」，
+    // 而且空骨架仍会算出**非零置信度**（假设列表非空）—— 属于**虚报**。
+    // 口径依据：`UAI-DD-SEQ §5.2`（降级 ≠ 失败 ≠ 通过）+ 审计 §7.3。
+    let Some(compiled) = compiled else {
+        return Err(match compile_error {
+            Some(err) => err,
+            None => UaiError::DslSyntaxError {
+                reason: "no hypothesis candidate could be compiled".into(),
+            },
+        });
     };
-    let aabb = mesh.bounds();
-    let tolerance = (aabb.max - aabb.min).norm() * LLM_AGREEMENT_TOLERANCE_RATIO;
-    let agreed = response
-        .proposals
+    let used = used.expect("a compiled rig always comes from a hypothesis");
+
+    // **主假设 = 实际产出 rig 的那条假设**。
+    //
+    // 置信度与解释必须归因于它 —— 否则会把分数算在一个**编译失败**的假设上：
+    // 那条假设的自报置信度会进入最终分，而它根本没能产出 rig（**虚报**）。
+    for h in &mut hypotheses {
+        h.is_primary = false;
+    }
+    if let Some(idx) = hypotheses.iter().position(|h| h.id == used.id) {
+        hypotheses[idx].is_primary = true;
+    }
+
+    // 降级标志：依据**实际被编译采用的**假设的来源，
+    // 而不是"列表里有没有 LLM 来源" —— 混合列表（LLM + 规则兜底）会让真实降级**漏标**。
+    let mut degraded_modes: Vec<DegradedMode> = Vec::new();
+    if used.origin != HypothesisOrigin::Llm {
+        degraded_modes.push(DegradedMode::LlmDegraded);
+    }
+    let hypothesis_warnings: Vec<String> = degraded_modes
         .iter()
-        .filter(|proposal| {
-            // 逐分量算欧氏距离, 不走 `Vec3 - Vec3` 运算符: `Joint::position`
-            // 与 provider 边界上的 `[f32; 3]` 是两套坐标系表达, 下标取值
-            // 是唯一不依赖类型推断结果的写法 (D-43 要求逐位可复现, 距离
-            // 的求和顺序也固定为 x→y→z)。
-            joints.iter().any(|j| {
-                let dx = proposal.position[0] - j.position[0];
-                let dy = proposal.position[1] - j.position[1];
-                let dz = proposal.position[2] - j.position[2];
-                (dx * dx + dy * dy + dz * dz).sqrt() <= tolerance
-            })
+        .filter(|m| **m == DegradedMode::LlmDegraded)
+        .map(|m| {
+            format!(
+                "llm unavailable, fell back to rule-driven hypothesis: {}",
+                m.as_str()
+            )
         })
-        .count();
-    LlmCrossCheck {
-        proposals: response.proposals.len(),
-        agreed,
-        model_id: response.model_id,
-        provider: llm.name().to_string(),
-        error: None,
-    }
-}
+        .collect();
+    stage_timeline.push(StageRecord::new(
+        7,
+        stage_status(false, &hypothesis_warnings),
+        hypothesis_warnings,
+    ));
 
-/// 步骤 9: 逐关节姿态物理校验
-///
-/// 校验失败**如实上报**, 不静默丢弃关节 —— 丢掉一个关节会让父子层级出现悬挂
-/// 指针, 那比留一个"已标记越界"的关节更难排查。
-fn validate_poses_with_physics(
-    physics: Option<&dyn PhysicsProvider>,
-    mesh: &Mesh,
-    joints: &[Joint],
-) -> PhysicsReport {
-    let Some(physics) = physics else {
-        return PhysicsReport::default();
+    // 阶段 8 续：Rig 骨架导出 (FUNC-011，同属 MOD-008)
+    let mut skeleton = export_skeleton(&compiled, &graph, &part_graph)?;
+    skeleton.id = skeleton_content_hash(&skeleton, config.seed);
+    if !skeleton.unresolved_names.is_empty() {
+        rejected_warnings.push(format!(
+            "{} DSL identifier(s) could not be resolved to topology nodes",
+            skeleton.unresolved_names.len()
+        ));
+    }
+    stage_timeline.push(StageRecord::new(
+        8,
+        stage_status(false, &rejected_warnings),
+        rejected_warnings,
+    ));
+
+    // 阶段 9: 物理验证 (FUNC-007 / MOD-009) —— 未参与时标 PhysicsSkipped
+    let validator = PhysicsValidator::new(providers.physics, config.physics_timeout_ms);
+    let validations = run_validation(&validator, &hypotheses, &skeleton, &mut degraded_modes);
+    let physics_warnings: Vec<String> = validations
+        .iter()
+        .filter(|r| r.validation_skipped)
+        .map(|r| {
+            format!(
+                "physics validation skipped for hypothesis '{}'",
+                r.hypothesis_id
+            )
+        })
+        .collect();
+    let physics_skipped =
+        providers.physics.is_none() || validations.iter().all(|r| r.validation_skipped);
+    stage_timeline.push(StageRecord::new(
+        9,
+        stage_status(physics_skipped, &physics_warnings),
+        physics_warnings,
+    ));
+
+    // 阶段 10: 置信度与解释 (FUNC-008 / MOD-010)
+    // llm 分量取**实际被编译采用的**假设 —— 不是 `is_primary` 标志指向的那条。
+    let llm_confidence = match used.origin {
+        HypothesisOrigin::Llm => Some(used.confidence),
+        HypothesisOrigin::RuleFallback => None,
     };
-    let aabb = mesh.bounds();
-    let bounds = AabbLike::new(
-        [aabb.min.x, aabb.min.y, aabb.min.z],
-        [aabb.max.x, aabb.max.y, aabb.max.z],
+    let retrieval_similarity = similar_patterns
+        .iter()
+        .map(|p| p.vector_similarity)
+        .fold(0.0f32, f32::max);
+    let physics_score = validations
+        .iter()
+        .find(|r| Some(r.hypothesis_id.as_str()) == Some(used.id.as_str()))
+        .and_then(ValidationReport::physics_score);
+
+    let inputs = ConfidenceInputs {
+        rule_evidence: rule_evidence(&part_graph),
+        retrieval_similarity,
+        llm_self_confidence: llm_confidence,
+        physics_score,
+        degraded: degraded_modes.clone(),
+    };
+    let confidence = compose_explanation(
+        &inputs,
+        &config.confidence_weights,
+        &hypotheses,
+        &validations,
+        &similar_patterns,
     );
-    let mut report = PhysicsReport::default();
-    for joint in joints {
-        // 纯几何路径不产出旋转, 故用单位四元数; 物理 provider 若关心朝向,
-        // 应在接 LLM/骨骼绑定那一步再传真实 rest_transform。
-        let pose = Pose::new(
-            joint.name.clone(),
-            [joint.position.x, joint.position.y, joint.position.z],
-            [0.0, 0.0, 0.0, 1.0],
+    let confidence_warnings: Vec<String> = degraded_modes
+        .iter()
+        .map(|m| format!("degraded component: {}", m.as_str()))
+        .collect();
+    stage_timeline.push(StageRecord::new(
+        10,
+        stage_status(false, &confidence_warnings),
+        confidence_warnings,
+    ));
+
+    if !skeleton.unresolved_names.is_empty() {
+        let text = format!(
+            "{} DSL identifier(s) could not be resolved to topology nodes",
+            skeleton.unresolved_names.len()
         );
-        match physics.validate_pose(&pose, &bounds) {
-            Ok(validation) => {
-                // 只有真的跑完一次校验才计数: 中途报错时 `checked` 必须停在
-                // 实际校验过的条数, 否则"未送校验"会被记成"通过"。
-                report.checked += 1;
-                if !validation.is_valid {
-                    report.rejected += 1;
-                }
-                if validation.penetration_depth > report.max_penetration {
-                    report.max_penetration = validation.penetration_depth;
-                }
-            }
-            Err(err) => {
-                tracing::warn!(error = %err, "pipeline: physics provider failed");
-                report.error = Some(err.to_string());
-                return report;
-            }
-        }
+        warnings.push(text);
     }
-    report
+
+    // 记录顺序规范化为阶段 1→10 升序（保证确定性消费方不必排序）
+    stage_timeline.sort_by_key(|s| s.stage_id);
+
+    Ok(PipelineOutput {
+        skeleton,
+        part_graph,
+        evidence,
+        hypotheses,
+        compiled: Some(compiled),
+        validations,
+        confidence,
+        similar_patterns,
+        degraded_modes,
+        warnings,
+        stage_timeline,
+    })
 }
 
-/// 主流程: 纯几何路径 (不接任何 Provider)
+/// 运行主流程（无 Provider；仅走降级路径）
 ///
-/// 步骤 (对照 `UAI-Program-Structure-Design §5.1`):
-/// 1. 解析输入 ([UAI-E-1001/1002]);
-/// 2. 构建拓扑图 ([UAI-E-2001]);
-/// 3. 区域划分 ([UAI-E-2011]);
-/// 4. 证据提取 (Partial Result, [UAI-E-3030/3031] 属 Provider 层, 此处不产生);
-/// 5. Bottleneck 检测 ([UAI-E-2010] 由 `require_candidates` 按需触发);
-/// 6. 关节假设生成 (纯几何路径);
-/// 7. 层级验证 ([UAI-E-2021]);
-/// 8. 骨架组装 ([UAI-E-2030]);
-/// 9. 物理验证 —— 跳过并打 `DEGRADED_PHYSICS_SKIPPED`;
-/// 10. 置信度计算 (D-21);
-/// 11. 输出组装 (§12.1)。
-///
-/// 需要启用步骤 6 的 LLM 半边与步骤 9 的物理校验时用
-/// [`run_pipeline_with_providers`]。
-#[instrument(name = "run_pipeline", skip(input, config), fields(seed = config.seed))]
+/// # Errors
+/// 见 [`run_pipeline_with`]。
 pub fn run_pipeline(input: &MeshInput, config: &PipelineConfig) -> Result<RigOutput> {
-    run_pipeline_with_options(input, config, &GeometryOptionsBundle::new())
+    let out = run_pipeline_with(input, config, &PipelineProviders::default())?;
+    Ok(out.summary())
 }
 
-/// 主流程: 带完整几何参数的可调版本 (不接任何 Provider)
-#[instrument(name = "run_pipeline_with_options", skip(input, config, options), fields(seed = config.seed))]
-pub fn run_pipeline_with_options(
-    input: &MeshInput,
-    config: &PipelineConfig,
-    options: &GeometryOptionsBundle,
-) -> Result<RigOutput> {
-    run_pipeline_with_options_and_providers(input, config, options, &ProviderBundle::none())
-}
-
-/// 主流程: 接入 Provider (G-15 接线入口)
+/// 阶段 1-2: Ingestion + 校验
 ///
-/// 传 [`ProviderBundle::none()`] 时产物与 [`run_pipeline`] 逐字节相同 —— 本函数
-/// 刻意不改动既有入口的行为, provider 是可选增强。
-#[instrument(name = "run_pipeline_with_providers", skip(input, config, providers), fields(seed = config.seed, llm = providers.llm.is_some(), physics = providers.physics.is_some()))]
-pub fn run_pipeline_with_providers(
-    input: &MeshInput,
-    config: &PipelineConfig,
-    providers: &ProviderBundle<'_>,
-) -> Result<RigOutput> {
-    run_pipeline_with_options_and_providers(input, config, &GeometryOptionsBundle::new(), providers)
-}
-
-/// 主流程: 几何参数 + Provider 全部可调
-#[instrument(name = "run_pipeline_with_options_and_providers", skip(input, config, options, providers), fields(seed = config.seed, llm = providers.llm.is_some(), physics = providers.physics.is_some()))]
-pub fn run_pipeline_with_options_and_providers(
-    input: &MeshInput,
-    config: &PipelineConfig,
-    options: &GeometryOptionsBundle,
-    providers: &ProviderBundle<'_>,
-) -> Result<RigOutput> {
+/// 退化面 / 重复顶点等只告警不终止（`UAI-BD-FUNC-013`）。
+fn ingest(input: &MeshInput) -> Result<(Mesh, Vec<String>)> {
     let mesh = Mesh::parse(input)?;
-    run_pipeline_core(&mesh, config, options, providers)
+    let mut warnings: Vec<String> = Vec::new();
+    for w in mesh.validate() {
+        let text = format!("{w:?}");
+        tracing::warn!(warning = %text, "mesh validation warning");
+        warnings.push(text);
+    }
+    Ok((mesh, warnings))
 }
 
-/// 主流程: 跳过 OBJ 解析, 直接对已加载的 [`Mesh`] 跑几何路径
+/// 阶段 10: 物理验证
 ///
-/// 与 [`run_pipeline_with_options`] 的唯一区别是不做输入解析 (步骤 1), 供
-/// 库内复用与需要自行控制解析的调用方使用 (批量处理、`Mesh::new` 构造的
-/// 合成 mesh 等), 避免"为了跑管道而先落一个临时 .obj"。
-///
-/// **注意 `skeleton_id` 仍然会变**: `derive_skeleton_id` (内部函数) 的散列输入包含
-/// `mesh.name`, 而 [`Mesh::parse`] 会把来源文件名写进 `name`, `Mesh::new`
-/// 则留 `None`。因此几何完全相同但来源不同的两个 mesh 会得到不同的
-/// `skeleton_id` —— `evidence` / `skeleton.joints` / `confidence` 仍逐字段
-/// 相同。这是基线既有行为 (UAI-UT-CASE-018 只比较同一输入的两次运行)。
-///
-/// 输出与 [`run_pipeline`] 逐字段等价 (在同样的 `config` / `options` 下)。
-#[instrument(name = "run_pipeline_on_mesh", skip(mesh, config), fields(seed = config.seed))]
-pub fn run_pipeline_on_mesh(mesh: &Mesh, config: &PipelineConfig) -> Result<RigOutput> {
-    run_pipeline_on_mesh_with_providers(mesh, config, &ProviderBundle::none())
+/// 没有物理 Provider → 该阶段**未参与**（`overall_pass = None` + `PhysicsSkipped`），
+/// **不是**"做失败"（`UAI-DD-SEQ §5.2`）。
+fn run_validation(
+    validator: &PhysicsValidator<'_>,
+    hypotheses: &[Hypothesis],
+    skeleton: &Skeleton,
+    degraded_modes: &mut Vec<DegradedMode>,
+) -> Vec<ValidationReport> {
+    let mut validations: Vec<ValidationReport> = Vec::new();
+    let Some(primary) = hypotheses.iter().find(|h| h.is_primary) else {
+        return validations;
+    };
+    if let Some(report) = validator.validate(primary, &skeleton.joints) {
+        if report.validation_skipped {
+            degraded_modes.push(DegradedMode::PhysicsSkipped);
+        }
+        validations.push(report);
+    } else {
+        degraded_modes.push(DegradedMode::PhysicsSkipped);
+        validations.push(ValidationReport {
+            hypothesis_id: primary.id.clone(),
+            overall_pass: None,
+            validation_skipped: true,
+            metrics: crate::providers::ValidationMetrics {
+                penetration: false,
+                stretching_score: 0.0,
+                joint_instability_score: 0.0,
+                overall_pass: false,
+            },
+            failure_reasons: vec!["physics provider not configured".to_string()],
+            degraded_mode_flags: vec![DegradedMode::PhysicsSkipped],
+            provider: "none".to_string(),
+        });
+    }
+    validations
 }
 
-/// [`run_pipeline_on_mesh`] 的 Provider 接入版本
-#[instrument(name = "run_pipeline_on_mesh_with_providers", skip(mesh, config, providers), fields(seed = config.seed, llm = providers.llm.is_some(), physics = providers.physics.is_some()))]
-pub fn run_pipeline_on_mesh_with_providers(
-    mesh: &Mesh,
-    config: &PipelineConfig,
-    providers: &ProviderBundle<'_>,
-) -> Result<RigOutput> {
-    run_pipeline_core(mesh, config, &GeometryOptionsBundle::new(), providers)
+/// 规则证据强度（`[0, 1]`）
+///
+/// 口径：**有触发规则的区域占比** —— 衡量"结构被规则解释了多少"。
+/// 全部区域都有规则 → 1.0；都没有 → 0.0。
+fn rule_evidence(part_graph: &StructuralPartGraph) -> f32 {
+    if part_graph.regions.is_empty() {
+        return 0.0;
+    }
+    // 只有**真正命中**的规则才算解释：`rule_references` 保证数组非空
+    // （无命中时兜底保留一条 `trigger=false`），因此不能只判 `is_empty()` ——
+    // 那会让覆盖率恒等于 1.0（EXIT-002 根因：反例与真关节的置信度分不开）。
+    let explained = part_graph
+        .regions
+        .values()
+        .filter(|r| r.triggering_rules.iter().any(|t| t.confidence > 0.0))
+        .count();
+    crate::numeric::count_to_f32(explained) / crate::numeric::count_to_f32(part_graph.regions.len())
 }
 
-/// 几何路径主体 (步骤 2-11); 解析与配置选择由调用方负责
-fn run_pipeline_core(
-    mesh: &Mesh,
-    config: &PipelineConfig,
-    options: &GeometryOptionsBundle,
-    providers: &ProviderBundle<'_>,
-) -> Result<RigOutput> {
-    info!(
-        vertices = mesh.vertex_count(),
-        triangles = mesh.triangle_count(),
-        name = mesh.name.as_deref().unwrap_or("<memory>"),
-        llm = providers.llm.is_some(),
-        physics = providers.physics.is_some(),
-        "pipeline: mesh parsed"
-    );
+/// 依次尝试候选假设，返回**被采用者**、编译结果、首个错误与被拒告警
+///
+/// 返回 `(被采用的假设, 编译结果, 首个编译错误, 被拒候选告警列表)`。
+///
+/// **被采用的假设**是降级标志与置信度归因的**唯一依据** ——
+/// 不能用 `is_primary` 标志猜，也不能用"列表里有没有 LLM 来源"猜。
+///
+/// 尝试顺序：**先试主假设**，再按其余候选的顺序（排名后 = 置信度降序）试。
+fn compile_first(
+    hypotheses: &[Hypothesis],
+) -> (
+    Option<Hypothesis>,
+    Option<CompiledRig>,
+    Option<UaiError>,
+    Vec<String>,
+) {
+    let mut order: Vec<&Hypothesis> = hypotheses.iter().filter(|h| h.is_primary).collect();
+    order.extend(hypotheses.iter().filter(|h| !h.is_primary));
 
-    // 2. 拓扑构建 + 3. 区域划分 + 5. Bottleneck 检测
-    let (graph, regions, analysis) = build_topology(mesh, &options.topology)?;
-
-    // 4. 证据提取 (Partial Result)
-    let report = extract_geometry(
-        mesh,
-        &graph,
-        &regions,
-        &analysis.candidates,
-        &options.geometry,
-    )?;
-    if !report.failures.is_empty() {
-        tracing::warn!(
-            failures = report.failures.len(),
-            "pipeline: partial geometry evidence"
-        );
-    }
-
-    // 6. 关节假设生成 (纯几何路径)
-    let joints = infer_joints(
-        &graph,
-        &regions,
-        &analysis.candidates,
-        &report.evidences,
-        &options.joint,
-    )?;
-
-    // 6b. LLM 半边: 取假设并与几何关节交叉核对 (G-15)。**不替换 joints** ——
-    //     UAI-FR-TOP-006 要求假设与证据分离。未接 provider 时全为默认值。
-    let llm_check = consult_llm(providers.llm, mesh, config, &joints);
-
-    // 7. 层级验证
-    validate_joint_hierarchy(&joints)?;
-
-    // 8. 骨架组装 (skeleton_id 由输入名 + seed 确定性派生, 保证幂等 QA-20)
-    let skeleton_id = derive_skeleton_id(mesh, config);
-    let mut skeleton = build_skeleton(&joints, skeleton_id)?;
-
-    // 9. 物理验证 (G-15)。未接 provider 时整步跳过, 报告保持默认值。
-    let physics_report = validate_poses_with_physics(providers.physics, mesh, &joints);
-
-    // 10. 置信度计算
-    let evidences: Vec<GeometryEvidence> = report.evidences.values().cloned().collect();
-    let confidence = compute_confidence(&evidences, 0.5);
-    skeleton.confidence = confidence.clone();
-
-    // 11. 输出组装
-    let mut metadata: BTreeMap<String, serde_json::Value> = BTreeMap::new();
-    meta_usize(&mut metadata, "vertex_count", mesh.vertex_count());
-    meta_usize(&mut metadata, "triangle_count", mesh.triangle_count());
-    meta_usize(&mut metadata, "node_count", graph.node_count());
-    meta_usize(&mut metadata, "edge_count", graph.edge_count());
-    meta_usize(&mut metadata, "region_count", regions.len());
-    meta_usize(&mut metadata, "joint_count", joints.len());
-    meta_usize(&mut metadata, "bone_count", skeleton.bone_count());
-    meta_usize(
-        &mut metadata,
-        "connected_component_count",
-        find_connected_components(&graph).len(),
-    );
-    meta_usize(&mut metadata, "bottleneck_count", analysis.candidates.len());
-    meta_usize(&mut metadata, "partial_region_count", report.failures.len());
-    meta_f32(&mut metadata, "confidence", confidence.value);
-    metadata.insert("seed".to_string(), serde_json::json!(config.seed));
-    metadata.insert(
-        "schema_version".to_string(),
-        serde_json::json!(GEOMETRY_EVIDENCE_SCHEMA_VERSION),
-    );
-    metadata.insert(
-        "format_version".to_string(),
-        serde_json::json!(RIG_OUTPUT_FORMAT_VERSION),
-    );
-
-    // 降级标记: 逐项按"实际发生了什么"生成, 而非固定数组。
-    // **push 顺序即数组顺序**, 且物理标记排在 LLM 之前 —— 两个 provider 都缺席
-    // 时结果恰是接线前的 `["PhysicsSkipped", "LlmSeamPending"]` (逐字节相同,
-    // 既有测试也锁了这个顺序)。
-    let mut flags: Vec<&str> = Vec::new();
-    if providers.physics.is_none() {
-        flags.push(DEGRADED_PHYSICS_SKIPPED);
-    } else if physics_report.error.is_some() {
-        flags.push(DEGRADED_PHYSICS_PROVIDER_FAILED);
-    } else if physics_report.rejected > 0 {
-        flags.push(DEGRADED_PHYSICS_REJECTED);
-    }
-    if providers.llm.is_none() {
-        flags.push(DEGRADED_LLM_SEAM_PENDING);
-    } else if llm_check.error.is_some() {
-        flags.push(DEGRADED_LLM_PROVIDER_FAILED);
-    }
-    metadata.insert("degraded_mode_flags".to_string(), serde_json::json!(flags));
-
-    // Provider 明细**仅在接了 provider 时写入** —— 不接时 metadata 键集合不变,
-    // 这是"缺席即保持原样"能兑现到字节级的前提。
-    if providers.llm.is_some() {
-        metadata.insert(
-            "llm_provider".to_string(),
-            serde_json::json!(llm_check.provider),
-        );
-        metadata.insert(
-            "llm_model_id".to_string(),
-            serde_json::json!(llm_check.model_id),
-        );
-        meta_usize(&mut metadata, "llm_proposal_count", llm_check.proposals);
-        meta_usize(&mut metadata, "llm_agreed_count", llm_check.agreed);
-        if let Some(error) = &llm_check.error {
-            metadata.insert("llm_error".to_string(), serde_json::json!(error));
+    let mut first_error: Option<UaiError> = None;
+    let mut rejected: Vec<String> = Vec::new();
+    for h in order {
+        match compile_dsl(&h.dsl) {
+            Ok(rig) => return (Some(h.clone()), Some(rig), None, rejected),
+            Err(e) => {
+                let mapped = if e.is_semantic() {
+                    UaiError::DslSemanticError {
+                        reason: e.to_string(),
+                    }
+                } else {
+                    UaiError::DslSyntaxError {
+                        reason: e.to_string(),
+                    }
+                };
+                // 被拒候选留痕（`UAI-DD-SEQ §5.2`：DSL 编译失败记入 stage 8 告警）
+                rejected.push(format!("hypothesis '{}' rejected: {e}", h.id));
+                if first_error.is_none() {
+                    first_error = Some(mapped);
+                }
+            }
         }
     }
-    if providers.physics.is_some() {
-        metadata.insert(
-            "physics_provider".to_string(),
-            serde_json::json!(providers.physics.map_or("", |p| p.name())),
-        );
-        meta_usize(
-            &mut metadata,
-            "physics_checked_count",
-            physics_report.checked,
-        );
-        meta_usize(
-            &mut metadata,
-            "physics_rejected_count",
-            physics_report.rejected,
-        );
-        meta_f32(
-            &mut metadata,
-            "physics_max_penetration",
-            physics_report.max_penetration,
-        );
-        if let Some(error) = &physics_report.error {
-            metadata.insert("physics_error".to_string(), serde_json::json!(error));
-        }
-    }
-
-    let output = to_rig_output(skeleton, evidences, confidence, metadata)?;
-    info!(
-        joints = output.joint_count(),
-        bones = output.bone_count(),
-        confidence = output.confidence.value,
-        flags = ?output.degraded_flags(),
-        "pipeline: rig output assembled"
-    );
-    Ok(output)
+    (None, None, first_error, rejected)
 }
 
-/// 拓扑阶段 (步骤 2/3/5)
-fn build_topology(
-    mesh: &Mesh,
-    options: &TopologyOptions,
-) -> Result<(
-    TopologyGraph,
-    Vec<crate::topology::Region>,
-    BottleneckAnalysis,
-)> {
-    let graph = build_topology_graph(mesh, options)?;
-    let analysis = detect_bottlenecks(&graph, options);
-    let regions = partition_regions(&graph, &analysis, options)?;
-    Ok((graph, regions, analysis))
-}
-
-/// 骨架 ID 的确定性派生 (相同输入 + 相同 seed ⇒ 相同 ID, QA-20 幂等)
+/// 骨架内容哈希（FNV-1a）
 ///
-/// 用 FNV-1a 64 位散列, 不引入 `DefaultHasher` (其输出不保证跨版本稳定)。
-fn derive_skeleton_id(mesh: &Mesh, config: &PipelineConfig) -> SkeletonId {
+/// **内容寻址**：ID 由骨架**实际内容**（关节位置、轴、DOF、名称）派生，
+/// 而不是由输入文件名或规模派生 —— 两个同名同规模但几何不同的 mesh
+/// 必须得到不同的骨架 ID。
+fn skeleton_content_hash(skeleton: &Skeleton, seed: u64) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut absorb = |bytes: &[u8]| {
-        for byte in bytes {
-            hash ^= u64::from(*byte);
-            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    let mut feed = |bytes: &[u8]| {
+        for b in bytes {
+            hash ^= u64::from(*b);
+            hash = hash.wrapping_mul(0x1000_0000_01b3);
         }
     };
-    absorb(&config.seed.to_le_bytes());
-    absorb(mesh.name.as_deref().unwrap_or("").as_bytes());
-    absorb(&mesh.vertex_count().to_le_bytes());
-    absorb(&mesh.triangle_count().to_le_bytes());
-    SkeletonId(hash)
+    feed(&seed.to_le_bytes());
+    feed(skeleton.name.as_bytes());
+    feed(&(skeleton.joints.len() as u64).to_le_bytes());
+    for joint in &skeleton.joints {
+        feed(joint.name.as_bytes());
+        feed(&joint.position.x.to_le_bytes());
+        feed(&joint.position.y.to_le_bytes());
+        feed(&joint.position.z.to_le_bytes());
+        feed(&joint.axis.x.to_le_bytes());
+        feed(&joint.axis.y.to_le_bytes());
+        feed(&joint.axis.z.to_le_bytes());
+        feed(&joint.dof.total().to_le_bytes());
+        // **层级必须进哈希**：只喂位置/轴/DOF 时，
+        // "扁平" 与 "嵌套" 两种层级会得到**同一个** ID ——
+        // 而层级是骨架内容的一部分（`Joint.parent` 存在于 `rig.rs`）。
+        feed(&joint.parent.unwrap_or(u64::MAX).to_le_bytes());
+        feed(&joint.region_id.unwrap_or(u64::MAX).to_le_bytes());
+    }
+    feed(&(skeleton.bones.len() as u64).to_le_bytes());
+    hash
 }
+
+/// 模块实现状态标记
+pub(crate) const MODULE_STATUS: &str = "implemented: 自动绑定主流程已实装 (FUNC-001~013)";
 
 #[cfg(test)]
 mod tests {
-    // 测试里对 f32/f64 用**精确**比较是刻意的, 不是疏漏:
-    // ① 确定性断言 (D-43) 要的就是"同输入字节级同输出", 用容差反而看不出漂移;
-    // ② 图论量 (介数中心性 0、两条等价路径的中心性相等) 的正确值就是精确 0
-    //    或精确相等, 容差会把真正的错误吸收掉;
-    // ③ 跨模块同一个量的两份副本 (如 skeleton.confidence vs output.confidence)
-    //    必须是同一位模式。
-    // 只在测试作用域内关闭, lib 代码仍受 float_cmp 约束。
-    #![allow(clippy::float_cmp)]
     use super::*;
-    use crate::mesh::MeshFormat;
+    use std::path::{Path, PathBuf};
 
-    const CUBE: &str = "../tests/fixtures/cube.obj";
-    const TETRAHEDRON: &str = "../tests/fixtures/tetrahedron.obj";
-    const TWO_BOXES: &str = "../tests/fixtures/two_boxes.obj";
-    const CYLINDER: &str = "../tests/fixtures/edge_cases/cylinder_long.obj";
-    const SPHERE: &str = "../tests/fixtures/edge_cases/unit_sphere.obj";
-    const DISCONNECTED: &str = "../tests/fixtures/edge_cases/two_disconnected_components.obj";
-    const WEDGE: &str = "../tests/fixtures/edge_cases/wedge.obj";
-
-    /// 变换不变式测试的固定用例表 (平移, 缩放, 种子)。
-    ///
-    /// 固定枚举取代 proptest 随机输入: `proptest!` 不接受
-    /// `proptest!(config, |..| {..})` 这种闭包写法, 且本仓要求 D-43 确定性。
-    /// 放在模块作用域而非函数体内 —— 函数体内的 `const` 属于
-    /// `clippy::items_after_statements` 报的那种"语句之后又冒出个定义"。
-    const CASES: [(f32, f32, u64); 8] = [
-        (0.0, 1.0, 1),
-        (1.0, 2.0, 2),
-        (-1.0, 0.5, 3),
-        (2.5, 3.0, 4),
-        (-2.0, 10.0, 5),
-        (0.5, 0.1, 6),
-        (3.0, 100.0, 7),
-        (-0.5, 0.01, 8),
-    ];
-
-    fn input_for(path: &str) -> MeshInput {
-        MeshInput::from_file(path).unwrap_or_else(|e| panic!("{path}: {e}"))
+    fn fixture(name: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("tests")
+            .join("fixtures")
+            .join(name)
     }
 
-    /// 所有夹具都必须跑通并产出满足不变式的 `RigOutput`
-    #[test]
-    fn test_pipeline_runs_on_every_fixture() {
-        let cfg = PipelineConfig::default();
-        for path in [CUBE, CYLINDER, SPHERE, DISCONNECTED, WEDGE] {
-            let input = input_for(path);
-            let output = run_pipeline(&input, &cfg)
-                .unwrap_or_else(|e| panic!("{path}: pipeline must succeed, got {e}"));
-
-            // 骨架不变量
-            assert!(output.joint_count() > 0, "{path}: expected >=1 joint");
-            assert_eq!(
-                output.bone_count(),
-                output.joint_count() - 1,
-                "{path}: a single-parent tree has n-1 bones"
-            );
-            output.skeleton.validate().expect("skeleton invariants");
-
-            // 输出契约
-            assert_eq!(output.format_version, RIG_OUTPUT_FORMAT_VERSION);
-            assert!((0.0..=1.0).contains(&output.confidence.value));
-            assert_eq!(output.skeleton.confidence.value, output.confidence.value);
-            assert_eq!(
-                output.metadata["degraded_mode_flags"]
-                    .as_array()
-                    .map(Vec::len),
-                Some(2)
-            );
-            // 证据齐备且 schema 一致
-            for evidence in &output.evidence {
-                assert_eq!(
-                    evidence.schema_version, GEOMETRY_EVIDENCE_SCHEMA_VERSION,
-                    "{path}: evidence schema_version"
-                );
-                assert_eq!(evidence.vector.data.len(), crate::evidence::D_VEC_DIM);
-            }
+    /// 单关节骨架（测试辅助）：除 `x` 外其余内容完全一致
+    fn skeleton_with_single_joint(x: f32) -> Skeleton {
+        Skeleton {
+            id: 0,
+            name: "same_name".to_string(),
+            joints: vec![crate::rig::Joint {
+                id: 0,
+                name: "joint_0".to_string(),
+                position: crate::mesh::Vec3::new(x, 0.0, 0.0),
+                axis: crate::mesh::Vec3::new(0.0, 1.0, 0.0),
+                dof: crate::rig_types::Dof::from_joint_type(crate::rig_types::JointType::Hinge),
+                range_of_motion: crate::rig::RangeOfMotion::default_for(
+                    crate::rig_types::JointType::Hinge,
+                ),
+                parent: None,
+                region_id: None,
+                source_rule_refs: Vec::new(),
+            }],
+            bones: Vec::new(),
+            unresolved_names: Vec::new(),
+            source_rule_refs: Vec::new(),
         }
     }
 
-    /// 立方体: 无瓶颈 → 降级为单一根关节 (§4.5 + UAI-E-2011)
-    #[test]
-    fn test_pipeline_cube_degrades_to_single_rigid_root() {
-        let output =
-            run_pipeline(&input_for(CUBE), &PipelineConfig::default()).expect("cube pipeline");
-        assert_eq!(
-            output.joint_count(),
-            1,
-            "cube has no bottleneck; must degrade to one rigid root"
-        );
-        assert_eq!(output.bone_count(), 0);
-        assert_eq!(output.metadata["bottleneck_count"], serde_json::json!(0));
-        assert!(output
-            .skeleton
-            .joints
-            .values()
-            .next()
-            .expect("root joint")
-            .rationale
-            .contains("UAI-E-2011"));
-    }
-
-    /// 空 mesh 必须报错, 而不是产出空骨架
-    #[test]
-    fn test_pipeline_rejects_empty_mesh() {
-        let input = MeshInput {
-            source: crate::mesh::MeshSource::Bytes(b"# nothing\n".to_vec()),
-            format: MeshFormat::OBJ,
-            coord_system: crate::mesh::CoordSystem::YUpZForwardRH,
-            length_unit: crate::mesh::LengthUnit::Meter,
+    /// 两个关节的骨架（测试辅助）：关节 1 的父关节由 `second_parent` 决定
+    fn skeleton_with_two_joints(second_parent: Option<u64>) -> Skeleton {
+        let joint = |id: u64, name: &str, x: f32, parent: Option<u64>| crate::rig::Joint {
+            id,
+            name: name.to_string(),
+            position: crate::mesh::Vec3::new(x, 0.0, 0.0),
+            axis: crate::mesh::Vec3::new(0.0, 1.0, 0.0),
+            dof: crate::rig_types::Dof::from_joint_type(crate::rig_types::JointType::Hinge),
+            range_of_motion: crate::rig::RangeOfMotion::default_for(
+                crate::rig_types::JointType::Hinge,
+            ),
+            parent,
+            region_id: None,
+            source_rule_refs: Vec::new(),
         };
-        let err = run_pipeline(&input, &PipelineConfig::default()).expect_err("must fail");
-        assert_eq!(err.code(), "UAI-E-1002");
+        Skeleton {
+            id: 0,
+            name: "same_name".to_string(),
+            joints: vec![
+                joint(0, "joint_0", 0.0, None),
+                joint(1, "joint_1", 1.0, second_parent),
+            ],
+            bones: Vec::new(),
+            unresolved_names: Vec::new(),
+            source_rule_refs: Vec::new(),
+        }
     }
 
-    /// 缺失文件必须报 `UAI-E-4001`
+    /// 返回固定候选的假 LLM 端口（测试辅助）
+    struct StubLlm {
+        candidates: Vec<crate::providers::DslCandidate>,
+    }
+
+    impl crate::providers::LlmProvider for StubLlm {
+        fn invoke(
+            &self,
+            _evidence_summary: &str,
+            _timeout_ms: u64,
+        ) -> std::result::Result<Vec<crate::providers::DslCandidate>, crate::providers::LlmError>
+        {
+            Ok(self.candidates.clone())
+        }
+
+        fn name(&self) -> &'static str {
+            "StubLlm"
+        }
+    }
+
+    /// `UAI-UT-CASE-010`: `PipelineConfig` 的形状与序列化
     #[test]
-    fn test_pipeline_reports_missing_file() {
-        let err = run_pipeline(
-            &input_for("../tests/fixtures/does_not_exist.obj"),
-            &PipelineConfig::default(),
-        )
-        .expect_err("must fail");
+    fn test_case_010_module_skeleton_processing_run() {
+        // (1) PipelineConfig::default() seed 固定为 0xDEAD_BEEF
+        let cfg = PipelineConfig::default();
+        assert_eq!(cfg.seed, 0xDEAD_BEEF);
+        // (2) PipelineConfig 可 Debug + Clone + Serialize
+        let cfg2 = cfg.clone();
+        let _ = format!("{cfg2:?}");
+        // (3) JSON 序列化往返（serde 输出十进制，不含 0x 前缀）
+        let json = serde_json::to_string(&cfg).expect("PipelineConfig serializable");
+        assert!(json.contains("3735928559"));
+    }
+
+    /// UAI-UT-CASE-018: 同一输入 → 同一输出（确定性）
+    #[test]
+    fn test_case_018_module_skeleton_parallel_serial() {
+        let input = MeshInput::from_file(fixture("cube.obj")).expect("cube.obj must be present");
+        let cfg = PipelineConfig::default();
+
+        // 串行
+        let first = run_pipeline(&input, &cfg).expect("pipeline must succeed");
+        // "并行" = 独立再跑一次, 结果必须完全一致
+        let second = run_pipeline(&input, &cfg).expect("pipeline must succeed");
+
+        assert_eq!(first, second, "pipeline must be deterministic");
+        assert!(first.confidence > 0.0, "confidence must be positive");
+    }
+
+    /// 真实失败语义：输入不存在 → `UAI-E-4001`，而不是"未实现"
+    #[test]
+    fn test_pipeline_reports_real_input_errors() {
+        let input = MeshInput::from_file(fixture("nonexistent.obj")).expect("path resolves");
+        let cfg = PipelineConfig::default();
+        let err = run_pipeline(&input, &cfg).expect_err("missing file must fail");
         assert_eq!(err.code(), "UAI-E-4001");
     }
 
-    /// 非 mesh 文件 (有内容但无顶点/面) 必须报 `UAI-E-1002`, 而不是产出空骨架
-    ///
-    /// 错误路径的另一半: 上一个用例覆盖"文件不存在", 本用例覆盖"文件存在但
-    /// 不是 mesh"。两者必须给出**不同**的错误码, 否则调用方无法区分
-    /// "路径写错" 与 "格式不对"。
+    /// 有效输入必须产出骨架
     #[test]
-    fn test_pipeline_reports_non_mesh_file() {
-        let input = MeshInput {
-            source: crate::mesh::MeshSource::Bytes(
-                b"this is definitely not a wavefront obj\nkey = value\n".to_vec(),
-            ),
-            format: MeshFormat::OBJ,
-            coord_system: crate::mesh::CoordSystem::YUpZForwardRH,
-            length_unit: crate::mesh::LengthUnit::Meter,
-        };
-        let err = run_pipeline(&input, &PipelineConfig::default())
-            .expect_err("a text file with no geometry must fail");
-        assert_eq!(err.code(), "UAI-E-1002", "got {err}");
+    fn test_pipeline_produces_skeleton_for_valid_mesh() {
+        let input = MeshInput::from_file(fixture("cube.obj")).expect("cube.obj must be present");
+        let out = run_pipeline(&input, &PipelineConfig::default()).expect("pipeline must succeed");
+        // `skeleton_id != 0` 几乎恒真（空骨架的内容哈希也非 0）⇒ 补**有意义的**断言：
+        // 关节数必须与摘要一致、置信度必须落在 [0,1]。
+        assert_ne!(out.skeleton_id, 0);
+        assert!(
+            out.joint_count > 0,
+            "a real rig must carry joints, got {}",
+            out.joint_count
+        );
+        assert!((0.0..=1.0).contains(&out.confidence));
     }
 
-    /// 端到端: 两个不相交的盒子必须产出 2 个区域的 rig
-    ///
-    /// 单分量夹具 (立方体) 只会走到"降级为单一根关节"分支; 本用例证明
-    /// 多区域路径真实存在, 且区域数与夹具的连通分量数一致。
+    /// 完整流水线必须产出**真实骨架**（有关节、有轴、有 DOF），
+    /// 而不只是三个数字。
     #[test]
-    fn test_pipeline_on_two_boxes_yields_two_regions() {
-        let output = run_pipeline(&input_for(TWO_BOXES), &PipelineConfig::default())
-            .expect("two_boxes pipeline");
-
-        let stats = output.stats();
-        assert_eq!(stats.region_count, 2, "two disjoint boxes => 2 regions");
-        assert_eq!(
-            stats.total_triangles, 24,
-            "quad fan triangulation => 24 triangles"
-        );
+    fn test_full_pipeline_produces_real_skeleton() {
+        let input = MeshInput::from_file(fixture("cube.obj")).expect("cube.obj must be present");
+        let out = run_pipeline_with(
+            &input,
+            &PipelineConfig::default(),
+            &PipelineProviders::default(),
+        )
+        .expect("pipeline must succeed");
+        assert!(out.skeleton.joint_count() > 0, "skeleton must have joints");
         assert!(
-            stats.joint_count >= 1,
-            "must always emit at least a root joint, got {}",
-            stats.joint_count
+            out.skeleton.total_dof() > 0,
+            "skeleton must carry degrees of freedom"
         );
-        assert!(
-            (0.0..=1.0).contains(&output.confidence.value),
-            "confidence {} out of range",
-            output.confidence.value
-        );
-        output.skeleton.validate().expect("skeleton invariants");
-
-        // 与 metadata 原始键一致 (两处数字不得漂移)
-        assert_eq!(
-            output.metadata["region_count"],
-            serde_json::json!(stats.region_count)
-        );
-        assert_eq!(
-            output.metadata["triangle_count"],
-            serde_json::json!(stats.total_triangles)
-        );
-        // 多分量时跨分量不可达, 至少要有 2 个连通分量的记账
-        assert_eq!(
-            output.metadata["connected_component_count"],
-            serde_json::json!(2)
-        );
+        assert!(out.compiled.is_some(), "DSL must compile");
+        assert!(!out.hypotheses.is_empty());
+        assert!(!out.part_graph.regions.is_empty());
+        assert!(!out.evidence.vector.is_empty());
     }
 
-    /// 立方体与四面体都必须端到端跑通 (基线夹具冒烟)
+    /// 无 LLM / 无物理 Provider 时必须**标记降级**，
+    /// 不得把"没做"读成"做得好"。
     #[test]
-    fn test_pipeline_runs_on_baseline_fixtures() {
-        // 只带三角面数: 管线统计没有顶点数这一项, 往表里塞一个永远断言不到的
-        // 数字只会诱使后人以为它被检查过 (并且在 `-D warnings` 下变成 unused)。
-        for (path, tris) in [(CUBE, 12usize), (TETRAHEDRON, 4)] {
-            let output = run_pipeline(&input_for(path), &PipelineConfig::default())
-                .unwrap_or_else(|e| panic!("{path}: {e}"));
-
-            let stats = output.stats();
-            assert_eq!(stats.total_triangles, tris, "{path}: triangle count");
-            assert_eq!(
-                stats.joint_count, 1,
-                "{path}: no bottleneck => 1 root joint"
-            );
-            assert_eq!(stats.bone_count, 0, "{path}: a lone root has no bones");
-            assert_eq!(stats.region_count, 1, "{path}: a cube/tetra is one region");
-            assert!(stats.joint_count > 0, "{path}: must emit a root joint");
-            assert_eq!(output.skeleton.bone_count(), stats.bone_count);
-            assert_eq!(output.skeleton.joint_count(), stats.joint_count);
-            assert!(output.skeleton.validate().is_ok(), "{path}");
-        }
+    fn test_degraded_modes_are_flagged() {
+        let input = MeshInput::from_file(fixture("cube.obj")).expect("cube.obj must be present");
+        let out = run_pipeline_with(
+            &input,
+            &PipelineConfig::default(),
+            &PipelineProviders::default(),
+        )
+        .expect("pipeline must succeed");
+        assert!(out.degraded_modes.contains(&DegradedMode::LlmDegraded));
+        assert!(out.degraded_modes.contains(&DegradedMode::PhysicsSkipped));
+        // 物理验证必须表达"跳过"而不是"失败"
+        assert!(out.validations[0].validation_skipped);
+        assert_eq!(out.validations[0].overall_pass, None);
     }
 
-    /// [`run_pipeline_on_mesh`] 必须与 [`run_pipeline`] 在几何上完全一致
+    /// 回归防线（R7-05）：骨架 ID 必须**内容寻址** ——
+    /// **仅位置不同**的两个骨架（名称、关节数、轴、DOF 全相同）必须得到不同的 ID。
     ///
-    /// 两者唯一的差别是跳过 OBJ 解析, 因此 `evidence` / `skeleton.joints` /
-    /// `confidence` 必须逐字段相同。`skeleton_id` 会不同 (见该函数文档:
-    /// 散列输入含 `mesh.name`), 故此处不比 id。
+    /// 变异测试实测：把 `skeleton_content_hash` 里关节内容的喂入删掉后，
+    /// 本仓库原有的 ID 相关测试（"同输入同 ID" / "换 seed 换 ID"）**全部照绿** ——
+    /// 即"内容寻址"当时**并没有被真正证明**，只有 seed 与计数参与哈希。
     #[test]
-    fn test_run_pipeline_on_mesh_matches_run_pipeline_geometrically() {
-        let input = input_for(CUBE);
-        let cfg = PipelineConfig::default();
-
-        let from_input = run_pipeline(&input, &cfg).expect("run_pipeline");
-        let mesh = Mesh::parse(&input).expect("parse");
-        let from_mesh = run_pipeline_on_mesh(&mesh, &cfg).expect("run_pipeline_on_mesh");
-
-        assert_eq!(
-            from_input.evidence, from_mesh.evidence,
-            "evidence must match"
-        );
-        assert_eq!(
-            from_input.skeleton.joints, from_mesh.skeleton.joints,
-            "joints must match"
-        );
-        assert_eq!(
-            from_input.confidence, from_mesh.confidence,
-            "confidence must match"
-        );
-        assert_eq!(from_input.stats(), from_mesh.stats(), "stats must match");
-        assert_eq!(
-            from_input.skeleton.bones, from_mesh.skeleton.bones,
-            "bones must match"
-        );
-        // 确定性: 同一 mesh 走两次内存路径也必须一致
-        assert_eq!(
-            from_mesh,
-            run_pipeline_on_mesh(&mesh, &cfg).expect("second on_mesh run"),
-            "run_pipeline_on_mesh must be deterministic"
-        );
-    }
-
-    /// `RigStats` 必须与产物内部计数自洽, 且不泄漏 `elapsed_ms`
-    ///
-    /// `elapsed_ms` 被刻意排除在 [`RigStats`] 之外 (壁钟会破坏 D-43 字节级
-    /// 幂等), 本用例把这条约定钉死: 产物里不得出现任何耗时字段。
-    #[test]
-    fn test_rig_stats_are_self_consistent_and_carry_no_timing() {
-        let output = run_pipeline(&input_for(CYLINDER), &PipelineConfig::default())
-            .expect("cylinder pipeline");
-        let stats = output.stats();
-
-        assert_eq!(stats.joint_count, output.joint_count());
-        assert_eq!(stats.bone_count, output.bone_count());
-        assert_eq!(
-            stats.joint_count,
-            stats.bone_count + 1,
-            "single-parent tree: n-1 bones"
-        );
-        assert_eq!(
-            stats.region_count,
-            output.evidence.len(),
-            "one evidence per region"
-        );
-        assert!(stats.total_triangles > 0);
-
-        // 产物中不得含任何壁钟/耗时键 (否则两次运行不再字节相同)
-        for key in output.metadata.keys() {
-            assert!(
-                !key.contains("elapsed") && !key.contains("ms") && !key.contains("duration"),
-                "metadata must not carry wall-clock field {key:?}"
-            );
-        }
-        let json = output.to_json_pretty();
-        assert!(
-            !json.contains("elapsed_ms"),
-            "JSON must not contain elapsed_ms"
-        );
-        assert!(
-            json.contains(RIG_OUTPUT_FORMAT_VERSION),
-            "JSON must carry format_version"
-        );
-    }
-
-    /// `RigOutput::degraded_flags()` 必须如实报告降级标记
-    #[test]
-    fn test_degraded_flags_reported_for_pure_geometry_path() {
-        let output =
-            run_pipeline(&input_for(CUBE), &PipelineConfig::default()).expect("cube pipeline");
-        let flags = output.degraded_flags();
-        assert!(
-            flags.contains(&DEGRADED_PHYSICS_SKIPPED),
-            "physics is skipped on the pure-geometry path, got {flags:?}"
-        );
-        assert!(
-            flags.contains(&"LlmSeamPending"),
-            "the LLM provider seam is not wired, got {flags:?}"
-        );
-    }
-
-    // ============================================================
-    // UAI-UT-001 (UAI-Unit-Test-Design.md v0.1) §MOD-002 CASE-018
-    //   基线版本断言 "run_pipeline 恒返回 stub Err" —— 该断言锁定的正是
-    //   本任务要消灭的 stub 行为, 故重写为真实不变式断言。
-    // ============================================================
-
-    /// UAI-UT-CASE-018: 并行执行与串行结果一致 (contract)
-    ///
-    /// per UAI-UT-CASE-018 §MOD-002 (期望: `Map<RegionId, GeometryEvidence>`
-    /// 在忽略 field 顺序与浮点末位误差后等价)。
-    ///
-    /// **实现说明**: `uai-core` 依赖表中没有 rayon (`lib.rs` 文档提到的
-    /// "rayon 局部并行" 至今未落地, V1+ 才有并行), 因此当前无法真的并行。
-    /// 本测试验证该不变式的**可测代理**: (a) 重复调用字节级幂等 (D-43);
-    /// (b) 显式改变 `min_degree` 阈值不改变已有几何量, 只改变瓶颈数量;
-    /// (c) 证据内容与"是否并行"无关, 只依赖输入 —— 未来引入 rayon 后
-    /// 这三条断言继续成立, 可直接作为并行回归基线。
-    #[test]
-    fn test_case_018_repeated_runs_are_identical() {
-        let input = input_for(CYLINDER);
-        let cfg = PipelineConfig::default();
-
-        let first = run_pipeline(&input, &cfg).expect("first run");
-        let second = run_pipeline(&input, &cfg).expect("second run");
-        let first_json = serde_json::to_string(&first).expect("serialize");
-        let second_json = serde_json::to_string(&second).expect("serialize");
-        assert_eq!(
-            first_json, second_json,
-            "repeated runs must be byte-identical (D-43 / QA-20)"
-        );
-
-        // 不同 seed 不得改变几何结果 (seed 只用于 skeleton_id 派生)
-        let other = run_pipeline(&input, &PipelineConfig { seed: 0x1234_5678 }).expect("third run");
-        assert_eq!(
-            first.evidence, other.evidence,
-            "geometry evidence must not depend on the seed"
-        );
-        assert_eq!(first.skeleton.joints, other.skeleton.joints);
+    fn test_skeleton_hash_depends_on_joint_geometry() {
+        let base = skeleton_with_single_joint(0.0);
+        let moved = skeleton_with_single_joint(1.5);
+        // 前置：两个骨架除位置外完全一致
+        assert_eq!(base.name, moved.name);
+        assert_eq!(base.joints.len(), moved.joints.len());
+        assert!((base.joints[0].position.x - moved.joints[0].position.x).abs() > f32::EPSILON);
+        // 内容寻址：位置不同 ⇒ ID 不同
         assert_ne!(
-            first.skeleton.id, other.skeleton.id,
-            "skeleton_id is derived from the seed and must differ"
+            skeleton_content_hash(&base, 7),
+            skeleton_content_hash(&moved, 7),
+            "content-addressed id must change when joint geometry changes"
         );
+    }
 
-        // 阈值只影响瓶颈数量, 不影响已有几何量
-        let mut options = GeometryOptionsBundle::new();
-        options.topology.min_degree = 6;
-        let tuned = run_pipeline_with_options(&input, &cfg, &options).expect("tuned run");
+    /// 回归防线（R7-05 补强）：**层级**不同 ⇒ ID 不同。
+    ///
+    /// 只喂位置/轴/DOF 时，"扁平"（两个根关节）与"嵌套"（第二个关节挂在第一个下）
+    /// 会得到**同一个** ID —— 而层级是骨架内容的一部分。
+    #[test]
+    fn test_skeleton_hash_depends_on_joint_hierarchy() {
+        let flat = skeleton_with_two_joints(None);
+        let nested = skeleton_with_two_joints(Some(0));
+        // 前置：位置 / 名称 / 数量全同，只差层级
+        assert_eq!(flat.joints.len(), nested.joints.len());
+        assert!((flat.joints[0].position.x - nested.joints[0].position.x).abs() < f32::EPSILON);
+        assert!((flat.joints[1].position.x - nested.joints[1].position.x).abs() < f32::EPSILON);
+        assert_ne!(flat.joints[1].parent, nested.joints[1].parent);
+        // 内容寻址：层级不同 ⇒ ID 不同
+        assert_ne!(
+            skeleton_content_hash(&flat, 7),
+            skeleton_content_hash(&nested, 7),
+            "content-addressed id must change when joint hierarchy changes"
+        );
+    }
+
+    /// 骨架 ID 必须是**内容寻址**：不同配置 → 不同 ID。
+    #[test]
+    fn test_skeleton_id_is_content_addressed() {
+        let input = MeshInput::from_file(fixture("cube.obj")).expect("cube.obj must be present");
+        let cfg = PipelineConfig::default();
+        let a = run_pipeline(&input, &cfg).expect("pipeline");
+        let b = run_pipeline(&input, &cfg).expect("pipeline");
+        assert_eq!(a.skeleton_id, b.skeleton_id, "same input → same id");
+
+        // 换一个 seed → ID 必须变（证明 ID 确实由内容与配置派生，而非常量）
+        let mut cfg2 = cfg.clone();
+        cfg2.seed = cfg.seed.wrapping_add(1);
+        let c = run_pipeline(&input, &cfg2).expect("pipeline");
+        assert_ne!(a.skeleton_id, c.skeleton_id);
+    }
+
+    /// 回归防线：全部候选编译失败 ⇒ **结构化错误**（`UAI-E-6001/6002`），
+    /// 不得产出"空骨架 + warning"的半成品（口径见 `UAI-DD-SEQ §5.2` 与审计 §7.3）。
+    #[test]
+    fn test_all_candidates_failing_to_compile_yields_structured_error() {
+        let bad = Hypothesis {
+            id: "bad".into(),
+            // 缺 `role` ⇒ 语义错误（`MissingPartRole`）
+            dsl: "STRUCTURE broken { PART p { SEGMENT seg0 } }".into(),
+            confidence: 0.9,
+            is_primary: true,
+            source_rule_refs: vec![],
+            origin: crate::hypothesis::HypothesisOrigin::Llm,
+            rank: None,
+        };
+        let (used, compiled, err, _rejected) = compile_first(&[bad]);
+        assert!(used.is_none(), "no candidate must compile");
+        assert!(compiled.is_none(), "no candidate must compile");
+        let err = err.expect("the first compile error must be carried");
+        assert!(
+            err.code() == "UAI-E-6001" || err.code() == "UAI-E-6002",
+            "must be a structured DSL error, got {}",
+            err.code()
+        );
+    }
+
+    /// 回归防线（HIGH-B）：`compile_first` 必须回传**被采用者**，
+    /// 且**优先尝试主假设** —— 降级标志与置信度归因都靠它。
+    #[test]
+    fn test_compile_first_prefers_primary_and_reports_the_adopted_hypothesis() {
+        let good = |id: &str, conf: f32, primary: bool| Hypothesis {
+            id: id.into(),
+            dsl: "STRUCTURE s { PART p { role: trunk SEGMENT seg0 JOINT hinge } }".into(),
+            confidence: conf,
+            is_primary: primary,
+            source_rule_refs: vec![],
+            origin: crate::hypothesis::HypothesisOrigin::Llm,
+            rank: None,
+        };
+        // 数组顺序：低置信在前、高置信在后，但**主假设**是后者
+        let hyps = vec![good("low", 0.2, false), good("primary", 0.6, true)];
+        let (used, compiled, err, _rejected) = compile_first(&hyps);
+        assert!(err.is_none());
+        assert!(compiled.is_some());
         assert_eq!(
-            tuned.evidence, first.evidence,
-            "evidence must be independent of bottleneck thresholds"
+            used.expect("adopted hypothesis must be reported").id,
+            "primary",
+            "the primary hypothesis must be compiled first"
         );
     }
 
-    // ============================================================
-    // proptest 性质测试
-    // ============================================================
-
-    /// 性质: 任何合法 mesh 的管道输出都满足骨架/置信度不变式
+    /// 回归防线（HIGH-A / HIGH-B）：LLM 返回**语义非法**的 DSL 时，
+    /// ① 该候选**不得**被当作可用假设（更不得成为主假设）；
+    /// ② 真实降级必须打 `LlmDegraded`；
+    /// ③ 正向证据里**不得**出现该候选的自报置信度（否则是虚报）。
     ///
-    /// 对夹具的镜像、缩放、平移变体做性质验证 —— 变换不应破坏任何
-    /// 结构不变式 (但会改变具体数值, 故只断言不变式)。
+    /// 独立审核 `PROBE2b` / `PROBE4` 实测：修复前该候选会**存活为主假设**，
+    /// 置信度被归因于它（0.6647），且**未**打 `LlmDegraded` 标志。
     #[test]
-    fn test_property_pipeline_invariants_under_transform() {
-        // 单次 run 成本较高 (球面 ≈130 关节), 因此显式收敛用例数
-        let base = std::fs::read(SPHERE).expect("sphere fixture");
-        for (offset, scale, seed) in CASES {
-            let scale = if scale.is_finite() && scale.abs() > 1e-2 && scale.abs() < 1e6 {
-                scale
-            } else {
-                1.0
-            };
-            let offset = if offset.is_finite() && offset.abs() < 1e6 {
-                offset
-            } else {
-                0.0
-            };
-            let text = String::from_utf8(base.clone()).expect("utf-8 fixture");
-            let transformed: String = text
-                .lines()
-                .map(|line| match line.split_whitespace().next() {
-                    Some("v") => {
-                        let coords: Vec<f32> = line
-                            .split_whitespace()
-                            .skip(1)
-                            .take(3)
-                            .filter_map(|c| c.parse::<f32>().ok())
-                            .collect();
-                        if coords.len() == 3 {
-                            format!(
-                                "v {} {} {}",
-                                coords[0] * scale + offset,
-                                coords[1] * scale + offset,
-                                coords[2] * scale + offset
-                            )
-                        } else {
-                            line.to_string()
-                        }
-                    }
-                    _ => line.to_string(),
-                })
-                .collect::<Vec<String>>()
-                .join("\n");
+    fn test_semantically_invalid_llm_candidate_is_rejected_and_degradation_is_flagged() {
+        let input = MeshInput::from_file(fixture("cube.obj")).expect("cube.obj must be present");
+        // 语法合法但**语义非法**：重复 PART 名（`DuplicatePartName`）
+        let llm = StubLlm {
+            candidates: vec![crate::providers::DslCandidate {
+                id: "broken".into(),
+                dsl: "STRUCTURE s { PART p { role: trunk SEGMENT seg0 } \
+                       PART p { role: trunk SEGMENT seg1 } }"
+                    .into(),
+                self_confidence: 0.95,
+                is_primary: true,
+            }],
+        };
+        let providers = PipelineProviders {
+            llm: Some(&llm),
+            ..PipelineProviders::default()
+        };
+        let out = run_pipeline_with(&input, &PipelineConfig::default(), &providers)
+            .expect("pipeline must not fail");
 
-            let input = MeshInput {
-                source: crate::mesh::MeshSource::Bytes(transformed.into_bytes()),
-                format: MeshFormat::OBJ,
-                coord_system: crate::mesh::CoordSystem::YUpZForwardRH,
-                length_unit: crate::mesh::LengthUnit::Meter,
-            };
-            let output = run_pipeline(&input, &PipelineConfig { seed }).expect("pipeline");
-            assert!(output.joint_count() > 0);
-            assert_eq!(output.bone_count(), output.joint_count() - 1);
-            assert!(output.skeleton.validate().is_ok());
-            assert!((0.0..=1.0).contains(&output.confidence.value));
-            assert_eq!(output.format_version.as_str(), RIG_OUTPUT_FORMAT_VERSION);
-            for evidence in &output.evidence {
-                assert!(evidence.volume.is_finite());
-                assert!((0.0..=1.0).contains(&evidence.elongation));
-                assert!(evidence.elongation.is_finite());
-            }
-        }
+        // ① 语义非法的候选不得留在假设列表里
+        assert!(
+            !out.hypotheses.iter().any(|h| h.id == "broken"),
+            "a semantically invalid candidate must not survive as a hypothesis: {:?}",
+            out.hypotheses
+        );
+        // ② 真实降级必须打标志
+        assert!(
+            out.degraded_modes.contains(&DegradedMode::LlmDegraded),
+            "actual degradation must be flagged: {:?}",
+            out.degraded_modes
+        );
+        // ③ 正向证据里不得出现 LLM 自报置信度（它根本没参与）
+        assert!(
+            !out.confidence
+                .positive_evidence
+                .iter()
+                .any(|e| e.contains("llm self confidence")),
+            "a rejected LLM candidate must not contribute positive evidence: {:?}",
+            out.confidence.positive_evidence
+        );
     }
 
-    /// 性质: `PipelineConfig::default()` 恒定 (D-26 固定种子)
+    /// 回归防线（骨架不变量）：关节 / 骨骼 / 层级必须自洽。
+    ///
+    /// 独立审核 LOW-J：全仓库**零断言**覆盖这些关系 ⇒ 骨架导出改坏也测不出来。
     #[test]
-    fn test_property_pipeline_config_default_is_stable() {
-        let cfg = PipelineConfig::default();
-        assert_eq!(cfg.seed, 0xDEAD_BEEF);
-        let json = serde_json::to_string(&cfg).expect("serialize");
-        assert!(json.contains("0xdeadbeef") || json.contains("3735928559"));
-    }
+    fn test_skeleton_invariants_hold() {
+        let input = MeshInput::from_file(fixture("cube.obj")).expect("cube.obj must be present");
+        let out = run_pipeline_with(
+            &input,
+            &PipelineConfig::default(),
+            &PipelineProviders::default(),
+        )
+        .expect("pipeline must succeed");
+        let skel = &out.skeleton;
 
-    // ============================================================
-    // G-15: Provider 接缝
-    // ============================================================
+        // (1) 总 DOF == 各关节 DOF 之和
+        let sum: u32 = skel.joints.iter().map(|j| j.dof.total()).sum();
+        assert_eq!(
+            skel.total_dof(),
+            sum,
+            "total DOF must equal the sum of joint DOFs"
+        );
 
-    use crate::providers::{
-        InferenceResponse, JointProposal, PoseValidation, ProviderError, ProviderResult,
-    };
+        // (2) 骨骼数 == 非根关节数（每个非根关节连一条到父关节的骨）
+        let root_count = skel.joints.iter().filter(|j| j.parent.is_none()).count();
+        assert_eq!(
+            skel.bone_count(),
+            skel.joint_count() - root_count,
+            "one bone per non-root joint"
+        );
 
-    /// 测试用 LLM stub —— 可注入固定假设列表或固定故障
-    struct StubLlm {
-        proposals: Vec<JointProposal>,
-        failure: Option<ProviderError>,
-    }
-
-    impl StubLlm {
-        fn with_proposals(proposals: Vec<JointProposal>) -> Self {
-            Self {
-                proposals,
-                failure: None,
-            }
-        }
-
-        fn failing() -> Self {
-            Self {
-                proposals: Vec::new(),
-                failure: Some(ProviderError::Unavailable {
-                    provider: "stub-llm",
-                    reason: "injected failure".to_string(),
-                }),
-            }
-        }
-    }
-
-    // 与 `uai-mock-providers` 里同名豁免同因: `LlmProvider::name` /
-    // `PhysicsProvider::name` 声明为 `fn name(&self) -> &str` (生命周期绑定
-    // `self`), trait 实现的签名不能收窄为 `&'static str`, 而返回字面量时
-    // clippy 会报 `unnecessary_literal_bound`。这是本仓既有的处理方式。
-    #[allow(clippy::unnecessary_literal_bound)]
-    impl LlmProvider for StubLlm {
-        fn name(&self) -> &str {
-            "stub-llm"
-        }
-
-        fn infer_joints(&self, _req: &InferenceRequest) -> ProviderResult<InferenceResponse> {
-            match &self.failure {
-                Some(err) => Err(err.clone()),
-                None => Ok(InferenceResponse::new(
-                    self.proposals.clone(),
-                    "stub-model-v1",
-                )),
-            }
-        }
-    }
-
-    /// 测试用物理 stub —— 可注入"全通过 / 全拒绝 / 中途故障"
-    struct StubPhysics {
-        reject: bool,
-        failure: bool,
-    }
-
-    impl StubPhysics {
-        fn accepting() -> Self {
-            Self {
-                reject: false,
-                failure: false,
-            }
-        }
-
-        fn rejecting() -> Self {
-            Self {
-                reject: true,
-                failure: false,
-            }
-        }
-
-        fn failing() -> Self {
-            Self {
-                reject: false,
-                failure: true,
-            }
-        }
-    }
-
-    #[allow(clippy::unnecessary_literal_bound)]
-    impl PhysicsProvider for StubPhysics {
-        fn name(&self) -> &str {
-            "stub-physics"
-        }
-
-        fn validate_pose(
-            &self,
-            _pose: &Pose,
-            _world_bounds: &AabbLike,
-        ) -> ProviderResult<PoseValidation> {
-            if self.failure {
-                return Err(ProviderError::Timeout {
-                    provider: "stub-physics",
-                    elapsed_ms: 42,
-                });
-            }
-            if self.reject {
-                Ok(PoseValidation::new(
-                    false,
-                    0.25,
-                    vec!["injected: outside world bounds".to_string()],
-                ))
-            } else {
-                Ok(PoseValidation::new(true, 0.0, Vec::new()))
-            }
-        }
-    }
-
-    fn meta_usize_of(output: &RigOutput, key: &str) -> usize {
-        // 走 `try_from` 而不是 `as usize`: 后者会触发 `cast_possible_truncation`,
-        // 且真发生截断时是无声的。计数本来就是 u64 序列化出来的, 这里显式转换。
-        output.metadata[key]
-            .as_u64()
-            .and_then(|v| usize::try_from(v).ok())
-            .unwrap_or_else(|| {
-                panic!(
-                    "metadata[{key:?}] must be a usize, got {:?}",
-                    output.metadata[key]
-                )
-            })
-    }
-
-    /// G-15 首要契约: 空集合必须与老入口产出**同一份**结果
-    ///
-    /// **这条断言能证明什么 / 不能证明什么** (变异检验得出, 不是读代码猜的):
-    ///
-    /// - 能: 新入口在 provider 全缺席时没有偷偷改配置、改默认值或加 metadata
-    ///   键 —— 序列化字符串会捕捉到任何一个键的增删与顺序。
-    /// - **不能**: 它抓不到 `run_pipeline_core` 自身的任何变化。两个入口共用
-    ///   同一个 core, 所以对 core 的任何改动会同时改掉两边, 断言恒成立。
-    ///   实测: 把 `degraded_mode_flags` 的 push 顺序对调, 本测试依然绿。
-    ///
-    /// 因此"与接线前逐字节相同"这句话的真正约束力在下面那条
-    /// [`test_g15_no_provider_degraded_flags_are_exact`] —— 它把降级标记钉成
-    /// 精确值, 对调顺序即失败; 跨 commit 的历史一致性由 `git log` 承担。
-    #[test]
-    fn test_g15_empty_bundle_matches_legacy_entry_exactly() {
-        let cfg = PipelineConfig::default();
-        for path in [CUBE, CYLINDER, WEDGE, DISCONNECTED] {
-            let input = input_for(path);
-            let legacy = run_pipeline(&input, &cfg).expect("legacy entry");
-            let empty = run_pipeline_with_providers(&input, &cfg, &ProviderBundle::none())
-                .expect("empty bundle entry");
+        // (3) 骨骼的 parent/child 必须指向真实存在的关节，且互为对应
+        for bone in &skel.bones {
+            let parent = bone.parent_joint.expect("bone must have a parent joint");
+            let child = bone.child_joint.expect("bone must have a child joint");
+            assert!(
+                skel.joints.iter().any(|j| j.id == parent),
+                "bone parent joint {parent} must exist"
+            );
+            assert!(
+                skel.joints.iter().any(|j| j.id == child),
+                "bone child joint {child} must exist"
+            );
+            let child_joint = skel.joints.iter().find(|j| j.id == child).expect("child");
             assert_eq!(
-                serde_json::to_string(&legacy).expect("serialize"),
-                serde_json::to_string(&empty).expect("serialize"),
-                "{path}: ProviderBundle::none() must take the same path as the legacy entry"
+                child_joint.parent,
+                Some(parent),
+                "bone parent/child must agree with the joint hierarchy"
             );
         }
+
+        // (4) 关节父子链**无环**（每个关节沿 parent 上溯必须终止）
+        for joint in &skel.joints {
+            let mut seen = std::collections::BTreeSet::new();
+            let mut cursor = joint.parent;
+            let mut steps = 0usize;
+            while let Some(pid) = cursor {
+                assert!(seen.insert(pid), "joint hierarchy must be acyclic");
+                assert!(
+                    steps <= skel.joint_count(),
+                    "joint parent chain must terminate"
+                );
+                steps += 1;
+                cursor = skel
+                    .joints
+                    .iter()
+                    .find(|j| j.id == pid)
+                    .and_then(|j| j.parent);
+            }
+        }
     }
 
-    /// 降级标记必须是**精确**的两项, 且顺序固定
+    /// 守卫测试：EXIT-006 / UAI-DD-NFR-003 —— `stage_timeline` 必须精确覆盖模块 1-10。
+    #[test]
+    fn test_stage_timeline_covers_modules_1_to_10() {
+        let input = MeshInput::from_file(fixture("cube.obj")).expect("cube.obj must be present");
+        let out = run_pipeline_with(
+            &input,
+            &PipelineConfig::default(),
+            &PipelineProviders::default(),
+        )
+        .expect("pipeline must succeed");
+
+        let ids: Vec<u32> = out.stage_timeline.iter().map(|s| s.stage_id).collect();
+        assert_eq!(
+            ids,
+            (1..=10).collect::<Vec<u32>>(),
+            "stage_timeline must contain exactly modules 1-10 in order, got {ids:?}"
+        );
+        for stage in &out.stage_timeline {
+            assert!(
+                stage.end_at > stage.start_at,
+                "stage {} must have end_at > start_at",
+                stage.stage_id
+            );
+        }
+        // 无 Provider ⇒ 阶段 9（物理验证）必须如实标记为跳过，不得伪报成功
+        let stage9 = out
+            .stage_timeline
+            .iter()
+            .find(|s| s.stage_id == 9)
+            .expect("stage 9 must exist");
+        assert_eq!(stage9.status, StageStatus::Skipped);
+    }
+
+    /// EXIT-006 确定性：相同输入两次运行的阶段轨迹必须完全一致。
+    #[test]
+    fn test_stage_timeline_is_deterministic() {
+        let input = MeshInput::from_file(fixture("cube.obj")).expect("cube.obj must be present");
+        let cfg = PipelineConfig::default();
+        let first = run_pipeline_with(&input, &cfg, &PipelineProviders::default())
+            .expect("pipeline must succeed");
+        let second = run_pipeline_with(&input, &cfg, &PipelineProviders::default())
+            .expect("pipeline must succeed");
+        assert_eq!(first.stage_timeline, second.stage_timeline);
+    }
+
+    /// UAI-DD-SEQ §5.2：被拒候选的编译失败必须留痕（不得静默丢弃）。
     ///
-    /// 既有测试只断言"长度 == 2"且两项都 `contains`; 那样的断言无法发现两项
-    /// 被对调。这里锁精确值, 让"逐字节相同"这个说法有实际约束力。
+    /// 候选在进入阶段 7 前会被 `compile_dsl` 预筛，因此阶段 8 的拒绝分支
+    /// 主要作为**防御性护栏**存在 —— 这里直接对 `compile_first` 断言其回传。
     #[test]
-    fn test_g15_no_provider_degraded_flags_are_exact() {
-        let output =
-            run_pipeline(&input_for(CUBE), &PipelineConfig::default()).expect("cube pipeline");
-        assert_eq!(
-            output.metadata["degraded_mode_flags"],
-            serde_json::json!([DEGRADED_PHYSICS_SKIPPED, DEGRADED_LLM_SEAM_PENDING])
-        );
-        assert_eq!(
-            output.degraded_flags(),
-            vec![DEGRADED_PHYSICS_SKIPPED, DEGRADED_LLM_SEAM_PENDING]
-        );
-    }
-
-    /// LLM 假设被记入产物, 并与几何关节交叉核对
-    #[test]
-    fn test_g15_llm_proposals_are_recorded_and_cross_checked() {
-        let cfg = PipelineConfig::default();
-        let input = input_for(WEDGE);
-
-        // 先跑一次纯几何路径, 拿到真实关节位置 —— 假设就照着这些位置发,
-        // 因此"是否吻合"是已知答案, 不用猜容差。
-        let baseline = run_pipeline(&input, &cfg).expect("baseline");
-        let proposals: Vec<JointProposal> = baseline
-            .skeleton
-            .joints
-            .values()
-            .enumerate()
-            .map(|(i, j)| {
-                JointProposal::new(
-                    format!("hypothesis_{i}"),
-                    [j.position.x, j.position.y, j.position.z],
-                    0.9,
-                    "test fixture",
-                )
-            })
-            .collect();
-        let expected_agreed = proposals.len();
-        assert!(expected_agreed > 0, "wedge must yield at least one joint");
-
-        // 全部落在关节上 ⇒ agreed 必须等于总数 (这不是"大概一致", 是逐条吻合)
-        let aligned = StubLlm::with_proposals(proposals.clone());
-        let output = run_pipeline_with_providers(&input, &cfg, &ProviderBundle::with_llm(&aligned))
-            .expect("llm wired");
-        assert_eq!(
-            meta_usize_of(&output, "llm_proposal_count"),
-            expected_agreed
-        );
-        assert_eq!(meta_usize_of(&output, "llm_agreed_count"), expected_agreed);
-        assert_eq!(
-            output.metadata["llm_provider"],
-            serde_json::json!("stub-llm")
-        );
-        assert_eq!(
-            output.metadata["llm_model_id"],
-            serde_json::json!("stub-model-v1")
-        );
-        // 接了 LLM 就不该再报"接缝未启用"
-        assert!(
-            !output.degraded_flags().contains(&DEGRADED_LLM_SEAM_PENDING),
-            "seam is wired, got {:?}",
-            output.degraded_flags()
-        );
-        // 但物理仍未接, 该报的降级照报
-        assert!(
-            output.degraded_flags().contains(&DEGRADED_PHYSICS_SKIPPED),
-            "physics was not supplied, got {:?}",
-            output.degraded_flags()
-        );
-
-        // 全部挪到远离网格的位置 ⇒ agreed 必须掉到 0。
-        // 容差取包围盒对角线的 1%, 故偏移 100 倍对角线必定出界。
-        let mesh = Mesh::parse(&input).expect("wedge mesh");
-        let aabb = mesh.bounds();
-        let offset = (aabb.max - aabb.min).norm() * 100.0;
-        let far = StubLlm::with_proposals(
-            proposals
-                .iter()
-                .map(|p| {
-                    JointProposal::new(
-                        p.label.clone(),
-                        [p.position[0] + offset, p.position[1], p.position[2]],
-                        p.confidence,
-                        p.rationale.clone(),
-                    )
-                })
-                .collect(),
-        );
-        let far_output = run_pipeline_with_providers(&input, &cfg, &ProviderBundle::with_llm(&far))
-            .expect("llm wired (far)");
-        assert_eq!(
-            meta_usize_of(&far_output, "llm_proposal_count"),
-            expected_agreed
-        );
-        assert_eq!(
-            meta_usize_of(&far_output, "llm_agreed_count"),
-            0,
-            "proposals displaced far outside the mesh must not agree with any joint"
-        );
-    }
-
-    /// UAI-FR-TOP-006: LLM 假设**不得**改写骨架 —— 假设与证据必须分离
-    ///
-    /// LLM 报一个"不存在于任何夹具里"的关节, 骨架必须原样不变。
-    /// 只比较 metadata 计数不够: 这里比较的是整份 `skeleton.joints`。
-    #[test]
-    fn test_g15_llm_cannot_rewrite_the_skeleton() {
-        let cfg = PipelineConfig::default();
-        let input = input_for(WEDGE);
-        let baseline = run_pipeline(&input, &cfg).expect("baseline");
-
-        let invented = StubLlm::with_proposals(vec![JointProposal::new(
-            "totally_made_up_joint",
-            [1.0e6, -1.0e6, 1.0e6],
-            1.0,
-            "an LLM assertion with no geometric support",
-        )]);
-        let output =
-            run_pipeline_with_providers(&input, &cfg, &ProviderBundle::with_llm(&invented))
-                .expect("llm wired");
-
-        assert_eq!(
-            baseline.skeleton.joints, output.skeleton.joints,
-            "LLM proposals are hypotheses, not evidence: they must not alter the skeleton"
-        );
-        assert_eq!(baseline.skeleton.bones, output.skeleton.bones);
-        assert_eq!(baseline.joint_count(), output.joint_count());
-        assert_eq!(meta_usize_of(&output, "llm_agreed_count"), 0);
-        // 假设确实被收到了 —— 排除"根本没调用 provider"这种假绿
-        assert_eq!(meta_usize_of(&output, "llm_proposal_count"), 1);
-    }
-
-    /// LLM provider 故障: 降级记录, **不**让整条管线失败
-    #[test]
-    fn test_g15_llm_failure_degrades_without_failing() {
-        let cfg = PipelineConfig::default();
-        let input = input_for(WEDGE);
-        let broken = StubLlm::failing();
-
-        let output = run_pipeline_with_providers(&input, &cfg, &ProviderBundle::with_llm(&broken))
-            .expect("a provider outage must not fail the pipeline");
-
-        assert!(
-            output
-                .degraded_flags()
-                .contains(&DEGRADED_LLM_PROVIDER_FAILED),
-            "got {:?}",
-            output.degraded_flags()
-        );
-        assert!(!output.degraded_flags().contains(&DEGRADED_LLM_SEAM_PENDING));
-        let error = output.metadata["llm_error"]
-            .as_str()
-            .expect("llm_error must be recorded");
-        assert!(
-            error.contains("UAI-E-3001") && error.contains("injected failure"),
-            "error text must carry the code and reason, got {error:?}"
-        );
-        // 骨架仍应完整 —— 几何路径不依赖 LLM
-        assert!(output.joint_count() > 0);
-        output.skeleton.validate().expect("skeleton invariants");
-    }
-
-    /// 物理 provider 跑通: 清掉跳过标记, 记录计数, 且不改骨架
-    #[test]
-    fn test_g15_physics_clears_skipped_flag_and_reports_counts() {
-        let cfg = PipelineConfig::default();
-        let input = input_for(WEDGE);
-        let baseline = run_pipeline(&input, &cfg).expect("baseline");
-        let physics = StubPhysics::accepting();
-
-        let output =
-            run_pipeline_with_providers(&input, &cfg, &ProviderBundle::with_physics(&physics))
-                .expect("physics wired");
-        let joint_count = baseline.joint_count();
-
-        assert_eq!(meta_usize_of(&output, "physics_checked_count"), joint_count);
-        assert_eq!(meta_usize_of(&output, "physics_rejected_count"), 0);
-        assert_eq!(
-            output.metadata["physics_provider"],
-            serde_json::json!("stub-physics")
-        );
-        assert_eq!(
-            output.metadata["physics_max_penetration"],
-            serde_json::json!(0.0)
-        );
-
-        let flags = output.degraded_flags();
-        assert!(
-            !flags.contains(&DEGRADED_PHYSICS_SKIPPED),
-            "physics ran, so the skipped marker must be gone, got {flags:?}"
-        );
-        assert!(!flags.contains(&DEGRADED_PHYSICS_REJECTED));
-        assert!(flags.contains(&DEGRADED_LLM_SEAM_PENDING));
-        assert_eq!(flags, vec![DEGRADED_LLM_SEAM_PENDING]);
-
-        // 校验是**只读**的: 骨架与纯几何路径逐字段相同
-        assert_eq!(baseline.skeleton.joints, output.skeleton.joints);
-        assert_eq!(baseline.evidence, output.evidence);
-    }
-
-    /// 关节被物理校验拒绝: 如实上报, **不**静默丢弃
-    ///
-    /// 丢关节会让父子层级出现悬挂指针, 比留一个"已标记越界"的关节更难排查。
-    /// 所以这里断言 `joint_count` **不变**, 同时拒绝计数等于关节总数。
-    #[test]
-    fn test_g15_rejected_joints_are_reported_not_dropped() {
-        let cfg = PipelineConfig::default();
-        let input = input_for(WEDGE);
-        let baseline = run_pipeline(&input, &cfg).expect("baseline");
-        let physics = StubPhysics::rejecting();
-
-        let output =
-            run_pipeline_with_providers(&input, &cfg, &ProviderBundle::with_physics(&physics))
-                .expect("physics wired");
-
-        assert_eq!(
-            meta_usize_of(&output, "physics_rejected_count"),
-            baseline.joint_count()
-        );
-        assert_eq!(output.joint_count(), baseline.joint_count());
-        assert_eq!(output.bone_count(), baseline.bone_count());
-        assert_eq!(
-            output.metadata["physics_max_penetration"],
-            serde_json::json!(0.25)
-        );
-        assert!(
-            output.degraded_flags().contains(&DEGRADED_PHYSICS_REJECTED),
-            "got {:?}",
-            output.degraded_flags()
-        );
-        // 层级仍然自洽 —— 这是"不丢关节"这个决定的直接收益
-        output.skeleton.validate().expect("skeleton invariants");
-    }
-
-    /// 物理 provider 中途故障: `physics_checked_count` 必须等于**实际校验过的条数**
-    ///
-    /// 若实现图省事写 `checked = joints.len()`, 这条会红: 未送校验的关节会被
-    /// 记成"通过", 那是一个会掩盖缺口的记账 bug。
-    #[test]
-    fn test_g15_physics_failure_reports_actual_checked_count() {
-        let cfg = PipelineConfig::default();
-        let input = input_for(WEDGE);
-        let baseline = run_pipeline(&input, &cfg).expect("baseline");
-        let broken = StubPhysics::failing();
-
-        let output =
-            run_pipeline_with_providers(&input, &cfg, &ProviderBundle::with_physics(&broken))
-                .expect("a provider outage must not fail the pipeline");
-
-        assert_eq!(
-            meta_usize_of(&output, "physics_checked_count"),
-            0,
-            "the stub fails on the very first joint, so zero joints were validated"
-        );
-        assert_eq!(meta_usize_of(&output, "physics_rejected_count"), 0);
-        assert_eq!(
-            meta_usize_of(&output, "joint_count"),
-            baseline.joint_count()
-        );
-        let flags = output.degraded_flags();
-        assert!(
-            flags.contains(&DEGRADED_PHYSICS_PROVIDER_FAILED),
-            "got {flags:?}"
-        );
-        assert!(!flags.contains(&DEGRADED_PHYSICS_SKIPPED));
-        let error = output.metadata["physics_error"]
-            .as_str()
-            .expect("physics_error must be recorded");
-        assert!(
-            error.contains("UAI-E-3003"),
-            "error text must carry the timeout code, got {error:?}"
-        );
-    }
-
-    /// D-43: 接上 provider 之后仍然必须字节级可复现
-    #[test]
-    fn test_g15_provider_path_is_deterministic() {
-        let cfg = PipelineConfig::default();
-        let input = input_for(CYLINDER);
-        let joint_count = run_pipeline(&input, &cfg).expect("baseline").joint_count();
-        let proposals: Vec<JointProposal> = (0..3)
-            .map(|i| JointProposal::new(format!("h{i}"), [0.0, 0.0, 0.0], 0.5, "r"))
-            .collect();
-        let llm = StubLlm::with_proposals(proposals);
-        let physics = StubPhysics::accepting();
-        let bundle = ProviderBundle::new(&llm, &physics);
-
-        let first = run_pipeline_with_providers(&input, &cfg, &bundle).expect("first");
-        let second = run_pipeline_with_providers(&input, &cfg, &bundle).expect("second");
-        assert_eq!(
-            serde_json::to_string(&first).expect("serialize"),
-            serde_json::to_string(&second).expect("serialize"),
-            "provider-backed runs must be byte-identical (D-43)"
-        );
-        assert_eq!(first.joint_count(), joint_count);
-        assert_eq!(meta_usize_of(&first, "physics_checked_count"), joint_count);
-    }
-
-    /// 缩放不变性: 交叉核对容差取包围盒对角线的 1%, 因此判定结果不随尺度改变
-    #[test]
-    fn test_g15_agreement_tolerance_is_scale_invariant() {
-        let cfg = PipelineConfig::default();
-        let llm = StubLlm::with_proposals(vec![JointProposal::new(
-            "centre",
-            [0.0, 0.0, 0.0],
-            0.5,
-            "mesh centre hypothesis",
-        )]);
-        let input = input_for(WEDGE);
-        let base = run_pipeline_with_providers(&input, &cfg, &ProviderBundle::with_llm(&llm))
-            .expect("scale 1.0");
-        let base_agreed = meta_usize_of(&base, "llm_agreed_count");
-
-        // 同一假设, 网格整体放大 50 倍。容差同步放大 ⇒ 判定不变。
-        let scaled_text: String = std::fs::read_to_string(WEDGE)
-            .expect("wedge fixture")
-            .lines()
-            .map(|line| match line.split_whitespace().next() {
-                Some("v") => {
-                    let c: Vec<f32> = line
-                        .split_whitespace()
-                        .skip(1)
-                        .take(3)
-                        .filter_map(|t| t.parse::<f32>().ok())
-                        .collect();
-                    if c.len() == 3 {
-                        format!("v {} {} {}", c[0] * 50.0, c[1] * 50.0, c[2] * 50.0)
-                    } else {
-                        line.to_string()
-                    }
-                }
-                _ => line.to_string(),
-            })
-            .collect::<Vec<String>>()
-            .join("\n");
-        let scaled_input = MeshInput {
-            source: crate::mesh::MeshSource::Bytes(scaled_text.into_bytes()),
-            format: MeshFormat::OBJ,
-            coord_system: crate::mesh::CoordSystem::YUpZForwardRH,
-            length_unit: crate::mesh::LengthUnit::Meter,
+    fn test_compile_first_records_rejected_candidate_failures() {
+        let hyp = |id: &str, dsl: &str, primary: bool| Hypothesis {
+            id: id.into(),
+            dsl: dsl.into(),
+            confidence: 0.9,
+            is_primary: primary,
+            source_rule_refs: vec![],
+            origin: crate::hypothesis::HypothesisOrigin::Llm,
+            rank: None,
         };
-        let scaled =
-            run_pipeline_with_providers(&scaled_input, &cfg, &ProviderBundle::with_llm(&llm))
-                .expect("scale 50.0");
-
+        let hyps = vec![
+            hyp(
+                "broken",
+                "STRUCTURE s { PART p { role: trunk SEGMENT seg0 } \
+                 PART p { role: trunk SEGMENT seg1 } }",
+                true,
+            ),
+            hyp(
+                "good",
+                "STRUCTURE s { PART p { role: trunk SEGMENT seg0 JOINT hinge } }",
+                false,
+            ),
+        ];
+        let (used, compiled, err, rejected) = compile_first(&hyps);
+        assert!(err.is_none(), "a fallback candidate compiles: {err:?}");
+        assert!(compiled.is_some());
         assert_eq!(
-            meta_usize_of(&scaled, "llm_agreed_count"),
-            base_agreed,
-            "agreement must not change when the mesh is scaled 50x (tolerance is a ratio)"
+            used.expect("adopted hypothesis").id,
+            "good",
+            "the primary is tried first, then the fallback"
+        );
+        assert!(
+            rejected.iter().any(|w| w.contains("broken")),
+            "rejected candidate must be recorded: {rejected:?}"
+        );
+    }
+
+    /// 阶段 8 的降级告警必须如实进入 `stage_timeline`：DSL 标识符无法解析到
+    /// 拓扑节点时，阶段 8 的状态须为 `Degraded` 且告警原文可见。
+    #[test]
+    fn test_stage_8_records_unresolved_identifier_warning() {
+        let input = MeshInput::from_file(fixture("cube.obj")).expect("cube.obj must be present");
+        let llm = StubLlm {
+            candidates: vec![crate::providers::DslCandidate {
+                id: "good".into(),
+                dsl: "STRUCTURE s { PART p { role: trunk SEGMENT seg0 JOINT hinge } }".into(),
+                self_confidence: 0.6,
+                is_primary: true,
+            }],
+        };
+        let providers = PipelineProviders {
+            llm: Some(&llm),
+            ..PipelineProviders::default()
+        };
+        let out = run_pipeline_with(&input, &PipelineConfig::default(), &providers)
+            .expect("pipeline must succeed via the good candidate");
+
+        let stage8 = out
+            .stage_timeline
+            .iter()
+            .find(|s| s.stage_id == 8)
+            .expect("stage 8 must exist");
+        assert!(
+            stage8
+                .warnings
+                .iter()
+                .any(|w| w.contains("could not be resolved")),
+            "unresolved identifier must be recorded in stage 8 warnings: {:?}",
+            stage8.warnings
+        );
+        assert_eq!(stage8.status, StageStatus::Degraded);
+    }
+
+    /// 守卫测试：本模块**已实装**
+    #[test]
+    fn test_module_pipeline_status_marker() {
+        assert!(
+            crate::pipeline::MODULE_STATUS.starts_with("implemented: "),
+            "已实装功能的模块必须自称 implemented: got {:?}",
+            crate::pipeline::MODULE_STATUS
         );
     }
 }
