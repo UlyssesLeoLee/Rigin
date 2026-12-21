@@ -8,24 +8,70 @@
 
 ## [Unreleased]
 
+> 当前 draft。下一版本号待定。
+
+## [0.2.0] - 2026-12-20
+
+> workspace 版本号 `0.2.0`（根 `Cargo.toml` `[workspace.package] version`，4 个成员 crate 经
+> `version.workspace = true` 继承）。发布 tag：`v0.2.0`。
+> 该版本**未发布到 crates.io** —— `release.yml` 只做 `cargo publish --dry-run` 打包校验，
+> 真正的 `cargo publish` 需 registry token 并由 maintainer 本地执行（证据 `9704103`）。
+
 ### Added
 
-- CI 工具链对齐仓库 `rust-toolchain.toml` 的 1.98，消除 `ci.yml` 仍钉在 1.89.0 的漂移。
-- CI 触发分支从仅 `main` 扩展到 `main` + `dev`（push 与 pull_request 均生效）。
-- CI 新增 `MSRV` job，用 `cargo +1.98.0 build --workspace` 实证 `rust-version = "1.98"` 真的能构建。
-- CI 新增 `windows` job（`windows-latest` + `cargo test --workspace`），覆盖 Linux CI 覆盖不到的
-  路径分隔符与 fixture 相对路径行为。
-- CI 新增 `concurrency` 组，同一 PR 的过期 run 自动取消。
-- CI 新增 `doc` 门禁（`cargo doc --no-deps --workspace`）。**故意不加**
-  `RUSTDOCFLAGS: "-D warnings"`: 实测该选项会让 CI 直接变红（4 处既存断链，见
-  `uai-mock-providers` 的 Known issues）。等断链修完再收紧。
-- 新增 `CHANGELOG.md`（本文件）与 `CONTRIBUTING.md`。
-- 新增 `.github/workflows/release.yml`: `v*` tag 触发的 matrix 构建 + `cargo publish --dry-run` 门禁。
+- **rig-centric 架构重写**：`uai-core` 拆分为拓扑 / 证据 / 关节 / 流水线 / Provider 端口
+  （证据 `8f149d7`），并在此之上落地：主自动绑定流水线端到端实装（`8770b4f`）、
+  MOD-013 域层 ＋ CLI 四子命令 `submit` / `status` / `correct` / `batch-submit`（`214dbd9`）、
+  自写 ASCII FBX 7.4 写出器（`46592cb`）、MOD-003 Topology Feature Engine（`51ad622`）、
+  MOD-008 四段式 rig 编译链 ＋ skin weight（`140019f`）、CASE-080 golden snapshot（`e243c7e`）、
+  `MockConfigError` 汇入 `UaiError`（`347c6ee`）。
+- **`uai-cli` 新增 `result` 子命令** ＋ `uai-core` 新增 `stage_timeline` 阶段轨迹 ——
+  来自崩溃会话 `mvs_ee916c19` 的未提交在途成果，经救援分支 `agent/rescue-wip`（`72f9db8`）
+  并入 `dev`（`1bfba58`）。
+- **CI 6 job 版**：`lint` / `test` / `docs` / `msrv` / `windows` / `build`，触发 `main` + `dev`，
+  含 `concurrency` 取消机制（证据 `9704103`）。
+- **发布流水线**：`.github/workflows/release.yml` —— `v*` tag 触发的全量门禁 ＋
+  `cargo publish --dry-run` ＋ 三平台构建 ＋ artifact 上传；同批新增 `CHANGELOG.md`
+  与 `CONTRIBUTING.md`（证据 `9704103`）。
+- **跨 crate 契约测试** 14 条 ＋ 3 份夹具（证据 `38c37da`）；CASE-214 由 stub 断言改为真实
+  D-43 契约（`c23c1cc`）。
+- **实现状态台账** `UAI-IMPL-001`（能力 → 状态 → 证据的唯一真源，证据 `fe7b52e`）；
+  GitHub Wiki 页面源 15 页（`7ef5444`）；仓库 agent 入口 `AGENTS.md`（`00d7262`）。
+
+### Changed
+
+- **main → dev 合并**：以 main 侧 rig-centric 骨架逐文件解 16 个冲突，并把 dev 的 10 月几何修复
+  逐条移植（证据 `330db6a`）—— 共面缝与真实结构边的区分（`7d3011d`）、平均曲率算子改用
+  Meyer 标准式（`2ce33ea`）、PCA 确定性 / 对称性严格性 / 中轴 decline（`eb5fae4`）、
+  语义错配修正（`2afff8f`）、未命中不等于距离 0（`e0ecfd9`）。
+- **版本号升至 `0.2.0`**：根 `[workspace.package] version` 与 3 个成员 crate 的成员间 path 依赖
+  `version` 同步更新；`Cargo.lock` 中 4 个成员条目随之联动（**无第三方依赖变动**）。
+- **mock provider**：6 个失败测试中 3 处实现缺陷 ＋ 3 处不成立的夹具修复（证据 `70f381f`）。
 
 ### Fixed
 
-- CI `build` job 的 artifact 上传: 原先在 Linux runner 上传 `target/release/uai-cli.exe`，
-  而 Linux 产物名无 `.exe`，该 artifact 恒为空并被 `if-no-files-found: warn` 静默放过。
+- **打包阻断**：成员间 path 依赖补 `version` 字段，3 个可发布 crate 现均可 `cargo package`
+  （证据 `d52602c`）。
+- **clippy 门禁清零**：冗余闭包改法（`2c2a7c3`）＋ `doc_markdown` 反引号（`3905c79`）
+  ＋ `clippy --fix` 批量修正（`27863dc`）；CI lint job 首次真正转绿（`81ec164`）。
+- **5 处 intra-doc 断链**修复，`RUSTDOCFLAGS="-D warnings" cargo doc` 不再失败（证据 `3905c79`）。
+- **CI artifact 路径**：Linux runner 上原上传 `uai-cli.exe`（恒空）改为 `uai-cli` ＋
+  `if-no-files-found: error`（证据 `9704103`）。
+
+### Known issues
+
+- 根 `LICENSE` 是 **AGPL-3.0**，而根 `Cargo.toml` 声明 `license = "MIT OR Apache-2.0"`，两者不一致。
+  **本轮经 owner 裁定维持现状不改**，登记为未决项 **B-43**（待决策）——
+  真正 `cargo publish` 到 crates.io 前必须由 license owner 对齐。
+- `topology::principal_axes` 使用 `SymmetricEigen` 求主轴，**特征向量符号任意**，
+  下游关节轴方向不可复现；dev 侧的符号固定修复在 main 侧无等价物。登记为 **B-42**（待修正）——
+  该改动会翻转关节轴方向并牵动 CASE-080 golden 基线，须单独取证、单独升版。
+- `uai-core` 单元测试通过相对路径 `../tests/fixtures/*.obj` 读取 fixture，依赖测试进程 CWD
+  恰为 package 根目录。
+- 尚未发布到 crates.io：`uai-core` 需先于其余 crate 存在，故 crates.io 发布须分两轮
+  （`uai-core` → 其余），由 maintainer 本地执行（证据 `9704103`）。
+
+---
 
 ## [0.1.0]
 

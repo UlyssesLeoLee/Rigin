@@ -13,7 +13,7 @@ workspace = true
 
 [dependencies]
 # 复用 uai-core 的核心类型
-uai-core = { path = "../uai-core", version = "0.1.0" }
+uai-core = { path = "../uai-core", version = "0.2.0" }
 
 # 核心依赖
 nalgebra = { workspace = true }

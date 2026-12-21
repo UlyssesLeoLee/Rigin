@@ -15,8 +15,8 @@ workspace = true
 [dependencies]
 # `uai-tests` 是 `publish = false` 的测试壳, 本不参与发布; 仍补上 `version` 以便
 # `cargo metadata` / `cargo package --workspace` 的依赖图解析不产生警告。
-uai-core = { path = "../uai-core", version = "0.1.0" }
-uai-mock-providers = { path = "../uai-mock-providers", version = "0.1.0" }
+uai-core = { path = "../uai-core", version = "0.2.0" }
+uai-mock-providers = { path = "../uai-mock-providers", version = "0.2.0" }
 
 [dev-dependencies]
 rstest = { workspace = true }

@@ -1861,3 +1861,60 @@ B-32 ⑦ 要求「**纯净 HEAD** 上的运行结果」—— 本轮补齐。执
   §2.2.3 **无行需同步**（本轮仅台账自身升版，按第 21 / 22 轮先例，自身行不回改）。
 - `17-traceability-matrix.md`：**未改动**（本轮无实现状态列变更）。§17.1.2 变异统计不变
   （**52 条 ＝ 有牙齿 48 ／ 空转 4**）。
+
+---
+
+### 7.24 第 23 轮（2026-12-20）：发布 0.2.0 —— dev → main 合并 ＋ tag ＋ push
+
+#### 7.24.1 发布前取证
+
+| # | 取证项 | 方法 | 结论 |
+|---|---|---|---|
+| 1 | dev 是否已含 main 全部内容 | `git rev-list --count dev..main` | **0** —— dev ⊇ main，合并可 **fast-forward**，**零冲突** |
+| 2 | dev 的门禁状态 | `scripts/run_ci_gates.ps1`（rustc 1.98.0 / `-D warnings` / `-j 1` / 私有 target dir） | **5 / 5 全绿**，③ test **355 passed / 0 failed**（§7.23.4） |
+| 3 | 远端真实状态 | `git ls-remote --heads origin` | `origin/main` 与 `origin/dev` 同为 `d408d797`（2026-10），**无分叉**；本地 main ahead 22 / dev ahead 63 |
+| 4 | 仓库内既有 tag | `git tag -l` | **0 个** —— 本仓库从未打过 tag，`v0.2.0` 是**首个** tag |
+| 5 | 发布流水线是否已具备 | 读 `.github/workflows/release.yml` | **已具备**：`v*` tag 触发的 verify ＋ `cargo publish --dry-run` ＋ 三平台构建 ＋ artifact 上传；**不做真正的 `cargo publish`** |
+| 6 | 授权一致性 | `Cargo.toml` vs 根 `LICENSE` | `license = "MIT OR Apache-2.0"` vs 根 `LICENSE` 实为 **AGPL-3.0** —— **本轮经 owner 裁定维持现状不改**，登记 **B-43（待决策）** |
+| 7 | 升版的连带面 | 4 个成员 crate 的成员间 path 依赖 | `version` 是**硬编码字面量、不随 `[workspace.package]` 继承** —— 实测 workspace `0.2.0` ＋ 依赖仍写 `0.1.0` ⇒ `cargo` **解析阶段直接失败**（`failed to select a version for the requirement `uai-core = "^0.1.0"`` / `candidate versions found which didn't match: 0.2.0`）。已同步 4 处 |
+
+#### 7.24.2 版本升版与 CHANGELOG 改写
+
+- 根 `[workspace.package] version`：`0.1.0` → **`0.2.0`**（4 个成员 crate 经 `version.workspace = true` 继承）。
+- 成员间 path 依赖 `version` **同步 4 处**：`uai-cli` → `uai-core`、`uai-mock-providers` → `uai-core`、
+  `uai-tests` → `uai-core` / `uai-mock-providers`。
+- `Cargo.lock`：**仅 4 个成员条目的 `version` 联动**（`0.1.0` → `0.2.0`），
+  **53 个第三方依赖零变动**（`cargo update --workspace --offline` 实测输出 `53 unchanged dependencies`）。
+- `CHANGELOG.md`：`[Unreleased]` 段按仓库既有规则改写为 **`[0.2.0] - 2026-12-20`**，
+  并新建空的 `[Unreleased]`。**记录规则照旧**（只写 `git log` 可实证的内容，每条附证据 commit）；
+  `[0.1.0]` 段的旧 Known issues **不溯及改写**。
+- `AGENTS.md`（仓库 agent 入口，非审计台账，作 **HEAD 对照更新**）：
+  §1 补「升 workspace 版本须同步 4 处 path 依赖 `version`」的实测告警；
+  §5 的 CI 现状由 **3 job** 更新为 **6 job** ＋ `release.yml`（原文本在合并后已 stale）。
+
+#### 7.24.3 打包校验（发布前实测）
+
+<!-- PACKAGE_TABLE -->
+
+#### 7.24.4 门禁实证（升版后）
+
+<!-- GATE_TABLE_V024 -->
+
+#### 7.24.5 合并到 main ／ tag ／ push
+
+<!-- MERGE_TABLE -->
+
+#### 7.24.6 未闭环与文档同步
+
+- **B-43（新增，待决策）**：根 `LICENSE` 实为 **AGPL-3.0**，而根 `Cargo.toml` 声明
+  `license = "MIT OR Apache-2.0"`，两者不一致。**本轮经 owner 裁定维持现状不改**
+  （真正的 `cargo publish` 到 crates.io 前必须由 license owner 对齐）。本轮**未改任何授权事实**。
+- **B-42（待修正）**：`topology::principal_axes` 的 `SymmetricEigen` 特征向量符号任意
+  ⇒ 关节轴方向不可复现；本轮**未改代码**（会牵动 CASE-080 golden 基线）。
+- **crates.io 未发布**：`release.yml` 按设计只做 `cargo publish --dry-run`；
+  真正的 publish 需 registry token ＋ 人工确认，且 `uai-core` 须先于其余 crate 存在（分两轮）。
+- **口径背离（不赋予判定语）**：`docs/00-project-mgmt/UAI-Changelog.md`（`UAI-CHANGELOG-001`）的
+  版本体系（`0.0.x` → `0.1.x` → `0.5.0` → `0.9.0` → `1.0.0` 的**交付阶段编号**）
+  与本轮的 crate 版本 `0.2.0` **不是同一套编号**。本轮**未在该文档登记本次发布** ——
+  在两套编号的关系被拍板前写入会产生新的口径冲突。留待下一轮处理。
+- **本轮升版**：workspace `0.2.0`；`G5D10-SRC-001`（来源台账）v10.5 → **v10.6**。

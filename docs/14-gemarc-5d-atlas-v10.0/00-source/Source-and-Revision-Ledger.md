@@ -1,6 +1,6 @@
 # §00-1. 出典台帳 (Source and Revision Ledger)
 
-> 📄 **文档 ID**: `G5D10-SRC-001` ｜ **版本**: v10.5 ｜ **作成日**: 2026-10-22（v10.0）／ 最終改訂 2026-12-20 ｜ **作者**: Mavis
+> 📄 **文档 ID**: `G5D10-SRC-001` ｜ **版本**: v10.6 ｜ **作成日**: 2026-10-22（v10.0）／ 最終改訂 2026-12-20 ｜ **作者**: Mavis
 > 📑 **所属**: Universal GemArc 5D Design Atlas v10.0 设计资料集
 > ⬅️ [README](../README.md) ｜ ➡️ [0D 存在性判定](0D-Existence-Assessment.md)
 
@@ -16,6 +16,7 @@
 | v10.3 | 2026-12-19 | 第 20 輪：`G5D10-DEL-001`（産物契約）が **v10.0 → v10.1** に上がったため §2.2.3 の該当行を同期。**他行は第 17 輪の走査結果のまま**（再走査はしていない／遡及改変しない） | Mavis |
 | v10.4 | 2026-12-19 | 第 21 輪：`G5D10-MDL-001`（§03 正規工学モデル）と `G5D10-SRC-003`（実装ゲート監査）が **v10.0 → v10.1** に上がったため §2.2.3 の 2 行を同期。**他行は第 17 輪の走査結果のまま**（再走査はしていない／遡及改変しない） | Mavis |
 | v10.5 | 2026-12-20 | 第 22 輪：崩潰会話 `mvs_ee916c19` の孤児成果救援 ＋ main → dev 合并（監査 §7.23）。**§2.2.3 は同期対象なし**（本輪で版本が上がったのは本台帳のみ。第 21 / 22 輪の先例に従い、自身行は書き戻さない）。**§2.1（CI 事実）は本輪未更新** —— 合併で `.github/workflows/ci.yml` は **3-job 版 → 6-job 版**（`lint` / `test` / `docs` / `msrv` / `windows` / `build`、觸発 `main`+`dev`、`concurrency` 追加）に差し替わり、§2.1 の登記と**不整合**となった（監査 §7.23.5 に既知の stale 境界として登記。再走査はしていない／遡及改変しない） | Mavis |
+| v10.6 | 2026-12-20 | 第 23 輪：**0.2.0 リリース**（監査 §7.24）。**§2.1 に HEAD 対照注記を 1 ブロック追記** —— 2026-12-18 の登記（3 job / 觸発 `main` のみ）は**行値を残したまま**、同日時点の HEAD 実測（`ci.yml` = **6 job**：`lint` / `test` / `docs` / `msrv` / `windows` / `build`、觸発 `main`+`dev`、`concurrency` グループ追加）＋ 新規 `.github/workflows/release.yml`（`v*` tag 觸発）を追記し、第 22 輪で登記した stale 境界を解消した。**§2.2.3 は同期対象なし**（本輪で版本が上がったのは本台帳のみ。自身行は書き戻さない）。**他行は第 17 輪の走査結果のまま**（再走査はしていない／遡及改変しない） | Mavis |
 
 ## 0.2 承認体系
 
@@ -112,6 +113,23 @@ v10 が要求する取得項目について、**実際に採れたか**だけを
 2. **B-34（門禁の加固項目）**：`--locked` 不在（`Cargo.lock` の整合を検証しない）／
    依存セキュリティスキャン不在（`cargo audit` 等なし）／`timeout-minutes` 未設定／
    release workflow 不在。
+
+> 📌 **HEAD 対照注記（2026-12-20 第 23 輪実測、行値は書き換えない）**
+>
+> 上表は **2026-12-18 の読了時点の値**。同日時点の HEAD（dev → main の合并後）では
+> `.github/workflows/ci.yml` は **6 job 版**に差し替わっており、**上表の行値と一部不整合**：
+>
+> | 項目 | 2026-12-18 登記（上表） | HEAD 実測（2026-12-20） |
+> |---|---|---|
+> | job 数 | **3**（`lint` / `test` / `build`、全 `ubuntu-latest`） | **6**（`lint` / `test` / `docs` / `msrv` / `windows` / `build`；`windows` job は `windows-latest`） |
+> | トリガ | `main` のみ | `main` **＋ `dev`**（`push` / `pull_request` とも） |
+> | 並行制御 | なし | `concurrency` グループ追加（PR の過期 run のみ取消） |
+> | release workflow | **不在**（B-34 の指摘事項） | **`.github/workflows/release.yml` 新規あり** —— `v*` tag 觸発：verify ＋ `cargo publish --dry-run -p uai-core` ＋ 三平台 build ＋ artifact upload |
+> | `docs` 門禁 | （なし） | `cargo doc --no-deps --workspace`（`RUSTDOCFLAGS: -D warnings`） |
+>
+> 出典：`ci.yml` / `release.yml` の HEAD 実読（B-34 の残項目は**依然として未closed**）。
+> 本注記は**新登記**であり、上表の旧値（3 job / `main` のみ / release workflow 不在）は
+> **書き換えていない**（遡及改変しない）。
 
 ## 2.2 文書バージョン台帳（`docs/` 全量走査、2026-12-19 実測）
 

@@ -29,8 +29,15 @@ Universal Rig 表示，经物理验证闭环形成可自我修正的结果。Ske
 | `uai-mock-providers` | LLM / Physics / Vector / Graph 四类外部依赖的可配置 Mock 实现 |
 | `uai-tests` | 集成测试 crate |
 
-根 `Cargo.toml` 通过 `[workspace.package]` 统一 `version = "0.1.0"` / `edition = "2021"` / `rust-version = "1.98"`；
+根 `Cargo.toml` 通过 `[workspace.package]` 统一 `version = "0.2.0"` / `edition = "2021"` / `rust-version = "1.98"`；
 4 个子 crate 均以 `xxx.workspace = true` + `[lints] workspace = true` 继承，因此**根配置改一次即全 workspace 生效**。
+
+⚠️ **唯一的例外 —— 成员间 path 依赖的 `version` 是硬编码字面量，不随 `[workspace.package]` 继承**：
+`uai-cli` → `uai-core`、`uai-mock-providers` → `uai-core`、`uai-tests` → `uai-core` / `uai-mock-providers`
+（共 4 处）。**升 workspace 版本时必须同步这 4 处**，否则 `cargo` 解析阶段直接失败
+（实测：workspace `0.2.0` ＋ 依赖仍写 `0.1.0` ⇒ `failed to select a version for the requirement
+`uai-core = "^0.1.0"`` / `candidate versions found which didn't match: 0.2.0`）。
+同步后 `Cargo.lock` 中 4 个成员条目会随之联动（**第三方依赖不动**）。
 
 ---
 
@@ -142,19 +149,25 @@ commit 前确认 `git diff --stat` 里没有越界文件（`*.rs` / `docs/**` / 
 
 ### CI 现状
 
-`.github/workflows/ci.yml`，3 个 job 全部 `ubuntu-latest`、全部使用 `dtolnay/rust-toolchain@1.98.0`，
-全局 `RUSTFLAGS: "-D warnings"`：
+`.github/workflows/ci.yml`，**6 个 job**（`lint` / `test` / `docs` / `msrv` / `windows` / `build`），
+全部使用 `dtolnay/rust-toolchain@1.98.0`，全局 `RUSTFLAGS: "-D warnings"`：
 
 | job | 职责 | 命令 |
 |---|---|---|
-| `lint` | 静态质量门禁 | `cargo fmt --all -- --check`、`cargo clippy --all-targets --all-features -- -D warnings`、`cargo doc --workspace --no-deps` |
+| `lint` | 静态质量门禁 | `cargo fmt --all -- --check`、`cargo clippy --all-targets --all-features -- -D warnings` |
 | `test` | 测试 | `cargo test --all-features --no-fail-fast`、`cargo test --doc` |
-| `build` | 发布构建 + 产物上传 | `cargo build --release --workspace` → upload `target/release/uai-cli`（Linux）/ `uai-cli.exe`（Windows） |
+| `docs` | 文档构建（**已收紧** `RUSTDOCFLAGS: -D warnings`，断链已修） | `cargo doc --no-deps --workspace` |
+| `msrv` | MSRV 实证 | `rustup toolchain install 1.98.0` ＋ `cargo +1.98.0 build --workspace` |
+| `windows` | Windows 构建 ＋ 测试 | `cargo build --workspace`、`cargo test --workspace --no-fail-fast`、`cargo test --doc` |
+| `build` | 发布构建 ＋ 产物上传 | `cargo build --release --workspace` → upload `target/release/uai-cli`（Linux，`if-no-files-found: error`）；Windows 产物由 `windows` / `release.yml` 覆盖 |
 
-触发分支：`push` 与 `pull_request` 均覆盖 `main` + `dev`。
+触发分支：`push` 与 `pull_request` 均覆盖 `main` + `dev`；`concurrency` 组只在 PR 上取消过期 run
+（`main` / `dev` 的 push run 一律跑完，不误伤发布前验证）。
 
-**改 CI 时的注意点**：产物路径必须写对平台。Linux runner 上二进制是 `uai-cli`（无 `.exe`），
-写死 `.exe` 再配 `if-no-files-found: warn` 会**静默永不报错** —— 现已改为 `if-no-files-found: error`。
+另有 **`.github/workflows/release.yml`**：`v*` tag 触发 —— 全量门禁（fmt / clippy / test / doc ＋
+`cargo doc --no-deps --workspace`）＋ `cargo publish --dry-run -p uai-core` ＋ 三平台 release 构建
+＋ artifact 上传。**不做真正的 `cargo publish`**：需 registry token 与人工确认，由 maintainer 本地执行。
+crates.io 发布须分两轮（`uai-core` 先于其余 crate 存在）。
 
 ---
 
