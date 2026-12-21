@@ -2106,13 +2106,75 @@ d408d7975321a36bb018b4bc83f7f8e9311b03c2  refs/heads/dev           ← 未推送
 > 相关进程已终止，子代理任务已停止；其代码产物**由本 agent 复核后统一编译验证**，
 > 门禁证据全部来自 `1.98.0` ＋ `-j 1` ＋ 私有 target 目录的**主 agent 实跑**。
 
+#### 7.25.5.1 合入 `dev` 后的复跑，与一次环境级失败的隔离（诚实登记）
+
+lane 分支 `agent/quality-product-grade` 以 **fast-forward** 合入 `dev`（首轮 `98b5be9 → f61d9b4`，4 个提交；
+本节所在提交再次 fast-forward 合入，累计 5 个提交；合入前 `dev` 与 `main` 同点 `98b5be9`，**无分叉**）。
+`74f516d → f61d9b4` 的差异**仅 2 份 `.md`**（台账 v10.7 ＋ 本节 ＋ §7.25.6）——
+实测 `git diff --stat 74f516d f61d9b4` 给出 `.rs` 差异 **0 个**、`Cargo.toml` / `Cargo.lock` 差异 **0 个**。
+
+在 `dev` worktree（`D:\rigin-wt\dev`）复跑 5 门禁，**三轮**（同一 `HEAD`、同一 `rustc 1.98.0`、
+同一 `RUSTFLAGS="-D warnings"`、同一 `-j 1`）：
+
+| 轮次 | `CARGO_TARGET_DIR` | ① fmt | ② clippy | ③ test | ④ doc | ⑤ release | 判定 |
+|---|---|---|---|---|---|---|---|
+| A | `target-rigin-dev-merge`（旧，1510 文件） | 0 / 1.8 s | 0 / 19.1 s | **101 / 31.9 s** | 0 / 3.2 s | 0 / 84.0 s | **4 / 5** |
+| B（仅重跑 ③） | 同 A | — | — | **101 / 19.6 s** | — | — | **③ 再次失败** |
+| C（**全新目录**） | `target-rigin-q5` | 0 / 2.3 s | 0 / 281.8 s | **0 / 244.0 s** | 0 / 7.2 s | 0 / 221.5 s | **5 / 5 全绿** |
+
+**③ 的失败原文（A、B 两轮同一类）**：
+
+```text
+error: linking with `link.exe` failed: exit code: 1104
+= note: LINK : fatal error LNK1104: 无法打开文件"E:\DevCache\cargo\target-rigin-dev-merge\debug\deps\<...>.exe"
+```
+
+A 轮命中 `uai_core-0bd87ccafb71f133.exe`，B 轮命中 `integration_test-702baf70980eb4b0.exe`
+—— **两次是不同二进制**；而 C 轮在全新目录里**链接成功且运行的正是这两个同名二进制**
+（`uai_core-0bd87ccafb71f133.exe` 266 passed、`integration_test-702baf70980eb4b0.exe` 29 passed），
+⇒ 该目录对这批产物名处于**被污染的增量产物状态**。
+
+**排查（逐项实测，结论：非代码问题）**：
+
+| 检查项 | 实测结果 |
+|---|---|
+| 目标 `.exe` 是否存在 | **不存在**（`Test-Path` = False；按原名 `File.Open` = `Could not find file`）⇒ **不是「文件被占用」** |
+| 目标目录可写性 | **可写**（同目录写入 1 KB 探针文件成功；同分钟 `pipeline_integration-a085bb1f7ed7d6d9.exe` 于 21:01:49 写入成功，5 秒后才在另一个名字上失败）⇒ 失败是**瞬时**的 |
+| 是否有进程占用 | **无**（按 `ExecutablePath` 匹配该 `deps` 目录 = 0 进程） |
+| 卷 / 目录状态 | NTFS、`fsutil dirty query E:` = **NOT Dirty**、E: 余 203 GB、目录非 reparse point |
+| Windows Defender | `AntivirusEnabled = False`、`RealTimeProtectionEnabled = False` ⇒ **未启用** |
+| 第三方防护 | **McAfee 已注册且 `mc-fw-host`（Framework Host）= Running** ⇒ 实时扫描框架活动（`fltmc filters` 需提权，未能直接列出 minifilter ⇒ **此项存疑，未证实**） |
+| 提交内存 | Committed **67.92 GB** / Commit Limit **82.46 GB**（余 13.5 GB）⇒ 未耗尽但偏紧 |
+| 同机并发编译 | **有**：外项目 `D:\Physis` 的 `cargo test --workspace --no-default-features --no-fail-fast -j 2`（toolchain **1.98.1**，非本仓锁定版本）＋ 常驻 `cargo run -p aiweb-console` |
+
+**隔离结论**：C 轮改用**全新 target 目录**后 **5 / 5 全绿**，③ `EXIT=0`（244.0 s），
+本轮新增的 3 条 EXIT-001/003 用例实测全绿（`test_pipeline_succeeds_on_every_builtin_fixture` /
+`test_pipeline_reports_degenerate_fixtures_without_panicking` / `test_pipeline_degrades_when_llm_times_out`），
+`pipeline_integration` **9 passed / 0 failed**。
+⇒ LNK1104 是**旧共享 target 目录的产物状态** ＋ **同机并发编译的资源争用** 共同造成的**环境级失败**，
+**与本轮代码改动无关**（`74f516d` 与 `f61d9b4` 的 `.rs` 差异为 0）。
+
+**C 轮的逐二进制用例计数**（`f61d9b4`，与 §7.25.5 表逐格一致）：
+`uai-cli` 单元 **8** ／ `api_cli_integration` **19** ／ `cli_integration` **10** ／
+`uai-core` 库 **266** ／ `uai-mock-providers` 库 **22** ／ `integration_test` **29** ／
+`pipeline_integration` **9** ⇒ **363 passed / 0 failed / 0 ignored**（doc-tests `uai_core` 1）。
+
+**未做的事（越权／不可逆，均未执行）**：未关闭 McAfee 实时防护、未终止用户自己的 `D:\Physis` 编译、
+未修改任何全局防护或构建配置。这些属用户机器上的越权动作，不在本 agent 授权范围内；
+本轮以「**换用全新 target 目录**」作为不越权的等效隔离手段。
+
 #### 7.25.6 文档同步
 
 - `BACKLOG.md`：**B-42 关闭**（**已关闭** 14 → **15**，**待修正** 1 → **0**）；
   **B-32** 行更新（②③④ 已落地、⑤ 仍在、⑥ 已登记偏离，状态仍为 **待决策**）；
   汇总表按逐条状态列脚本重算（`合计` 维持 **43**，其余 8 桶逐格不变）；
   「关闭记录」追加 B-42 一行（**15 行**，ID 集合与「已关闭」桶**逐 ID 一致**）。
-- `ADVERSARIAL_AUDIT.md`：本节（§7.25）。
+- `ADVERSARIAL_AUDIT.md`：本节（§7.25，含 §7.25.5.1 合入 `dev` 后的复跑与环境级失败的隔离登记）。
+- **分支状态**：lane 分支 `agent/quality-product-grade` 已 **fast-forward 合入 `dev`**
+  （自 `98b5be9` 起累计 5 个提交：`371186d` / `f32e716` / `74f516d` / `f61d9b4` ＋ 本节所在提交；
+  合并前 `dev` 与 `main` 同点 `98b5be9`，**无分叉**；`74f516d → f61d9b4` 的 `.rs` 差异为 **0**）。
+  **本轮未 `push`** —— `origin/dev` 仍为 `d408d797`（治理默认，`AGENTS.md` §5）；
+  **未合入 `main`、未发版**（发布轮次未启动）。
 - `G5D10-SRC-001`（来源台账）：v10.6 → **v10.7**，§0.1 改訂履歴追加 1 行；
   §2.2.3 **无行需同步**（本轮仅台账自身升版 —— `BACKLOG.md` / `ADVERSARIAL_AUDIT.md`
   均维持 v10.0，按第 21 / 22 / 23 轮先例，自身行不回改）。
