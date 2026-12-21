@@ -1894,11 +1894,39 @@ B-32 ⑦ 要求「**纯净 HEAD** 上的运行结果」—— 本轮补齐。执
 
 #### 7.24.3 打包校验（发布前实测）
 
-<!-- PACKAGE_TABLE -->
+命令：`cargo package --workspace --offline --no-verify`（`--offline` 因本地未发布 `uai-core`，
+成员间 path 依赖需整 workspace 一起打包才能本地解析），**exit 0**：
+
+| crate | 版本 | 结果 | 文件数 / 体积 |
+|---|---|---|---|
+| `uai-core` | **0.2.0** | ✅ OK | 32 files, 728.3 KiB（压缩 182.5 KiB） |
+| `uai-cli` | **0.2.0** | ✅ OK | 7 files, 91.1 KiB（压缩 24.2 KiB） |
+| `uai-mock-providers` | **0.2.0** | ✅ OK | 10 files, 61.3 KiB（压缩 17.2 KiB） |
+| `uai-tests` | **0.2.0** | ✅ OK（`publish = false`，**不进入 publish**） | 6 files, 56.1 KiB（压缩 17.5 KiB） |
+
+> 包上版本号确认为 `0.2.0` —— 升版已贯通到每个可发布 crate，不是只改了根 manifest。
 
 #### 7.24.4 门禁实证（升版后）
 
-<!-- GATE_TABLE_V024 -->
+执行环境：`HEAD = 9f40df2`（`dirty_entries = 0`），rustc **1.98.0**，`RUSTFLAGS="-D warnings"`，
+`-j 1`，私有 `CARGO_TARGET_DIR`，执行器 `scripts/run_ci_gates.ps1`。
+
+| 门禁 | 命令 | 退出码 | 耗时 | 判定 |
+|---|---|---|---|---|
+| ① fmt | `cargo fmt --all -- --check` | **0** | 1.6 s | ✅ 通过 |
+| ② clippy | `cargo clippy --all-targets --all-features -j 1 -- -D warnings` | **0** | 119.1 s | ✅ 通过 |
+| ③ test | `cargo test --all-features --no-fail-fast -j 1` | **0** | 249.7 s | ✅ 通过（**355 passed / 0 failed / 0 ignored**） |
+| ④ doc | `cargo test --doc -j 1` | **0** | 6.6 s | ✅ 通过 |
+| ⑤ release | `cargo build --release --workspace -j 1` | **0** | 53.7 s | ✅ 通过 |
+
+> **结论：5 / 5 全绿**，与 §7.23.4 的升版前结果一致（用例数同为 355）。
+>
+> **耗时口径**：本轮 ③ ② ⑤ 显著长于 §7.23.4，因为**版本号变更使 4 个成员 crate 的
+> 编译单元指纹全部失效**，须整体重编 —— 这正是「升版不是纯文本改动」的实测证据。
+> ③ 的用例计数由同一 HEAD、同一 target 目录下**单独重跑**并逐二进制抓取 `test result:` 行得到
+> （`uai-cli` 8 ／ `api_cli_integration` 15 ／ `cli_integration` 10 ／ `uai-core` 265 ／
+> `uai-mock-providers` 22 ／ `integration_test` 29 ／ `pipeline_integration` 6 ＝ **355**，
+> 另 doc-test 1）。
 
 #### 7.24.5 合并到 main ／ tag ／ push
 
