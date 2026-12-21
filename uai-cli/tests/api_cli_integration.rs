@@ -132,6 +132,49 @@ fn test_case_121_submit_json_returns_run_id_and_accepted() {
     );
 }
 
+/// CASE-121 补强：**请求侧**字段必须被钉住（`UAI-UT-CASE-121` 期望输出：
+/// 「请求字段: `asset_content_ref`, `asset_type=StaticMesh`」）。
+///
+/// 只断言响应是不够的 —— 把 `--type` 的缺省值改成别的、或者把
+/// `asset_content_ref` 传错，**响应仍然是成功**，旧断言照绿。
+/// 这里读回落盘的 run 记录（请求字段的持久化镜像）把它钉住。
+#[test]
+fn test_case_121_request_side_fields_are_persisted() {
+    let store = store_for("case121_request_fields");
+    let cube_path = cube();
+    let out = run(&[
+        "submit",
+        &cube_path,
+        "--store",
+        &store.display().to_string(),
+        "--json",
+    ]);
+    assert!(
+        out.status.success(),
+        "submit must exit 0: {}",
+        stderr_of(&out)
+    );
+
+    let runs_file = store.join("runs.json");
+    let raw = std::fs::read_to_string(&runs_file)
+        .unwrap_or_else(|e| panic!("runs.json must exist after submit: {e}"));
+    let stored = parse_json(&raw, "runs.json");
+    let runs = stored["runs"].as_array().expect("runs must be an array");
+    assert_eq!(runs.len(), 1, "exactly one run must be persisted");
+
+    // 请求字段 1：资产类型。CLI 未显式给 `--type` ⇒ 缺省必须是 `static_mesh`
+    // （MVP 唯一支持的类型，`AssetType::parse` 只认 `static_mesh` / `static-mesh`）。
+    assert_eq!(
+        runs[0]["asset_type"], "static_mesh",
+        "CASE-121: the default asset type must be persisted as `static_mesh`"
+    );
+    // 请求字段 2：资产内容引用 —— 必须等于实际提交的路径。
+    assert_eq!(
+        runs[0]["asset_content_ref"], cube_path.as_str(),
+        "CASE-121: the persisted asset_content_ref must equal the submitted path"
+    );
+}
+
 /// CASE-129：文件不存在 ⇒ **友好**错误（非 panic / 非栈），退出码 2。
 #[test]
 fn test_case_129_submit_missing_file_gives_friendly_error() {
@@ -258,6 +301,120 @@ fn test_case_122_status_json_returns_all_spec_fields() {
     assert!(
         flags.iter().any(|f| f == "LlmDegraded"),
         "must flag LlmDegraded, got {flags:?}"
+    );
+}
+
+/// CASE-122 补强：六字段的**形状**必须被钉住，而不只是「非 null」。
+///
+/// 「非 null」是**弱断言** —— 空数组 `[]` 同样满足「非 null」，
+/// 而 `hypotheses: []` 意为「什么都没产出」，与「产出摘要」不是一回事。
+/// 这里逐项断言 `UAI-UT-CASE-122` 要求的「hypotheses 摘要」等字段的形状。
+#[test]
+fn test_case_122_field_shapes_are_asserted_not_just_non_null() {
+    let store = store_for("case122_shapes");
+    let run_id = submit_cube(&store, true);
+
+    let out = run(&[
+        "status",
+        &run_id,
+        "--store",
+        &store.display().to_string(),
+        "--json",
+    ]);
+    assert!(
+        out.status.success(),
+        "status must exit 0: {}",
+        stderr_of(&out)
+    );
+    let body = parse_json(&stdout_of(&out), "status --json stdout");
+    let data = &body["data"];
+
+    // hypotheses：必须是**非空**数组，且每项是完整摘要
+    let hypotheses = data["hypotheses"]
+        .as_array()
+        .expect("hypotheses must be an array");
+    assert!(
+        !hypotheses.is_empty(),
+        "CASE-122: hypotheses must not be an empty array (non-null is not enough)"
+    );
+    let mut primaries = 0usize;
+    for h in hypotheses {
+        assert!(
+            h["id"].as_str().is_some_and(|s| !s.is_empty()),
+            "each hypothesis needs a non-empty id: {h}"
+        );
+        let origin = h["origin"].as_str().expect("origin must be a string");
+        assert!(
+            matches!(origin, "Llm" | "RuleFallback"),
+            "origin must be a known enum value, got {origin}"
+        );
+        let conf = h["confidence"].as_f64().expect("confidence must be a number");
+        assert!(
+            (0.0..=1.0).contains(&conf),
+            "hypothesis confidence must be within [0,1], got {conf}"
+        );
+        assert!(
+            h["is_primary"].is_boolean(),
+            "is_primary must be a bool: {h}"
+        );
+        if h["is_primary"] == true {
+            primaries += 1;
+            assert!(
+                h["rank"].is_u64(),
+                "the primary hypothesis must carry a numeric rank: {h}"
+            );
+        }
+    }
+    assert_eq!(
+        primaries, 1,
+        "exactly one hypothesis must be marked primary"
+    );
+
+    // validation_reports：必须是**非空**数组，且每项字段齐全
+    let reports = data["validation_reports"]
+        .as_array()
+        .expect("validation_reports must be an array");
+    assert!(
+        !reports.is_empty(),
+        "CASE-122: validation_reports must not be an empty array"
+    );
+    for r in reports {
+        assert!(
+            r["hypothesis_id"].as_str().is_some_and(|s| !s.is_empty()),
+            "each report needs a non-empty hypothesis_id: {r}"
+        );
+        assert!(
+            r["validation_skipped"].is_boolean(),
+            "validation_skipped must be a bool: {r}"
+        );
+        assert!(r["metrics"].is_object(), "metrics must be an object: {r}");
+        assert!(
+            r["provider"].as_str().is_some(),
+            "provider must be a string: {r}"
+        );
+    }
+
+    // confidence_data：必须是对象，且各分量齐全
+    let cd = &data["confidence_data"];
+    assert!(cd.is_object(), "confidence_data must be an object: {cd}");
+    let conf = cd["confidence"]
+        .as_f64()
+        .expect("confidence_data.confidence must be a number");
+    assert!(
+        (0.0..=1.0).contains(&conf),
+        "confidence_data.confidence must be within [0,1], got {conf}"
+    );
+    assert!(
+        cd["positive_evidence"].is_array(),
+        "positive_evidence must be an array: {cd}"
+    );
+    assert!(
+        cd["negative_evidence"].is_array(),
+        "negative_evidence must be an array: {cd}"
+    );
+    assert!(
+        cd["reason"].as_str().is_some_and(|s| !s.is_empty()),
+        "confidence_data.reason must be a non-empty string: {cd}"
     );
 }
 
@@ -451,6 +608,153 @@ fn test_case_124_batch_submit_yields_one_result_per_obj() {
     let mut sorted = paths.clone();
     sorted.sort_unstable();
     assert_eq!(paths, sorted, "batch order must be deterministic (sorted)");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// CASE-124 补强（规模）：`UAI-UT-CASE-124` 的前置条件是「含 **10** 个 `.obj`」，
+/// 期望输出是「**10 个 run_id**；不阻塞」。
+///
+/// 旧实现只被 2 个资产覆盖过 —— 规模口径从未被验证。
+/// 这里断言 10 条结果、**10 个互不相同**的 run_id（防「所有项复用同一个 run_id」）、
+/// 以及顺序确定。
+#[test]
+fn test_case_124_batch_submit_yields_ten_distinct_run_ids() {
+    let store = store_for("case124_ten");
+    let dir = std::env::temp_dir()
+        .join("uai-cli-api-tests")
+        .join("case124-ten-assets");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp asset dir must be creatable");
+    for i in 1..=10 {
+        std::fs::copy(fixture("cube.obj"), dir.join(format!("a{i:02}.obj"))).expect("copy asset");
+    }
+
+    let out = run(&[
+        "batch-submit",
+        &dir.display().to_string(),
+        "--store",
+        &store.display().to_string(),
+        "--json",
+    ]);
+    assert!(
+        out.status.success(),
+        "batch-submit must exit 0 when every asset is accepted: {}",
+        stderr_of(&out)
+    );
+
+    let body = parse_json(&stdout_of(&out), "batch-submit --json stdout");
+    let items = body["data"]
+        .as_array()
+        .expect("batch data must be an array");
+    assert_eq!(
+        items.len(),
+        10,
+        "CASE-124: the batch must carry one result per submitted asset"
+    );
+
+    // 10 个 run_id，全部非空且**互不相同**
+    let mut run_ids: Vec<&str> = Vec::with_capacity(items.len());
+    for item in items {
+        assert_eq!(item["ok"], true, "every valid asset must be accepted");
+        let run_id = item["run_id"]
+            .as_str()
+            .expect("each accepted asset must carry a run_id");
+        assert!(!run_id.is_empty(), "run_id must not be empty");
+        run_ids.push(run_id);
+    }
+    let mut unique = run_ids.clone();
+    unique.sort_unstable();
+    unique.dedup();
+    assert_eq!(
+        unique.len(),
+        10,
+        "CASE-124: each of the 10 assets must get its own run_id, got {run_ids:?}"
+    );
+
+    // 顺序确定（按路径排序）
+    let paths: Vec<&str> = items
+        .iter()
+        .map(|i| i["path"].as_str().unwrap_or_default())
+        .collect();
+    let mut sorted = paths.clone();
+    sorted.sort_unstable();
+    assert_eq!(paths, sorted, "batch order must be deterministic (sorted)");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// CASE-124 补强（不阻塞）：一个**内容损坏**的资产不得拖垮整批。
+///
+/// 口径说明：域层把「资产内容不满足受理条件」记为 `Rejected`（请求**已受理**、
+/// 产出被拒绝），与「请求本身失败」（`ok = false` ＋ `error`）是**两件事**。
+/// 本测试钉住这个区分：损坏项必须被明确标成 `rejected`（不得冒充 accepted），
+/// 而其余 10 项必须各自照常拿到 `accepted` ＋ `run_id` —— 即**不阻塞**。
+#[test]
+fn test_case_124_batch_submit_does_not_block_others_on_rejected_asset() {
+    let store = store_for("case124_rejected");
+    let dir = std::env::temp_dir()
+        .join("uai-cli-api-tests")
+        .join("case124-rejected-assets");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp asset dir must be creatable");
+    for i in 1..=10 {
+        std::fs::copy(fixture("cube.obj"), dir.join(format!("a{i:02}.obj"))).expect("copy asset");
+    }
+    // 扩展名合法但内容不是 OBJ ⇒ 解析失败 ⇒ 资产被拒绝
+    std::fs::write(dir.join("z_broken.obj"), b"this is not an obj file\n").expect("write broken asset");
+
+    let out = run(&[
+        "batch-submit",
+        &dir.display().to_string(),
+        "--store",
+        &store.display().to_string(),
+        "--json",
+    ]);
+    assert!(
+        out.status.success(),
+        "a rejected asset must not turn the whole batch into a request failure: {}",
+        stderr_of(&out)
+    );
+
+    let body = parse_json(&stdout_of(&out), "batch-submit --json stdout");
+    let items = body["data"]
+        .as_array()
+        .expect("batch data must be an array");
+    assert_eq!(
+        items.len(),
+        11,
+        "every .obj must produce exactly one result, including the broken one"
+    );
+
+    let broken = items
+        .iter()
+        .find(|i| {
+            i["path"]
+                .as_str()
+                .is_some_and(|p| p.ends_with("z_broken.obj"))
+        })
+        .expect("the broken asset must appear in the result list");
+    assert_eq!(
+        broken["status"], "rejected",
+        "a broken asset must be reported as rejected, not as accepted"
+    );
+
+    // 其余 10 项必须全部照常完成 —— 损坏项**不阻塞**它们
+    let accepted: Vec<&serde_json::Value> =
+        items.iter().filter(|i| i["status"] == "accepted").collect();
+    assert_eq!(
+        accepted.len(),
+        10,
+        "the rejected asset must not block the other 10 assets"
+    );
+    for item in accepted {
+        assert_eq!(item["ok"], true, "every valid asset must be accepted");
+        assert!(
+            item["run_id"].as_str().is_some_and(|s| !s.is_empty()),
+            "each accepted asset must carry a run_id"
+        );
+    }
 
     let _ = std::fs::remove_dir_all(&dir);
 }

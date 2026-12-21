@@ -14,22 +14,30 @@
 //! - 确定性：两次独立运行结果完全一致。
 
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
+use uai_core::api::{AssetType, RunState, RunStore, StatusRequest, SubmitRequest};
 use uai_core::evidence::SCHEMA_VERSION;
 use uai_core::pipeline::{run_pipeline, run_pipeline_with, PipelineConfig, PipelineProviders};
 use uai_core::rig_types::DegradedMode;
 use uai_core::MeshInput;
+use uai_core::PipelineOutput;
+use uai_core::UaiError;
 use uai_mock_providers::{
     MockGraphStore, MockLlmProvider, MockPhysicsProvider, MockVectorStore, MOCK_SCENARIOS_YAML,
 };
 
-/// 测试资产路径（**不依赖当前工作目录**）
-fn fixture(name: &str) -> PathBuf {
+/// 夹具根目录（**不依赖当前工作目录**）
+fn fixture_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("tests")
         .join("fixtures")
-        .join(name)
+}
+
+/// 测试资产路径（**不依赖当前工作目录**）
+fn fixture(name: &str) -> PathBuf {
+    fixture_root().join(name)
 }
 
 fn cube_input() -> MeshInput {
@@ -217,4 +225,208 @@ fn case_214_run_pipeline_produces_valid_rig_output() {
         serde_json::to_string(&again).expect("serialize"),
         "D-43: serialised output must be byte-identical across runs"
     );
+}
+
+// ============================================================
+// EXIT-001 / EXIT-003：全夹具扫描 ＋ LLM 超时降级
+// ============================================================
+
+/// 递归收集夹具目录下**全部** `.obj`（**排序 ⇒ 遍历顺序确定**）
+fn collect_obj_fixtures() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    collect_obj_fixtures_under(&fixture_root(), &mut out);
+    out.sort();
+    out
+}
+
+/// 递归收集单个目录下的 `.obj`
+fn collect_obj_fixtures_under(dir: &Path, out: &mut Vec<PathBuf>) {
+    let entries = std::fs::read_dir(dir).expect("fixture dir must be readable");
+    for entry in entries {
+        let path = entry.expect("fixture entry must be readable").path();
+        if path.is_dir() {
+            collect_obj_fixtures_under(&path, out);
+        } else if path.extension().and_then(|e| e.to_str()) == Some("obj") {
+            out.push(path);
+        }
+    }
+}
+
+/// 刻意构造的**退化夹具**（EXIT-001 的退化子集）
+///
+/// 依据（各自头部注释 ＋ 规格用例登记）：
+/// - `degenerate.obj`：零面积三角形 ＋ 重合顶点（头部注明 exercises `Mesh::validate()` warning paths）
+/// - `edge_cases/open_mesh.obj`：开放网格、存在边界（UAI-UT-CASE-028）
+/// - `edge_cases/two_disconnected_components.obj`：两个互不连通组件（UAI-UT-CASE-024）
+const DEGENERATE_FIXTURES: [&str; 3] = [
+    "degenerate.obj",
+    "edge_cases/open_mesh.obj",
+    "edge_cases/two_disconnected_components.obj",
+];
+
+/// 退化夹具的**结构化结局**断言：`Ok` ⇒ 阶段轨迹完整；`Err` ⇒ 带错误码
+///
+/// 刻意**不**断言"产出非空"：退化夹具若被实现合理地拒绝（结构化错误），
+/// 本用例仍必须绿；而"绝不 panic、绝不挂起"是它任何时候都必须满足的。
+fn assert_structured_outcome(name: &str, outcome: Result<PipelineOutput, UaiError>) {
+    match outcome {
+        Ok(out) => assert_eq!(out.stage_timeline.len(), 10, "{name}: stage count"),
+        Err(err) => assert!(!err.code().is_empty(), "{name}: error must carry a code"),
+    }
+}
+
+/// EXIT-001：端到端链路对**全部内置测试资产**产出非空结果，不崩溃、不挂起
+///
+/// **表驱动**：递归收集 `tests/fixtures/` 下的每一个 `.obj`，逐个跑**完整 mock 链路**
+/// （LLM ＋ 物理 ＋ 向量 ＋ 图四端口全开），断言产出非空。
+///
+/// **口径复用**：本文件既有用例对"产出非空"的口径是
+/// 「骨架有关节且带 DOF ＋ 结构分区非空」（见本文件
+/// `test_full_pipeline_with_mock_providers_produces_skeleton`），
+/// 这里**原样复用**，不为通过而放宽。
+///
+/// **不挂起**：本用例只用 `normal` 场景 —— mock 侧唯一的阻塞点是 `mode: timeout`
+/// （`uai-mock-providers/src/llm.rs:54-58`），本用例不触发它；
+/// 核心链路自身无无界循环（分区队列 FIFO ＋ 深度上限、关节父链步数上限），
+/// 因此链路必然终止。
+#[test]
+fn test_pipeline_succeeds_on_every_builtin_fixture() {
+    let fixtures = collect_obj_fixtures();
+    let found = fixtures.len();
+    assert!(found >= 18, "must find every builtin .obj, found {found}");
+
+    let llm = MockLlmProvider::from_yaml(MOCK_SCENARIOS_YAML, "normal").expect("scenario");
+    let physics =
+        MockPhysicsProvider::from_yaml(MOCK_SCENARIOS_YAML, "physics_fail").expect("scenario");
+    let vector = MockVectorStore::from_yaml(MOCK_SCENARIOS_YAML, "vector").expect("scenario");
+    let graph = MockGraphStore::from_yaml(MOCK_SCENARIOS_YAML, "graph").expect("scenario");
+    let providers = PipelineProviders {
+        llm: Some(&llm),
+        physics: Some(&physics),
+        vector: Some(&vector),
+        graph: Some(&graph),
+    };
+    let cfg = PipelineConfig::default();
+
+    for path in &fixtures {
+        let label = path.display().to_string();
+        let input = MeshInput::from_file(path).unwrap_or_else(|e| panic!("{label}: {e}"));
+        let result = run_pipeline_with(&input, &cfg, &providers);
+        let out = result.unwrap_or_else(|e| panic!("{label}: {e}"));
+
+        // 产出非空（口径与本文件既有用例一致）
+        assert!(out.skeleton.joint_count() > 0, "{label}: no joints");
+        assert!(out.skeleton.total_dof() > 0, "{label}: no DOF");
+        assert!(!out.part_graph.regions.is_empty(), "{label}: no regions");
+        assert!(!out.hypotheses.is_empty(), "{label}: no hypotheses");
+        assert!(out.compiled.is_some(), "{label}: not compiled");
+        assert_eq!(out.validations.len(), 1, "{label}: validation count");
+        let validation = &out.validations[0];
+        assert!(!validation.validation_skipped, "{label}: physics skipped");
+        assert_eq!(out.stage_timeline.len(), 10, "{label}: stage count");
+        let confidence = out.confidence.confidence;
+        assert!((0.0..=1.0).contains(&confidence), "{label}: confidence");
+    }
+}
+
+/// EXIT-001（退化子集）：刻意构造的退化夹具必须**不崩**，
+/// 并返回**结构化结果或结构化错误**
+///
+/// **断言口径刻意弱于** `test_pipeline_succeeds_on_every_builtin_fixture`：
+/// 这里只钉「不 panic ＋ 结果可追溯」，**不钉「产出非空」**——
+/// 退化夹具若被实现合理地拒绝（返回结构化错误），本用例仍必须绿；
+/// 而"绝不 panic、绝不挂起"是它任何时候都必须满足的。
+///
+/// 覆盖**两条路径**：① 全开（LLM ＋ 物理 ＋ 检索）；② 全关（无 Provider ⇒ 规则兜底）。
+#[test]
+fn test_pipeline_reports_degenerate_fixtures_without_panicking() {
+    let llm = MockLlmProvider::from_yaml(MOCK_SCENARIOS_YAML, "normal").expect("scenario");
+    let physics =
+        MockPhysicsProvider::from_yaml(MOCK_SCENARIOS_YAML, "physics_fail").expect("scenario");
+    let vector = MockVectorStore::from_yaml(MOCK_SCENARIOS_YAML, "vector").expect("scenario");
+    let graph = MockGraphStore::from_yaml(MOCK_SCENARIOS_YAML, "graph").expect("scenario");
+    let full = PipelineProviders {
+        llm: Some(&llm),
+        physics: Some(&physics),
+        vector: Some(&vector),
+        graph: Some(&graph),
+    };
+    let degraded = PipelineProviders::default();
+    let cfg = PipelineConfig::default();
+
+    for name in DEGENERATE_FIXTURES {
+        let path = fixture(name);
+        let input = MeshInput::from_file(path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        // 全开链路
+        assert_structured_outcome(name, run_pipeline_with(&input, &cfg, &full));
+        // 全关链路（规则兜底降级路径）
+        assert_structured_outcome(name, run_pipeline_with(&input, &cfg, &degraded));
+    }
+}
+
+/// EXIT-003：Mock LLM **超时**（**不是** DSL 解析失败）时，链路进入**降级路径**而非崩溃，
+/// `degraded_mode_flags` 如实记录 `LlmDegraded`
+///
+/// **失败注入方式**：mock 的 `timeout` 场景（`mock_scenarios.yaml` 的
+/// `scenarios.timeout.mode = timeout`）。该场景在 `uai-mock-providers/src/llm.rs:54-58`
+/// **真实阻塞 `timeout_ms` 之后**返回 `LlmError::Timeout` —— 不是测试里 `sleep` 造出来的假超时。
+/// 本用例用「实测耗时 ≥ 配置超时」把"确实走了超时分支"钉死。
+#[test]
+fn test_pipeline_degrades_when_llm_times_out() {
+    let llm = MockLlmProvider::from_yaml(MOCK_SCENARIOS_YAML, "timeout").expect("scenario");
+    let providers = PipelineProviders {
+        llm: Some(&llm),
+        ..PipelineProviders::default()
+    };
+    let mut cfg = PipelineConfig::default();
+    // 缩短超时（缺省 1000ms，见 `uai-core/src/pipeline.rs`），避免整条 CI 链多等 1 秒
+    cfg.llm_timeout_ms = 60;
+
+    let started = Instant::now();
+    let result = run_pipeline_with(&cube_input(), &cfg, &providers);
+    let out = result.expect("a timed-out LLM must degrade, not fail the pipeline");
+    let elapsed = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+
+    // ① 确实走了超时分支：mock 阻塞满 `llm_timeout_ms` 才返回 Timeout
+    assert!(elapsed >= cfg.llm_timeout_ms, "mock blocked {elapsed}ms");
+    // ② 走的是**规则兜底**假设，而不是 LLM 假设
+    assert!(
+        out.hypotheses
+            .iter()
+            .any(|h| h.origin == uai_core::hypothesis::HypothesisOrigin::RuleFallback),
+        "a timed-out LLM must fall back to a rule-driven hypothesis"
+    );
+    // ③ 降级标志必须被记录
+    let modes = &out.degraded_modes;
+    assert!(modes.contains(&DegradedMode::LlmDegraded), "{modes:?}");
+    // ④ 降级 ≠ 失败，但也不等于"没做出来"：产出仍非空
+    assert!(out.skeleton.joint_count() > 0, "degraded: no joints");
+    assert!(out.skeleton.total_dof() > 0, "degraded: no DOF");
+    assert!(!out.part_graph.regions.is_empty(), "degraded: no regions");
+    assert!(out.compiled.is_some(), "degraded: not compiled");
+
+    // ⑤ API 契约层（EXIT-003 点名的 `degraded_mode_flags`）：整链路
+    //    `submit → status` 必须把降级标志以**字符串形态**如实返回，
+    //    且 run 状态必须是 `Completed`（**不是** `Failed`）。
+    let base = std::env::temp_dir().join("uai-tests-pipeline");
+    let root = base.join("llm-timeout");
+    let _ = std::fs::remove_dir_all(&root);
+    let mut store = RunStore::open(&root).expect("store must open");
+    let request = SubmitRequest {
+        asset_content_ref: fixture("cube.obj").display().to_string(),
+        asset_type: Some(AssetType::StaticMesh),
+        processing_options: None,
+    };
+    let submitted = store.submit(&request, &providers).expect("submit must work");
+    let query = StatusRequest {
+        run_id: submitted.run_id,
+    };
+    let response = store.status(&query).expect("status must resolve the run");
+    let run_state = response.status;
+    assert_eq!(run_state, RunState::Completed, "run must be Completed");
+    let llm_flag = DegradedMode::LlmDegraded.as_str();
+    let api_modes = &response.degraded_mode_flags;
+    assert!(api_modes.iter().any(|f| f.as_str() == llm_flag));
+    let run_modes = &response.processing_run.degraded_mode_flags;
+    assert!(run_modes.iter().any(|f| f.as_str() == llm_flag));
 }

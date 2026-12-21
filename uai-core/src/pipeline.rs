@@ -264,9 +264,13 @@ pub fn run_pipeline_with(
     let retriever = PatternRetriever::new(providers.vector, providers.graph, config.top_k);
     let similar_patterns = retriever.retrieve(&evidence, &part_graph);
     let retrieval_warnings: Vec<String> = Vec::new();
+    // 无向量端口 ⇒ 检索**根本没有执行**（`PatternRetriever::retrieve` 直接返回空）。
+    // 此时必须如实标 `Skipped` —— 否则 `stage_timeline` 会把「没跑」读成「跑了且成功」，
+    // 事后追溯失真（EXIT-006 要求阶段轨迹可用于追溯）。
+    let retrieval_skipped = providers.vector.is_none();
     stage_timeline.push(StageRecord::new(
         5,
-        stage_status(false, &retrieval_warnings),
+        stage_status(retrieval_skipped, &retrieval_warnings),
         retrieval_warnings,
     ));
 
@@ -1048,6 +1052,17 @@ mod tests {
             .find(|s| s.stage_id == 9)
             .expect("stage 9 must exist");
         assert_eq!(stage9.status, StageStatus::Skipped);
+        // 无 Provider ⇒ 阶段 5（联合检索）同理：没跑就标 Skipped，不得伪报 Success
+        let stage5 = out
+            .stage_timeline
+            .iter()
+            .find(|s| s.stage_id == 5)
+            .expect("stage 5 must exist");
+        assert_eq!(
+            stage5.status,
+            StageStatus::Skipped,
+            "a retrieval that never ran must be reported as skipped, not as success"
+        );
     }
 
     /// EXIT-006 确定性：相同输入两次运行的阶段轨迹必须完全一致。

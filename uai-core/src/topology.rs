@@ -663,6 +663,38 @@ pub struct PrincipalAxes {
     pub directions: [Vec3; 3],
 }
 
+/// 主轴方向的**符号规范化**（B-42）
+///
+/// `SymmetricEigen` 返回的特征向量满足 `v` 与 `-v` 等价（符号任意），直接使用
+/// 会让下游关节轴方向**不可复现**。本函数把每个方向映射到**唯一**的符号代表：
+///
+/// - 判定分量 = **绝对值最大**的分量；若多个分量的绝对值并列且为最大，
+///   取**索引最小**者（`x` → `y` → `z`）；
+/// - 判定分量为负 ⇒ 整个向量取反；为正 ⇒ 原样返回；
+/// - 零向量原样返回（不 panic）。
+///
+/// 判定只依赖向量自身的三个分量 ⇒ **纯函数**：同一向量恒得同一结果，与顶点
+/// 输入顺序无关（`principal_axes` 已按字典序预排序，满足 D-43 要求）。
+///
+/// 取反是 IEEE-754 的精确运算，不改变向量的模长，故特征向量的正交性与单位性
+/// 均不受影响。
+fn normalize_axis_sign(dir: Vec3) -> Vec3 {
+    let (ax, ay, az) = (dir.x.abs(), dir.y.abs(), dir.z.abs());
+    // 判定分量：绝对值最大者；并列时取**索引最小**者（`>=` 保证并列不覆盖先者）
+    let judge = if ax >= ay && ax >= az {
+        dir.x
+    } else if ay >= az {
+        dir.y
+    } else {
+        dir.z
+    };
+    if judge < 0.0 {
+        -dir
+    } else {
+        dir
+    }
+}
+
 /// 顶点集的 PCA 主轴
 ///
 /// **先按坐标字典序排序再累加（D-43 确定性要求）。** 协方差是浮点逐项累加，
@@ -671,6 +703,12 @@ pub struct PrincipalAxes {
 /// 角度差。于是特征值本身仍然一致（谱对扰动稳健），但**沿简并轴的支撑区间会变**。
 /// 排序把"任意输入排列"映射到唯一的累加顺序，于是结果逐位可复现，
 /// 而不是"误差在容差内"。
+///
+/// **特征向量的符号被规范化（B-42）。** `SymmetricEigen` 的特征向量满足 `v` 与
+/// `-v` 等价，符号任意 ⇒ 直接输出会让下游关节轴方向不可复现。故在按特征值
+/// 降序排好序之后，每个方向统一经 `normalize_axis_sign` 处理：判定分量
+/// （绝对值最大、并列取首个索引）为正。规范化是纯函数，不影响上面的
+/// 输入序无关性。
 ///
 /// 移植自 dev eb5fae4。
 pub fn principal_axes(vertices: &[Vec3]) -> Option<PrincipalAxes> {
@@ -715,7 +753,11 @@ pub fn principal_axes(vertices: &[Vec3]) -> Option<PrincipalAxes> {
     pairs.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
     Some(PrincipalAxes {
         eigenvalues: [pairs[0].0, pairs[1].0, pairs[2].0],
-        directions: [pairs[0].1, pairs[1].1, pairs[2].1],
+        directions: [
+            normalize_axis_sign(pairs[0].1),
+            normalize_axis_sign(pairs[1].1),
+            normalize_axis_sign(pairs[2].1),
+        ],
     })
 }
 
@@ -1408,6 +1450,68 @@ mod tests {
             assert!(
                 a.x == b.x && a.y == b.y && a.z == b.z,
                 "principal axis {i} must be bit-identical regardless of input order: \
+                 ({}, {}, {}) vs ({}, {}, {})",
+                a.x,
+                a.y,
+                a.z,
+                b.x,
+                b.y,
+                b.z
+            );
+        }
+    }
+
+    /// 主轴方向的**符号**必须规范化（B-42）
+    ///
+    /// `SymmetricEigen` 的特征向量 `v` 与 `-v` 等价（符号任意）⇒ 下游关节轴方向
+    /// **不可复现**。本测试断言两件事：
+    /// ① 每个主轴方向的判定分量（绝对值最大、并列取**首个索引**）为正；
+    /// ② 同一输入两次调用**逐位相等**（规范化是纯函数，无随机性）。
+    #[test]
+    fn test_principal_axes_sign_is_canonical() {
+        // 各向异性点云：沿 x 轴明显拉长（y / z 方向窄）
+        let vertices = vec![
+            Vec3::new(-4.0, -0.4, 0.2),
+            Vec3::new(-2.0, 0.3, -0.3),
+            Vec3::new(-0.5, -0.2, 0.5),
+            Vec3::new(1.0, 0.5, -0.4),
+            Vec3::new(3.0, -0.3, 0.1),
+            Vec3::new(5.0, 0.1, 0.3),
+        ];
+        let axes = principal_axes(&vertices).expect("axes");
+
+        // ① 判定分量为正（绝对值最大者，并列时取首个索引）
+        for (i, dir) in axes.directions.iter().enumerate() {
+            let comps = [dir.x, dir.y, dir.z];
+            // 严格 `>` ⇒ 并列时保留**索引最小**者（与 `normalize_axis_sign` 同口径）
+            let idx = comps.iter().enumerate().fold(0usize, |best, (j, c)| {
+                if c.abs() > comps[best].abs() {
+                    j
+                } else {
+                    best
+                }
+            });
+            assert!(
+                comps[idx] > 0.0,
+                "principal axis {i} must have a positive dominant component: {dir:?}"
+            );
+        }
+
+        // 主轴确实沿 +x（各向异性方向被正确认出），而不是任意的镜像方向
+        assert!(
+            axes.directions[0].x > 0.5,
+            "the major axis must point along +x, got {:?}",
+            axes.directions[0]
+        );
+
+        // ② 确定性：同一输入两次调用必须逐位相等
+        let again = principal_axes(&vertices).expect("axes");
+        for i in 0..3 {
+            let a = axes.directions[i];
+            let b = again.directions[i];
+            assert!(
+                a.x == b.x && a.y == b.y && a.z == b.z,
+                "principal axis {i} must be bit-identical across calls: \
                  ({}, {}, {}) vs ({}, {}, {})",
                 a.x,
                 a.y,

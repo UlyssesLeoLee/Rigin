@@ -1974,3 +1974,53 @@ d408d7975321a36bb018b4bc83f7f8e9311b03c2  refs/heads/dev           ← 未推送
 - **本轮升版**：workspace `0.2.0`；`G5D10-SRC-001`（来源台账）v10.5 → **v10.6**。
 - **CI / release run 未实测**：见 §7.24.5 的口径说明（`gh` 未认证，本机无法启动 Actions）。
 - **远端 `dev` 未推送**：见 §7.24.5（内容已在远端 `main`，仅分支指针落后）。
+
+---
+
+### 7.25 第 24 轮（2026-12-20）：商品级品质 —— 退出准则逐条取证 ＋ 缺陷闭环
+
+#### 7.25.1 「商品级品质」的仓库内既有口径（不自造定义）
+
+本仓对「可发布」的判定**已有成文标准**，故本轮不另立定义，直接以仓库文本为验收口径：
+
+| 层 | 标准来源 | 条数 | 约束强度（原文） |
+|---|---|---|---|
+| **L1** | `docs/04-poc-plan/05-exit-criteria.md` `UAI-POC-EXIT-001~008` | 8 | 「不满足任一项，最小闭环不视为完成，不得进入 §7 下一阶段」 |
+| **L2** | `docs/09-st-test-design/07-acceptance.md` `AC-01~08` | 8 | 「**AC 是 ST 的硬性门禁, 不通过任意一条, 系统不得发布**」 |
+| **L3** | `docs/09-st-test-design/12-acceptance-kpi.md` §7.1/§7.4 | — | 「CI 必过门禁」＋「发布前门禁」（KPI 基线 / 兼容矩阵 ≥ 80% / 性能 SLA / 安全审计） |
+| **L4** | `docs/14-gemarc-5d-atlas-v10.0/BACKLOG.md` | — | 已登记未闭环缺陷（B-32 ②③④⑤⑥ / B-42 / B-43） |
+
+**过程质量维度**（`docs/00-project-mgmt/UAI-Quality-Plan.md` §6 阶段-门禁矩阵）给出的可量化出口门禁，
+与 HEAD 实测的差距：
+
+| 阶段 | 出口门禁（原文） | HEAD 实测 |
+|---|---|---|
+| 实施 | 编译通过 + clippy 0 warning | ✅ 达成（5 门禁全绿，`-D warnings`） |
+| 单元测试 | 170 用例通过 + 覆盖率 ≥ 80% | ⚠️ 用例 **266**（`uai-core --lib`）通过；**覆盖率无实测**（`cargo-tarpaulin` 未安装、无配置、CI 无 job） |
+| 集成测试 | 92 用例通过 + Provider 切换回归 | ⚠️ 跨 crate 用例已达 90 条；**Provider 切换回归缺失**（见 §7.25.4 EXIT-008） |
+| 系统测试 | 38 场景通过 + AC-01 通过 | ❌ **无 ST 执行器**（`scripts/` 下只有 `run_ci_gates.ps1` 等工具脚本，无 ST fast mode） |
+| 发布 | Smoke test 通过 | ⚠️ 0.2.0 已发布（§7.24），但 smoke test **未定义、未执行** |
+
+**非功能度量三项全部无实现**（实测）：`cargo-tarpaulin` 未安装、`cargo-mutants` 未安装、
+`criterion` 已在根 `Cargo.toml` 声明为 dev-dependency 但**全仓 0 处使用**；
+代码中 `kpi` / `latency` / `throughput` / `scenario_pass_rate` **0 命中**
+（`uai-core/src/observability.rs` 仅 20 行，只做 `tracing` 初始化）。
+
+#### 7.25.2 退出准则逐条取证（HEAD `98b5be9`，合并 main 后的纯净基线）
+
+| 准则 | 判定 | 证据（文件:行号 ＋ 符号） | 缺口 |
+|---|---|---|---|
+| **EXIT-001** | **部分满足** | `uai-tests/tests/pipeline_integration.rs:35` `cube_input()`；`uai-cli/tests/cli_integration.rs:95` 同样只用 `cube.obj`；全仓无遍历夹具的测试 | `tests/fixtures/` 下 **18** 个 `.obj` 中 17 个从未进端到端链路；缺表驱动遍历测试 |
+| **EXIT-002** | **不满足** | `bottleneck_score` 仅在 `uai-core/src/topology_features.rs:209,583` 计算，该模块除 `uai-core/src/lib.rs:67` 声明外**无人调用**；关节判定纯曲率 `uai-core/src/joint.rs:96` `infer_joint_candidates` | **机制级缺口**：反例目录 `tests/fixtures/counterexamples/` 不存在（`docs/07-ut-test-design/09-data.md:14` 要求）；规格 §4.5 的瓶颈启发式是「局部曲率高**且**度数高」，实现**只剩曲率**；且关节轴取**全局**主轴（`joint.rs:99` `principal.directions[0]`）⇒ 局部性丢失，哑铃腰（高 bottleneck 非关节）与真实铰接无法区分 |
+| **EXIT-003** | **部分满足** | 字段 `uai-core/src/api.rs:223` `ProcessingRunRecord.degraded_mode_flags` / `:244` `SubmitResponse.degraded_mode_flags`；降级路径 `uai-core/src/hypothesis.rs:118-124`（任意 `LlmError` → 规则兜底）；断言 `uai-cli/tests/api_cli_integration.rs`（`LlmDegraded`） | 缺「Mock LLM **超时**经整链路」的集成测试（原集成测试只覆盖 `unparsable` = DSL 语法错，**不是**失败/超时）；`DegradedMode` 仅 2 变体（`uai-core/src/rig_types.rs:138-143`） |
+| **EXIT-004** | **不满足** | `uai-core/src/pipeline.rs:280` `rank_hypotheses`（排序）→ `:362` `run_validation`（物理验证）；`run_validation` 实现 `:473-506` **只验证 `is_primary` 一条**；物理后**无重排入口** | **设计级缺口**：物理验证排在排序**之后**且只覆盖一条 ⇒ 「物理失败 ⇒ rank 靠后」在当前架构下**结构上不可能**。mock 物理契约为**场景级**预置（`docs/06-mock-testing/part-c-detailed-design.md` §C.2：`preset_overall_pass` 等无 per-candidate 字段）⇒ 要观察到排序变化，需让**被物理否决的候选不被采用**（候选循环） |
+| **EXIT-005** | **满足** | `uai-core/src/pipeline.rs:302-309` 全部候选编译失败 ⇒ 结构化错误、无半成品 Rig；`uai-core/src/pipeline.rs:851` `test_all_candidates_failing_to_compile_yields_structured_error`；`uai-core/src/rig_compiler.rs:1360` `test_case_075_invalid_ref_yields_compile_error_and_no_partial_rig` | 注：`rig_compiler::CompileError` **未接入管线**（四段编译链为旁路），管线抛的是 `UaiError::DslSyntaxError/SemanticError` |
+| **EXIT-006** | **满足** | 定义 `uai-core/src/pipeline.rs:140-151` `StageRecord`；写入点 10 次 push；排序 `:429`；断言 `uai-core/src/pipeline.rs:1031`、跨进程 `uai-cli/tests/api_cli_integration.rs`（`stage_id` 恰为 1..=10） | 瑕疵（本轮已修）：阶段 5 在**无向量端口**时仍恒记 `Success`（检索实际未执行）⇒ 已改为 `Skipped` |
+| **EXIT-007** | **满足** | `uai-core/src/topology.rs:1178` `test_case_011_curvature_is_stable_for_convex_shape`、`:1298` `test_topology_graph_invariants`；`uai-core/src/topology_features.rs:1019+`；`uai-core/src/evidence.rs:289`；CI `.github/workflows/ci.yml:58` `cargo test --all-features --no-fail-fast` | 无 |
+| **EXIT-008** | **部分满足** | 域层 4 端口 `uai-core/src/providers/{llm,physics,vector,graph}.rs`；Mock ＋ 参考实现 `uai-mock-providers/src/*`；YAML 契约 `deny_unknown_fields` `uai-mock-providers/src/lib.rs:125,165`；核心只依赖 trait object `uai-core/src/pipeline.rs` `PipelineProviders` | 缺「**仅配置切换**」机制：`uai-core` 内无 provider 工厂/配置代码，`uai-cli/src/main.rs:303` 固定 `PipelineProviders::default()`；缺 IT-CASE-026/037/050 的 Provider 切换接口测试（仅存在于 `docs/08-it-test-design/14-traceability.md:59`） |
+
+> **取证方法**：L1/L2 逐条由静态阅读 HEAD 源码 ＋ 测试清单交叉核实；
+> 其中 EXIT-002 / EXIT-004 的根因经**亲自复核调用链**确认
+> （`run_validation` 的 `hypotheses.iter().find(|h| h.is_primary)` 与
+> `rank_hypotheses` 的调用位置），未仅采信二手结论。
+
