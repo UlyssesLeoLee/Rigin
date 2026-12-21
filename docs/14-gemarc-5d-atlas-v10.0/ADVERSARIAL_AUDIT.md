@@ -1697,3 +1697,157 @@ ID 別最新版本全表见台账 **§2.2.3**（60 行）。分布（按扫描�
   （已用脚本按逐条状态列重算，与汇总表逐格对齐）；「关闭记录」追加 B-37 一行（**14 行**，与「已关闭」桶 ID 集合一致）。
 - `G5D10-SRC-003` / `G5D10-MDL-001` / `G5D10-SRC-001`：如上。
 - `17-traceability-matrix.md`：**未改动**（本轮无实现状态变化）。§17.1.2 变异统计不变（**52 条 ＝ 有牙齿 48 ／ 空转 4**）。
+
+---
+
+### 7.23 第 22 轮（2026-12-20）：崩溃会话的孤儿成果救援 ＋ main → dev 合并 ＋ 纯净 HEAD 运行证据（B-32 ⑦）
+
+#### 7.23.1 起点：会话崩溃与「丢失的开发内容」取证
+
+会话 `mvs_ee916c19`（对抗式审核功能完善度检查，工作区 `D:\Rigin`）于 **2026-12-20 16:27** 以 `compaction_failed` 中止，
+错误原文「Canonical history target is missing after migration」。本轮先对其产物做取证，再决定处置：
+
+| # | 取证项 | 方法 | 结论 |
+|---|---|---|---|
+| 1 | 该会话**已提交**的成果 | `git log main` | 4 轮（`21698df` / `29af3d1` / `3340dfd` / `f3d3533`）**全部在 `main` 上**，未丢失 |
+| 2 | 丢失的提交 | `git fsck --lost-found` | 仅 1 个悬空提交 `ddf53b8`（2026-10-02 的 wiki 提交），其内容已在 `dev` 的 `7ef5444` 内，**无独有内容** |
+| 3 | **真正的孤儿成果** | 中止时的工作区 `git status` | **5 个在途文件从未进入任何分支** —— 即 `BACKLOG.md` **B-32 ①** 记的「另一会话在途已新增 `cmd_result` / `query_run`，但**未提交，不得据此判定已实现**」 |
+| 4 | 会话遗留的脚本与产物 | 文件系统 ＋ SHA256 | 门禁脚本 `E:\DevCache\rigin-gates.ps1` **未入库**；生成物 `models/*.json` 经 SHA256 比对与会话基线**逐字节一致**（未丢失，仍按 `generated_policy` 不入库） |
+
+处置：第 3 项先以 `agent/rescue-wip`（`72f9db8`）落分支（`main` 保持 `f3d3533` 不动），
+再随 §7.23.2 的合并并入 `dev`（`1bfba58` 为溯源用的空内容合并）；第 4 项的脚本参数化后入库为 `scripts/run_ci_gates.ps1`。
+
+#### 7.23.2 main → dev 合并（16 个冲突）
+
+`main`（`f3d3533`，2026-12 的 rig-centric 重写，20 个提交）与 `dev`（`ac7fe8e`，2026-10 的 Phase-23 几何管线，34 个提交）
+**零共同补丁**（`git cherry` 双向全为 `+`），且两侧对同名文件改写方向相反 —— 例如 `uai-core/src/evidence.rs`
+在 dev 侧是 84 KB 的完整几何证据实现，在 main 侧是 11 KB 的 `GeometryEvidence` ＋ `GeometryEvidenceAggregator`。
+
+处置口径：**main 为骨架**；dev 的 10 月缺陷修复按「main 侧存在等价物才移植修复后的算法」逐条处理；
+已被 main 新架构取代的实现**不回搬**；dev 侧仍有价值的不变量以**断言**形式保留。
+
+| 冲突文件 | 处置 |
+|---|---|
+| `.github/workflows/ci.yml` | 取 dev 的 6 job 版（MSRV / Windows / Docs / 并发控制 / `main`+`dev` 双触发），修正 2 处过期注释 |
+| `uai-core/src/topology.rs` | main 骨架 ＋ 移植 dev 的几何修复（§7.23.3） |
+| `uai-core/src/topology_features.rs` | main 骨架（仅文档口径同步） |
+| `uai-core/src/evidence.rs` | main 骨架（dev 的 3 条修复落点均在 topology 层，不适用） |
+| `uai-core/src/mesh.rs` | main 骨架 ＋ 移植 dev 的 OBJ 四边形扇形三角化 ＋ `MeshWarning` 两两可区分断言 |
+| `uai-core/src/joint.rs` | main 骨架 ＋ 移植单位轴不变量（+ 断言）＋ 测试作用域 `float_cmp` allow（带理由） |
+| `uai-core/src/skeleton.rs` | main 骨架（DTO）＋ 修 2 处 intra-doc 断链 |
+| `uai-core/src/error.rs` / `lib.rs` / `providers.rs` | main 骨架（`providers.rs` 被 main 拆成 `providers/` 目录，dev 版本删除） |
+| `uai-mock-providers/src/lib.rs` | main 的拆分版 ＋ 移植 dev 的「夹具不成立」修正 ＋ 「守卫先于上限」修正（各配回归测试） |
+| `uai-cli/src/main.rs` / `Cargo.toml` | main 骨架（含救援的 `result` 子命令）＋ 移植 dev 的 `--seed` ＋ 打包修复（path 依赖补 `version`） |
+| `uai-tests/tests/*.rs` | main 骨架 ＋ 移植 dev 的 13 条跨 crate 契约测试 ＋ CASE-214 由 stub 断言改为真实 D-43 契约 |
+| `docs/02-basic-design/20-technology-selection/README.md` | 取 dev（交叉链接已修正） |
+| `tests/fixtures/edge_cases/two_disconnected_components.obj` | 取 main（与其生成器同源） |
+
+#### 7.23.3 dev 10 月修复的逐条判定
+
+| dev 修复 | 判定 | 落点 / 理由 |
+|---|---|---|
+| `7d3011d` 共面缝 vs 真实结构边 | **已移植** | `EdgeKind::Coplanar` ＋ 结构度数口径（`degree` 只计结构邻接，连通性仍用全量） |
+| `2ce33ea` 平均曲率算子 | **已移植** | 改余切 Laplacian 离散平均曲率（旧算子测的是角度，网格加密时趋 0 而非收敛到 `1/r`） |
+| `eb5fae4` PCA 确定性 / 对称性严格性 / 中轴 decline | **已移植** | 输入按字典序预排序后累加协方差；对称性改「镜像平面须把整个点集映满自身」；无主导轴则不编造中轴 |
+| `2afff8f` 语义错配 | **已移植（拓扑部分）** | 共面缝分类测试改写并入新测试 |
+| `6e59ef3` PCA 恒失败 | **不适用** | main 用 `SymmetricEigen`（对称阵特征分解），恒失败的根因不存在 |
+| `6e59ef3` 全瓶颈塌缩 / `2ce33ea` region carve | **已被新架构取代** | main 无「移除瓶颈候选再划区域」链路 |
+| `e0ecfd9` 未命中 ≠ 距离 0 | **不适用** | main 无射线投射厚度；`thickness()` 未命中返回 `None` 而非 0 |
+| `7420ade` `FEATURE_ORDER` 断言 | **不适用** | main 无 `FEATURE_ORDER`（特征按 `BTreeMap` 键序装填） |
+| `70f381f` provider 修复 | **部分移植** | 「夹具不成立」（`preset_self_confidence` 挂错场景）＋「守卫先于上限」两处移植；其余 4 条依赖 main 已不存在的 Phase-23 类型 |
+| `38c37da` 14 条契约测试 / `c23c1cc` CASE-214 | **已移植** | `uai-tests`（CASE-214 由 stub 断言改为真实 D-43 契约） |
+| `d52602c` 打包修复 | **已移植** | 4 个成员 crate 的 path 依赖补 `version` |
+| `f33ed66` mesh→skeleton 推理管线 | **已被取代** | main 的 `rig.rs` / `rig_compiler.rs` 是其后继；`--seed` 语义（D-26）单独移植 |
+
+#### 7.23.4 纯净 HEAD 运行证据（B-32 ⑦）
+
+B-32 ⑦ 要求「**纯净 HEAD** 上的运行结果」—— 本轮补齐。执行环境：`dev` 的合并提交
+`3905c79`（工作树 0 处未提交改动），工具链 **rustc 1.98.0**（与 `rust-toolchain.toml` / CI 一致），
+`RUSTFLAGS="-D warnings"`，`-j 1`，私有 `CARGO_TARGET_DIR`。
+执行器：`scripts/run_ci_gates.ps1`（本轮入库，即崩溃会话遗留脚本的参数化版）。
+
+**表 7.23.4-a　5 道门禁实测结果**（`HEAD = 3905c79`，`dirty_entries = 0`）
+
+| 门禁 | 命令（与 `.github/workflows/ci.yml` 对齐） | 退出码 | 耗时 | 判定 |
+|---|---|---|---|---|
+| ① fmt | `cargo fmt --all -- --check` | **0** | 1.2 s | ✅ 通过 |
+| ② clippy | `cargo clippy --all-targets --all-features -j 1 -- -D warnings` | **0** | 10.0 s | ✅ 通过 |
+| ③ test | `cargo test --all-features --no-fail-fast -j 1` | **0** | 6.2 s | ✅ 通过（**355 passed / 0 failed**，另 doc-test 1 passed） |
+| ④ doc | `cargo test --doc -j 1` | **0** | 3.3 s | ✅ 通过 |
+| ⑤ release | `cargo build --release --workspace -j 1` | **0** | 0.7 s | ✅ 通过 |
+
+> **结论：5 / 5 全绿。**
+
+**表 7.23.4-b　③ test 的逐测试二进制实测计数**（同一 `HEAD`、同一 target 目录，单独重跑抓取 `test result:` 行）
+
+| 测试二进制 | 用例数 | 结果 |
+|---|---|---|
+| `uai-cli` 单元测试 | 8 | ok |
+| `uai-tests/api_cli_integration.rs` | 15 | ok |
+| `uai-tests/cli_integration.rs` | 10 | ok |
+| `uai-core` 库单元测试 | 265 | ok |
+| `uai-mock-providers` 库单元测试 | 22 | ok |
+| `uai-tests/integration_test.rs` | 29 | ok |
+| `uai-tests/pipeline_integration.rs` | 6 | ok |
+| **合计** | **355** | **0 failed / 0 ignored** |
+| doc-tests `uai_core` | 1 | ok |
+| doc-tests `uai_mock_providers` | 0 | — |
+
+> **口径**：本表是**实测**结果，不是引用。
+>
+> ① **耗时是缓存命中的增量耗时**（target 目录沿用第 2 轮的私有目录），不是冷编译耗时；
+> 冷编译对照见下表 7.23.4-c。
+> ② 执行器脚本对每道门禁**只回显末 25 行**（`scripts/run_ci_gates.ps1:89`），故表 7.23.4-b 的用例计数
+> 由**同一 HEAD、同一 target 目录**下单独重跑 `cargo test --all-features --no-fail-fast -j 1`
+> 并逐二进制抓取 `test result:` 行得到，**非**从门禁日志回推。
+> ③ ②③ 两道门禁在同一次运行里**先红后绿**的两处问题
+> （`clippy::redundant_closure_for_method_calls` 于 `topology.rs:313`；
+> `clippy::doc_markdown` 于 `uai-tests/tests/integration_test.rs:151`）**已修复并各自独立提交**，
+> 最终表为修复后的**完整重跑**结果。
+> ④ golden 快照（`CASE-080`）在合并后**内容与 main 逐字节一致**
+> （`UAI_UPDATE_GOLDEN=1` 重写后 `git diff` 为空），**基线未被改动**。
+
+**表 7.23.4-c　修复前后的门禁对照**（同一执行器、同一 target 目录）
+
+| 轮次 | HEAD | ① fmt | ② clippy | ③ test | ④ doc | ⑤ release | 结论 |
+|---|---|---|---|---|---|---|---|
+| 第 2 轮（修复前） | `2c2a7c3` | ✅ 0.9 s | ❌ **EXIT 101**，183.8 s（`doc_markdown` @ `integration_test.rs:151`） | ✅ 293.2 s | ✅ 12.1 s | ✅ 142.8 s | **1 / 5 失败** |
+| 第 3 轮（修复后，**最终**） | `3905c79` | ✅ 1.2 s | ✅ 10.0 s | ✅ 6.2 s | ✅ 3.3 s | ✅ 0.7 s | **5 / 5 通过** |
+
+> 第 1 轮（合并后未修复）另有 2 处失败：`clippy::redundant_closure_for_method_calls`（`topology.rs:313`）
+> 与 `uai-core --lib` 的 golden 快照漂移 ＋ 退化切分夹具前提失效（`0/192`）；
+> 两处均已在本轮修复（`2c2a7c3` / `3905c79`），修复过程见 §7.23.5。
+
+#### 7.23.5 未闭环与本轮新发现
+
+- **未闭环**：B-32 ②③④⑤⑥ 仍在（CASE-121 请求字段无断言；CASE-122 字段仅断言非 null；
+  CASE-124 规模 2≠10；五条 CASE 无变异证据；CASE-128 的 `UAI-API-005` 口径差）。
+  本轮只补 ①（`result` 子命令已入库）与 ⑦（运行证据），**未赋予**其余各条新的判定语。
+- **本轮新发现 1 件（登记为 B-42，待修正）**：main 的 `topology::principal_axes` 产出的是
+  `SymmetricEigen` 的特征向量，**符号任意**；dev 的对应修复（`infer_axis`「SVD 符号不确定 →
+  固定为最大分量为正」）在 main 侧**无等价物**。本轮**未改代码** —— 该改动会翻转关节轴符号
+  并牵动 golden 快照基线，属需单独取证、单独升版的变更，登记留待下一轮处理。
+- **本轮新发现 2 件（已就地处置，不登记）**：`partition.rs` 的管状网格夹具在共面缝语义下
+  前提失效（实测 `0/192`），已改为手工图 `K6` 精确构造护栏前提；
+  `rig.rs::export_skeleton` 缺「零长度骨骼必须被拒绝」（dev 有 `UAI-E-2030` 校验），已补齐。
+- **口径说明**：共面缝判定移植后，**度数口径由「全量邻接」改为「结构邻接」** —— 这是 dev 10 月
+  修复的既定语义，非本轮新造；影响面已在 §7.23.3 逐条列出（曲率量纲由角度改为 `1/长度`、
+  各向同性输入的中轴摘要变为 `None`）。
+- **已知 stale 边界（台账侧，本轮未同步）**：本轮合并把 `.github/workflows/ci.yml` 换成了 dev 的
+  **6-job** 版（`lint` / `test` / `docs` / `msrv` / `windows` / `build`，触发 `main`+`dev`，
+  含 `concurrency` 控制），而来源台账 `G5D10-SRC-001` §2.1 的 **CI 事实登记**记的是合并前的
+  **3-job** 版（`lint` / `test` / `build`，触发仅 `main`，无 `concurrency` / `docs` / `msrv` / `windows`）。
+  §2.1 的重新取证**本轮未做**（不赋予新判定语），在此登记为待处理边界。
+  （**门禁 5 条本身未变** —— fmt / clippy / test / doc / release build 前后一致，本轮 §7.23.4 的执行器即按此对齐。）
+
+#### 7.23.6 文档同步
+
+- `BACKLOG.md`：**B-32** 行更新（①⑦ 已落地，②③④⑤⑥ 仍在，状态仍为**待决策**）；
+  新增 **B-42**（`principal_axes` 符号规范化缺口，**待修正**）；汇总表按逐条状态列重算
+  （`待修正` 0 → **1**、`合计` 41 → **42**；其余 9 个桶逐格不变），
+  「关闭记录」**不变**（14 行）。
+- `ADVERSARIAL_AUDIT.md`：本节（§7.23）。
+- `G5D10-SRC-001`（来源台账）：v10.4 → **v10.5**，§0.1 改訂履歴追加 1 行；
+  §2.2.3 **无行需同步**（本轮仅台账自身升版，按第 21 / 22 轮先例，自身行不回改）。
+- `17-traceability-matrix.md`：**未改动**（本轮无实现状态列变更）。§17.1.2 变异统计不变
+  （**52 条 ＝ 有牙齿 48 ／ 空转 4**）。
