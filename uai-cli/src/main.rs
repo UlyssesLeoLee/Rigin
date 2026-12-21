@@ -120,6 +120,17 @@ enum Commands {
         #[arg(long)]
         json: bool,
     },
+    /// 查询 run 结果（`UAI-DD-IF-004`：`uai status <run_id>` / `uai result <run_id>` 同映 IF-002）
+    Result {
+        /// run 标识
+        run_id: String,
+        /// run 存储根目录
+        #[arg(long, default_value = DEFAULT_STORE)]
+        store: PathBuf,
+        /// 以 JSON（三段式响应封装）输出
+        #[arg(long)]
+        json: bool,
+    },
     /// 提交人工修正（`UAI-DD-IF-003` / CASE-123）
     Correct {
         /// 被修正的假设 ID
@@ -336,6 +347,11 @@ fn main() -> anyhow::Result<()> {
             store,
             json,
         } => cmd_status(&run_id, &store, json),
+        Commands::Result {
+            run_id,
+            store,
+            json,
+        } => cmd_result(&run_id, &store, json),
         Commands::Correct {
             hypothesis_id,
             value,
@@ -499,15 +515,25 @@ fn cmd_submit(path: &str, asset_type: &str, store: &Path, json: bool) -> anyhow:
 
 /// `status` 子命令（IF-002 结果查询）
 fn cmd_status(run_id: &str, store: &Path, json: bool) -> anyhow::Result<()> {
+    query_run(run_id, store, json, "status")
+}
+
+/// `result` 子命令（`UAI-DD-IF-004`：与 `status` 同映 IF-002）
+fn cmd_result(run_id: &str, store: &Path, json: bool) -> anyhow::Result<()> {
+    query_run(run_id, store, json, "result")
+}
+
+/// 查询 run 结果并输出（`status` / `result` 共用）
+fn query_run(run_id: &str, store: &Path, json: bool, command: &str) -> anyhow::Result<()> {
     let run_store = match RunStore::open(store) {
         Ok(s) => s,
-        Err(err) => return fail(&error_response(&err, "status"), json),
+        Err(err) => return fail(&error_response(&err, command), json),
     };
     let response = match run_store.status(&StatusRequest {
         run_id: run_id.to_string(),
     }) {
         Ok(r) => r,
-        Err(err) => return fail(&error_response(&err, "status"), json),
+        Err(err) => return fail(&error_response(&err, command), json),
     };
 
     if json {
@@ -522,6 +548,10 @@ fn cmd_status(run_id: &str, store: &Path, json: bool) -> anyhow::Result<()> {
     if let Some(confidence) = &response.confidence_data {
         println!("  confidence:   {:.4}", confidence.confidence);
     }
+    println!(
+        "  stages:       {} (1-10, UAI-POC-EXIT-006)",
+        response.processing_run.stage_timeline.len()
+    );
     if !response.degraded_mode_flags.is_empty() {
         println!(
             "  degraded:     {}",

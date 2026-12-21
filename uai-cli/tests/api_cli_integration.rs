@@ -486,6 +486,116 @@ fn test_run_survives_across_separate_processes() {
     );
 }
 
+// ---------------------------------------------------------------------------
+// WBS-13 / UAI-DD-IF-004 / IT-CASE-063 & 064：`result` 子命令
+// ---------------------------------------------------------------------------
+
+/// IT-CASE-063/064：`result --json` 必须暴露 `processing_run.stage_timeline`，
+/// 阶段覆盖模块 1-10，且既有六个数据键仍非 null。
+#[test]
+fn test_result_json_exposes_complete_stage_timeline() {
+    let store = store_for("result_timeline");
+    let run_id = submit_cube(&store, true);
+
+    let out = run(&[
+        "result",
+        &run_id,
+        "--store",
+        &store.display().to_string(),
+        "--json",
+    ]);
+    assert!(
+        out.status.success(),
+        "result must exit 0: {}",
+        stderr_of(&out)
+    );
+
+    let body = parse_json(&stdout_of(&out), "result --json stdout");
+    assert_eq!(body["status"], "success");
+    assert!(body["error"].is_null());
+    let data = &body["data"];
+    assert_eq!(data["run_id"], run_id.as_str());
+
+    // 六个既有键（CASE-122 契约）在 result 上同样必须非 null
+    for key in [
+        "status",
+        "structural_part_graph",
+        "hypotheses",
+        "validation_reports",
+        "confidence_data",
+        "degraded_mode_flags",
+    ] {
+        assert!(
+            !data[key].is_null(),
+            "result must expose `{key}` as non-null"
+        );
+    }
+
+    // processing_run.stage_timeline：阶段 1-10 全部记录
+    let timeline = data["processing_run"]["stage_timeline"]
+        .as_array()
+        .expect("processing_run.stage_timeline must be an array");
+    let ids: Vec<u64> = timeline
+        .iter()
+        .map(|s| s["stage_id"].as_u64().expect("stage_id must be a number"))
+        .collect();
+    assert_eq!(
+        ids,
+        (1..=10).collect::<Vec<u64>>(),
+        "stage_timeline must cover modules 1-10 in order, got {ids:?}"
+    );
+    for stage in timeline {
+        assert!(
+            stage["status"].is_string(),
+            "each stage must carry a status string: {stage}"
+        );
+    }
+    // 无 Provider ⇒ 降级标志与阶段 9 跳过状态必须如实反映
+    assert!(
+        data["processing_run"]["degraded_mode_flags"]
+            .as_array()
+            .is_some_and(|f| f.iter().any(|x| x == "LlmDegraded")),
+        "degraded flags must be mirrored into processing_run"
+    );
+}
+
+/// 未知 `run_id` 走 `result`：退出码 2、`UAI-E-1021` 且 `stage = result`。
+#[test]
+fn test_result_unknown_run_id_is_rejected() {
+    let store = store_for("result_unknown");
+    let out = run(&[
+        "result",
+        "no-such-run",
+        "--store",
+        &store.display().to_string(),
+        "--json",
+    ]);
+
+    assert_eq!(out.status.code(), Some(2), "must exit 2");
+    let body = parse_last_json_line(&stderr_of(&out), "result unknown run stderr");
+    assert_eq!(body["error"]["code"], "UAI-E-1021");
+    assert_eq!(body["error"]["field"], "run_id");
+    assert_eq!(body["error"]["stage"], "result");
+}
+
+/// 人类可读模式：`result` 必须打印阶段数量行（1-10）。
+#[test]
+fn test_result_human_output_reports_stage_count() {
+    let store = store_for("result_human");
+    let run_id = submit_cube(&store, true);
+    let out = run(&["result", &run_id, "--store", &store.display().to_string()]);
+    assert!(
+        out.status.success(),
+        "result must exit 0: {}",
+        stderr_of(&out)
+    );
+    let text = stdout_of(&out);
+    assert!(
+        text.contains("stages:") && text.contains("10"),
+        "human result must report the 10 recorded stages: {text}"
+    );
+}
+
 /// 人类可读模式必须打印 `run_id` 与受理状态。
 #[test]
 fn test_submit_human_output_shows_run_id_and_status() {

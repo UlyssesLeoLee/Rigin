@@ -115,6 +115,64 @@ impl PipelineProviders<'_> {
     }
 }
 
+/// 阶段执行状态（`UAI-DD-DATA §3.7` `stage_timeline[].status`）
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StageStatus {
+    /// 阶段正常完成
+    Success,
+    /// 阶段完成但带告警（部分降级）
+    Degraded,
+    /// 阶段失败
+    Failed,
+    /// 阶段未参与（如未配置 Provider）
+    Skipped,
+}
+
+/// 单个阶段的执行轨迹记录（`UAI-DD-DATA §3.7`）
+///
+/// `start_at` / `end_at` 为**确定性刻度**（阶段序号与其后继刻度），
+/// 不是墙钟时间 —— 核心逻辑禁时间源（`UAI-BD-NFR-009` 的可追溯性
+/// 通过模块级阶段记录与告警落地，见 `UAI-DD-NFR-003`）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StageRecord {
+    /// 阶段编号（1-10，与模块 MOD-001~MOD-010 一一对应）
+    pub stage_id: u32,
+    /// 阶段开始刻度
+    pub start_at: u64,
+    /// 阶段结束刻度
+    pub end_at: u64,
+    /// 阶段状态
+    pub status: StageStatus,
+    /// 该阶段的告警（降级原因等）
+    pub warnings: Vec<String>,
+}
+
+impl StageRecord {
+    /// 构造一条阶段记录；时间刻度由 `stage_id` 确定性派生
+    fn new(stage_id: u32, status: StageStatus, warnings: Vec<String>) -> Self {
+        let at = u64::from(stage_id);
+        Self {
+            stage_id,
+            start_at: at,
+            end_at: at + 1,
+            status,
+            warnings,
+        }
+    }
+}
+
+/// 依据告警与跳过标记推导阶段状态
+fn stage_status(skipped: bool, warnings: &[String]) -> StageStatus {
+    if skipped {
+        StageStatus::Skipped
+    } else if warnings.is_empty() {
+        StageStatus::Success
+    } else {
+        StageStatus::Degraded
+    }
+}
+
 /// 流水线完整产物
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PipelineOutput {
@@ -138,6 +196,8 @@ pub struct PipelineOutput {
     pub degraded_modes: Vec<DegradedMode>,
     /// 非致命告警（mesh 校验告警等）
     pub warnings: Vec<String>,
+    /// 阶段执行轨迹：模块 1-10 各一条（`UAI-POC-EXIT-006` / `UAI-DD-NFR-003`）
+    pub stage_timeline: Vec<StageRecord>,
 }
 
 impl PipelineOutput {
@@ -164,20 +224,51 @@ pub fn run_pipeline_with(
     config: &PipelineConfig,
     providers: &PipelineProviders<'_>,
 ) -> Result<PipelineOutput> {
-    // 阶段 1-2: Ingestion (UAI-BD-FUNC-013) + 校验
+    // 阶段 1: Ingestion (UAI-BD-FUNC-013) + 校验（MOD-001）
     let (mesh, mut warnings) = ingest(input)?;
+    let mut stage_timeline: Vec<StageRecord> = Vec::with_capacity(10);
+    stage_timeline.push(StageRecord::new(
+        1,
+        stage_status(false, &warnings),
+        warnings.clone(),
+    ));
 
-    // 阶段 3-5: 拓扑图 / 结构证据 / 结构分区
-    let graph = topology::build_topology_graph(&mesh, config.merge_eps)?;
+    // 阶段 2-4: 几何特征 / 拓扑图 / 结构分区（MOD-002/003/004）
     let mut aggregator = GeometryEvidenceAggregator::new();
+    // 先构图（阶段 3 的真实动作），几何聚合需要拓扑图 —— 记录顺序仍按阶段编号排列
+    let graph = topology::build_topology_graph(&mesh, config.merge_eps)?;
     let evidence = aggregator.aggregate_overall(&mesh, &graph)?;
     let part_graph = crate::partition::partition_graph(&graph, &config.partition)?;
+    let geometry_warnings: Vec<String> = Vec::new();
+    stage_timeline.push(StageRecord::new(
+        2,
+        stage_status(false, &geometry_warnings),
+        geometry_warnings,
+    ));
+    let topology_warnings: Vec<String> = Vec::new();
+    stage_timeline.push(StageRecord::new(
+        3,
+        stage_status(false, &topology_warnings),
+        topology_warnings,
+    ));
+    let partition_warnings: Vec<String> = Vec::new();
+    stage_timeline.push(StageRecord::new(
+        4,
+        stage_status(false, &partition_warnings),
+        partition_warnings,
+    ));
 
-    // 阶段 6: 联合检索 (FUNC-004)
+    // 阶段 5: 联合检索 (FUNC-004)（MOD-005）
     let retriever = PatternRetriever::new(providers.vector, providers.graph, config.top_k);
     let similar_patterns = retriever.retrieve(&evidence, &part_graph);
+    let retrieval_warnings: Vec<String> = Vec::new();
+    stage_timeline.push(StageRecord::new(
+        5,
+        stage_status(false, &retrieval_warnings),
+        retrieval_warnings,
+    ));
 
-    // 阶段 7: 结构假设 (FUNC-005) —— 失败自动降级
+    // 阶段 7: 结构假设 (FUNC-005 / MOD-007) —— 失败自动降级
     let curvature_mean = topology::curvature_stats(&graph).mean;
     let joint_candidates = crate::joint::infer_joint_candidates(&graph, curvature_mean);
     let generator =
@@ -186,8 +277,21 @@ pub fn run_pipeline_with(
         generator.generate(&evidence, &part_graph, &joint_candidates, &similar_patterns)?;
     rank_hypotheses(&mut hypotheses);
 
-    // 阶段 8: DSL 编译 (FUNC-006) —— 依次尝试候选，全部失败才报错
-    let (used, compiled, compile_error) = compile_first(&hypotheses);
+    // 阶段 6: Structural DSL 结构与校验（MOD-006）—— 逐条记录假设 DSL 的语法检查结果
+    let mut dsl_check_warnings: Vec<String> = Vec::new();
+    for h in &hypotheses {
+        if let Err(err) = crate::dsl::parse_dsl(&h.dsl) {
+            dsl_check_warnings.push(format!("hypothesis '{}' syntax rejected: {err}", h.id));
+        }
+    }
+    stage_timeline.push(StageRecord::new(
+        6,
+        stage_status(false, &dsl_check_warnings),
+        dsl_check_warnings,
+    ));
+
+    // 阶段 8: DSL 编译 (FUNC-006 / MOD-008) —— 依次尝试候选，全部失败才报错
+    let (used, compiled, compile_error, mut rejected_warnings) = compile_first(&hypotheses);
     // 全部候选编译失败 ⇒ **没有 rig 可产出** ⇒ 返回**结构化错误**（`UAI-E-6001/6002`）。
     //
     // 不得产出"空骨架 + 一条 warning"的半成品：那会把「没做出来」读成「做出来了」，
@@ -220,16 +324,59 @@ pub fn run_pipeline_with(
     if used.origin != HypothesisOrigin::Llm {
         degraded_modes.push(DegradedMode::LlmDegraded);
     }
+    let hypothesis_warnings: Vec<String> = degraded_modes
+        .iter()
+        .filter(|m| **m == DegradedMode::LlmDegraded)
+        .map(|m| {
+            format!(
+                "llm unavailable, fell back to rule-driven hypothesis: {}",
+                m.as_str()
+            )
+        })
+        .collect();
+    stage_timeline.push(StageRecord::new(
+        7,
+        stage_status(false, &hypothesis_warnings),
+        hypothesis_warnings,
+    ));
 
-    // 阶段 9: Rig 骨架导出 (FUNC-011)
+    // 阶段 8 续：Rig 骨架导出 (FUNC-011，同属 MOD-008)
     let mut skeleton = export_skeleton(&compiled, &graph, &part_graph)?;
     skeleton.id = skeleton_content_hash(&skeleton, config.seed);
+    if !skeleton.unresolved_names.is_empty() {
+        rejected_warnings.push(format!(
+            "{} DSL identifier(s) could not be resolved to topology nodes",
+            skeleton.unresolved_names.len()
+        ));
+    }
+    stage_timeline.push(StageRecord::new(
+        8,
+        stage_status(false, &rejected_warnings),
+        rejected_warnings,
+    ));
 
-    // 阶段 10: 物理验证 (FUNC-007) —— 未参与时标 PhysicsSkipped
+    // 阶段 9: 物理验证 (FUNC-007 / MOD-009) —— 未参与时标 PhysicsSkipped
     let validator = PhysicsValidator::new(providers.physics, config.physics_timeout_ms);
     let validations = run_validation(&validator, &hypotheses, &skeleton, &mut degraded_modes);
+    let physics_warnings: Vec<String> = validations
+        .iter()
+        .filter(|r| r.validation_skipped)
+        .map(|r| {
+            format!(
+                "physics validation skipped for hypothesis '{}'",
+                r.hypothesis_id
+            )
+        })
+        .collect();
+    let physics_skipped =
+        providers.physics.is_none() || validations.iter().all(|r| r.validation_skipped);
+    stage_timeline.push(StageRecord::new(
+        9,
+        stage_status(physics_skipped, &physics_warnings),
+        physics_warnings,
+    ));
 
-    // 阶段 11: 置信度与解释 (FUNC-008)
+    // 阶段 10: 置信度与解释 (FUNC-008 / MOD-010)
     // llm 分量取**实际被编译采用的**假设 —— 不是 `is_primary` 标志指向的那条。
     let llm_confidence = match used.origin {
         HypothesisOrigin::Llm => Some(used.confidence),
@@ -258,13 +405,26 @@ pub fn run_pipeline_with(
         &validations,
         &similar_patterns,
     );
+    let confidence_warnings: Vec<String> = degraded_modes
+        .iter()
+        .map(|m| format!("degraded component: {}", m.as_str()))
+        .collect();
+    stage_timeline.push(StageRecord::new(
+        10,
+        stage_status(false, &confidence_warnings),
+        confidence_warnings,
+    ));
 
     if !skeleton.unresolved_names.is_empty() {
-        warnings.push(format!(
+        let text = format!(
             "{} DSL identifier(s) could not be resolved to topology nodes",
             skeleton.unresolved_names.len()
-        ));
+        );
+        warnings.push(text);
     }
+
+    // 记录顺序规范化为阶段 1→10 升序（保证确定性消费方不必排序）
+    stage_timeline.sort_by_key(|s| s.stage_id);
 
     Ok(PipelineOutput {
         skeleton,
@@ -277,6 +437,7 @@ pub fn run_pipeline_with(
         similar_patterns,
         degraded_modes,
         warnings,
+        stage_timeline,
     })
 }
 
@@ -350,17 +511,20 @@ fn rule_evidence(part_graph: &StructuralPartGraph) -> f32 {
     if part_graph.regions.is_empty() {
         return 0.0;
     }
+    // 只有**真正命中**的规则才算解释：`rule_references` 保证数组非空
+    // （无命中时兜底保留一条 `trigger=false`），因此不能只判 `is_empty()` ——
+    // 那会让覆盖率恒等于 1.0（EXIT-002 根因：反例与真关节的置信度分不开）。
     let explained = part_graph
         .regions
         .values()
-        .filter(|r| !r.triggering_rules.is_empty())
+        .filter(|r| r.triggering_rules.iter().any(|t| t.confidence > 0.0))
         .count();
     crate::numeric::count_to_f32(explained) / crate::numeric::count_to_f32(part_graph.regions.len())
 }
 
-/// 依次尝试候选假设，返回**被采用者**、编译结果与首个错误
+/// 依次尝试候选假设，返回**被采用者**、编译结果、首个错误与被拒告警
 ///
-/// 返回 `(被采用的假设, 编译结果, 首个编译错误)`。
+/// 返回 `(被采用的假设, 编译结果, 首个编译错误, 被拒候选告警列表)`。
 ///
 /// **被采用的假设**是降级标志与置信度归因的**唯一依据** ——
 /// 不能用 `is_primary` 标志猜，也不能用"列表里有没有 LLM 来源"猜。
@@ -368,14 +532,20 @@ fn rule_evidence(part_graph: &StructuralPartGraph) -> f32 {
 /// 尝试顺序：**先试主假设**，再按其余候选的顺序（排名后 = 置信度降序）试。
 fn compile_first(
     hypotheses: &[Hypothesis],
-) -> (Option<Hypothesis>, Option<CompiledRig>, Option<UaiError>) {
+) -> (
+    Option<Hypothesis>,
+    Option<CompiledRig>,
+    Option<UaiError>,
+    Vec<String>,
+) {
     let mut order: Vec<&Hypothesis> = hypotheses.iter().filter(|h| h.is_primary).collect();
     order.extend(hypotheses.iter().filter(|h| !h.is_primary));
 
     let mut first_error: Option<UaiError> = None;
+    let mut rejected: Vec<String> = Vec::new();
     for h in order {
         match compile_dsl(&h.dsl) {
-            Ok(rig) => return (Some(h.clone()), Some(rig), None),
+            Ok(rig) => return (Some(h.clone()), Some(rig), None, rejected),
             Err(e) => {
                 let mapped = if e.is_semantic() {
                     UaiError::DslSemanticError {
@@ -386,13 +556,15 @@ fn compile_first(
                         reason: e.to_string(),
                     }
                 };
+                // 被拒候选留痕（`UAI-DD-SEQ §5.2`：DSL 编译失败记入 stage 8 告警）
+                rejected.push(format!("hypothesis '{}' rejected: {e}", h.id));
                 if first_error.is_none() {
                     first_error = Some(mapped);
                 }
             }
         }
     }
-    (None, None, first_error)
+    (None, None, first_error, rejected)
 }
 
 /// 骨架内容哈希（FNV-1a）
@@ -685,7 +857,7 @@ mod tests {
             origin: crate::hypothesis::HypothesisOrigin::Llm,
             rank: None,
         };
-        let (used, compiled, err) = compile_first(&[bad]);
+        let (used, compiled, err, _rejected) = compile_first(&[bad]);
         assert!(used.is_none(), "no candidate must compile");
         assert!(compiled.is_none(), "no candidate must compile");
         let err = err.expect("the first compile error must be carried");
@@ -711,7 +883,7 @@ mod tests {
         };
         // 数组顺序：低置信在前、高置信在后，但**主假设**是后者
         let hyps = vec![good("low", 0.2, false), good("primary", 0.6, true)];
-        let (used, compiled, err) = compile_first(&hyps);
+        let (used, compiled, err, _rejected) = compile_first(&hyps);
         assert!(err.is_none());
         assert!(compiled.is_some());
         assert_eq!(
@@ -841,6 +1013,129 @@ mod tests {
                     .and_then(|j| j.parent);
             }
         }
+    }
+
+    /// 守卫测试：EXIT-006 / UAI-DD-NFR-003 —— `stage_timeline` 必须精确覆盖模块 1-10。
+    #[test]
+    fn test_stage_timeline_covers_modules_1_to_10() {
+        let input = MeshInput::from_file(fixture("cube.obj")).expect("cube.obj must be present");
+        let out = run_pipeline_with(
+            &input,
+            &PipelineConfig::default(),
+            &PipelineProviders::default(),
+        )
+        .expect("pipeline must succeed");
+
+        let ids: Vec<u32> = out.stage_timeline.iter().map(|s| s.stage_id).collect();
+        assert_eq!(
+            ids,
+            (1..=10).collect::<Vec<u32>>(),
+            "stage_timeline must contain exactly modules 1-10 in order, got {ids:?}"
+        );
+        for stage in &out.stage_timeline {
+            assert!(
+                stage.end_at > stage.start_at,
+                "stage {} must have end_at > start_at",
+                stage.stage_id
+            );
+        }
+        // 无 Provider ⇒ 阶段 9（物理验证）必须如实标记为跳过，不得伪报成功
+        let stage9 = out
+            .stage_timeline
+            .iter()
+            .find(|s| s.stage_id == 9)
+            .expect("stage 9 must exist");
+        assert_eq!(stage9.status, StageStatus::Skipped);
+    }
+
+    /// EXIT-006 确定性：相同输入两次运行的阶段轨迹必须完全一致。
+    #[test]
+    fn test_stage_timeline_is_deterministic() {
+        let input = MeshInput::from_file(fixture("cube.obj")).expect("cube.obj must be present");
+        let cfg = PipelineConfig::default();
+        let first = run_pipeline_with(&input, &cfg, &PipelineProviders::default())
+            .expect("pipeline must succeed");
+        let second = run_pipeline_with(&input, &cfg, &PipelineProviders::default())
+            .expect("pipeline must succeed");
+        assert_eq!(first.stage_timeline, second.stage_timeline);
+    }
+
+    /// UAI-DD-SEQ §5.2：被拒候选的编译失败必须留痕（不得静默丢弃）。
+    ///
+    /// 候选在进入阶段 7 前会被 `compile_dsl` 预筛，因此阶段 8 的拒绝分支
+    /// 主要作为**防御性护栏**存在 —— 这里直接对 `compile_first` 断言其回传。
+    #[test]
+    fn test_compile_first_records_rejected_candidate_failures() {
+        let hyp = |id: &str, dsl: &str, primary: bool| Hypothesis {
+            id: id.into(),
+            dsl: dsl.into(),
+            confidence: 0.9,
+            is_primary: primary,
+            source_rule_refs: vec![],
+            origin: crate::hypothesis::HypothesisOrigin::Llm,
+            rank: None,
+        };
+        let hyps = vec![
+            hyp(
+                "broken",
+                "STRUCTURE s { PART p { role: trunk SEGMENT seg0 } \
+                 PART p { role: trunk SEGMENT seg1 } }",
+                true,
+            ),
+            hyp(
+                "good",
+                "STRUCTURE s { PART p { role: trunk SEGMENT seg0 JOINT hinge } }",
+                false,
+            ),
+        ];
+        let (used, compiled, err, rejected) = compile_first(&hyps);
+        assert!(err.is_none(), "a fallback candidate compiles: {err:?}");
+        assert!(compiled.is_some());
+        assert_eq!(
+            used.expect("adopted hypothesis").id,
+            "good",
+            "the primary is tried first, then the fallback"
+        );
+        assert!(
+            rejected.iter().any(|w| w.contains("broken")),
+            "rejected candidate must be recorded: {rejected:?}"
+        );
+    }
+
+    /// 阶段 8 的降级告警必须如实进入 `stage_timeline`：DSL 标识符无法解析到
+    /// 拓扑节点时，阶段 8 的状态须为 `Degraded` 且告警原文可见。
+    #[test]
+    fn test_stage_8_records_unresolved_identifier_warning() {
+        let input = MeshInput::from_file(fixture("cube.obj")).expect("cube.obj must be present");
+        let llm = StubLlm {
+            candidates: vec![crate::providers::DslCandidate {
+                id: "good".into(),
+                dsl: "STRUCTURE s { PART p { role: trunk SEGMENT seg0 JOINT hinge } }".into(),
+                self_confidence: 0.6,
+                is_primary: true,
+            }],
+        };
+        let providers = PipelineProviders {
+            llm: Some(&llm),
+            ..PipelineProviders::default()
+        };
+        let out = run_pipeline_with(&input, &PipelineConfig::default(), &providers)
+            .expect("pipeline must succeed via the good candidate");
+
+        let stage8 = out
+            .stage_timeline
+            .iter()
+            .find(|s| s.stage_id == 8)
+            .expect("stage 8 must exist");
+        assert!(
+            stage8
+                .warnings
+                .iter()
+                .any(|w| w.contains("could not be resolved")),
+            "unresolved identifier must be recorded in stage 8 warnings: {:?}",
+            stage8.warnings
+        );
+        assert_eq!(stage8.status, StageStatus::Degraded);
     }
 
     /// 守卫测试：本模块**已实装**

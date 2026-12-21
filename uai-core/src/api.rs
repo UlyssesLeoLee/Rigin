@@ -77,7 +77,9 @@ use crate::experience::{fnv1a_64, CorrectionRecord, CorrectionTarget, Experience
 use crate::hypothesis::HypothesisOrigin;
 use crate::mesh::MeshInput;
 use crate::partition::StructuralPartGraph;
-use crate::pipeline::{run_pipeline_with, PipelineConfig, PipelineOutput, PipelineProviders};
+use crate::pipeline::{
+    run_pipeline_with, PipelineConfig, PipelineOutput, PipelineProviders, StageRecord,
+};
 use crate::rig_types::DegradedMode;
 use crate::validation::ValidationReport;
 
@@ -203,6 +205,26 @@ pub struct HypothesisSummary {
     pub rank: Option<u32>,
 }
 
+/// 处理运行视图（`UAI-DD-DATA §3.7` `ProcessingRun`）
+///
+/// 记录一次 run 的状态、阶段执行轨迹与降级标志，供事后追溯
+/// （`UAI-POC-EXIT-006` / `UAI-DD-NFR-003`）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProcessingRunRecord {
+    /// run 标识
+    pub run_id: String,
+    /// 资产内容引用
+    pub asset_ref: String,
+    /// run 状态
+    pub status: RunState,
+    /// 阶段执行轨迹（模块 1-10 各一条；未执行时为空）
+    pub stage_timeline: Vec<StageRecord>,
+    /// 降级模式标志
+    pub degraded_mode_flags: Vec<String>,
+    /// schema 版本
+    pub schema_version: String,
+}
+
 /// 结果查询响应（`UAI-DD-IF-002`）
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StatusResponse {
@@ -222,6 +244,8 @@ pub struct StatusResponse {
     pub degraded_mode_flags: Vec<String>,
     /// 拒绝 / 失败原因
     pub reject_reason: Option<String>,
+    /// 处理运行记录（含 `stage_timeline` 阶段执行轨迹）
+    pub processing_run: ProcessingRunRecord,
 }
 
 // ============================================================================
@@ -638,28 +662,30 @@ impl RunStore {
                 reason: "unknown run_id".to_string(),
             })?;
 
-        let (part_graph, hypotheses, validations, confidence, degraded) = match &record.output {
-            Some(out) => (
-                Some(out.part_graph.clone()),
-                out.hypotheses
-                    .iter()
-                    .map(|h| HypothesisSummary {
-                        id: h.id.clone(),
-                        origin: h.origin,
-                        confidence: h.confidence,
-                        is_primary: h.is_primary,
-                        rank: h.rank,
-                    })
-                    .collect(),
-                out.validations.clone(),
-                Some(out.confidence.clone()),
-                out.degraded_modes
-                    .iter()
-                    .map(|m| m.as_str().to_string())
-                    .collect(),
-            ),
-            None => (None, Vec::new(), Vec::new(), None, Vec::new()),
-        };
+        let (part_graph, hypotheses, validations, confidence, degraded, stage_timeline) =
+            match &record.output {
+                Some(out) => (
+                    Some(out.part_graph.clone()),
+                    out.hypotheses
+                        .iter()
+                        .map(|h| HypothesisSummary {
+                            id: h.id.clone(),
+                            origin: h.origin,
+                            confidence: h.confidence,
+                            is_primary: h.is_primary,
+                            rank: h.rank,
+                        })
+                        .collect(),
+                    out.validations.clone(),
+                    Some(out.confidence.clone()),
+                    out.degraded_modes
+                        .iter()
+                        .map(|m| m.as_str().to_string())
+                        .collect(),
+                    out.stage_timeline.clone(),
+                ),
+                None => (None, Vec::new(), Vec::new(), None, Vec::new(), Vec::new()),
+            };
 
         Ok(StatusResponse {
             run_id: record.run_id.clone(),
@@ -668,6 +694,14 @@ impl RunStore {
             hypotheses,
             validation_reports: validations,
             confidence_data: confidence,
+            processing_run: ProcessingRunRecord {
+                run_id: record.run_id.clone(),
+                asset_ref: record.asset_content_ref.clone(),
+                status: record.state,
+                stage_timeline: stage_timeline.clone(),
+                degraded_mode_flags: degraded.clone(),
+                schema_version: crate::experience::SCHEMA_VERSION.to_string(),
+            },
             degraded_mode_flags: degraded,
             reject_reason: record.reject_reason.clone(),
         })

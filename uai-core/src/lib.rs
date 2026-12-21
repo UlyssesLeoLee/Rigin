@@ -75,6 +75,7 @@ pub use error::{ErrorCategory, UaiError};
 pub use mesh::{Aabb, Mesh, MeshFormat, MeshInput, MeshSource, Triangle, Vec3};
 pub use pipeline::{
     run_pipeline, run_pipeline_with, PipelineConfig, PipelineOutput, PipelineProviders,
+    StageRecord, StageStatus,
 };
 pub use providers::{
     DslCandidate, GraphProvider, LlmError, LlmProvider, MotionProbe, PhysicsError, PhysicsProvider,
