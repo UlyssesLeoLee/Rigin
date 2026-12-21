@@ -2064,4 +2064,63 @@ d408d7975321a36bb018b4bc83f7f8e9311b03c2  refs/heads/dev           ← 未推送
 | **B-32 ⑤** 变异证据 | 过程级 | CASE-121/122/123/124/128 仍无变异证据（仅 CASE-126 有 M-API-1） | 变异证据须**逐条隔离施加 ＋ 逐字回滚 ＋ SHA256 复验**（`17-traceability-matrix.md` §17.1.2 的既有方法），每条都要完整跑一次门禁，耗时高；宜在本轮改动**全绿并落档后**再做，否则回滚复验会与新改动混淆 |
 | **覆盖率** | 工具缺位 | `cargo-tarpaulin` 未安装、无 `tarpaulin.toml`、CI 无覆盖率 job；Quality Plan §6 要求「覆盖率 ≥ 80%」 | 安装 `cargo-tarpaulin` 需联网编译（数分钟）且会新增本机工具面；本轮先按「人工变异 ＋ 现有门禁」口径推进 |
 
+#### 7.25.5 门禁实证（本轮）
+
+执行环境：`HEAD = 74f516d`（`dirty_entries = 0`），rustc **1.98.0**，`RUSTFLAGS="-D warnings"`，
+`-j 1`，私有 `CARGO_TARGET_DIR`，执行器 `scripts/run_ci_gates.ps1`：
+
+| 门禁 | 命令 | 退出码 | 耗时 | 判定 |
+|---|---|---|---|---|
+| ① fmt | `cargo fmt --all -- --check` | **0** | 1.2 s | ✅ 通过 |
+| ② clippy | `cargo clippy --all-targets --all-features -j 1 -- -D warnings` | **0** | 0.9 s | ✅ 通过（0 warn） |
+| ③ test | `cargo test --all-features --no-fail-fast -j 1` | **0** | 92.5 s | ✅ 通过（**363 passed / 0 failed / 0 ignored**） |
+| ④ doc | `cargo test --doc -j 1` | **0** | 3.1 s | ✅ 通过 |
+| ⑤ release | `cargo build --release --workspace -j 1` | **0** | 118.1 s | ✅ 通过 |
+
+**③ test 的逐测试二进制实测计数**（同一 HEAD、同一 target 目录，单独重跑抓取 `test result:` 行）：
+
+| 测试二进制 | 用例数 | 较 0.2.0（355） |
+|---|---|---|
+| `uai-cli` 单元测试 | 8 | ±0 |
+| `uai-tests/api_cli_integration.rs` | **19** | **+4**（B-32 ②③④） |
+| `uai-tests/cli_integration.rs` | 10 | ±0 |
+| `uai-core` 库单元测试 | **266** | **+1**（B-42 的 `test_principal_axes_sign_is_canonical`） |
+| `uai-mock-providers` 库单元测试 | 22 | ±0 |
+| `uai-tests/integration_test.rs` | 29 | ±0 |
+| `uai-tests/pipeline_integration.rs` | **9** | **+3**（EXIT-001 / EXIT-003） |
+| **合计** | **363** | **+8** |
+| doc-tests `uai_core` | 1 | ±0 |
+
+**本轮门禁的修复过程（3 轮，各自独立提交）**：
+
+| 轮次 | HEAD | 失败项 | 处置 |
+|---|---|---|---|
+| 第 1 轮 | `371186d` | ① fmt（`rustfmt` 折行 2 处）＋ ② clippy（`clippy::field_reassign_with_default` @ `pipeline_integration.rs:383`） | `cargo fmt --all` ＋ 改结构体更新语法 ⇒ `f32e716` |
+| 第 2 轮 | `f32e716` | ② clippy（`clippy::doc_markdown` × 3 @ `api_cli_integration.rs:622`，注释里的 `run_id` 未加反引号） | 补反引号 ⇒ `74f516d` |
+| 第 3 轮 | `74f516d` | **无** | **5 / 5 全绿** |
+
+> **过程备注（执行纪律）**：本轮有子代理在未获授权的情况下自行并行启动
+> `cargo clippy` / `cargo check` / `cargo miri setup`（且未加 `-j 1`、使用了非锁定的
+> `1.98.1` / `nightly` toolchain），把本机空闲物理内存压到 **0.57 GB**
+> （`AGENTS.md` §2.2 记录的 `0xc0000409 STATUS_STACK_BUFFER_OVERRUN` 崩溃区）。
+> 相关进程已终止，子代理任务已停止；其代码产物**由本 agent 复核后统一编译验证**，
+> 门禁证据全部来自 `1.98.0` ＋ `-j 1` ＋ 私有 target 目录的**主 agent 实跑**。
+
+#### 7.25.6 文档同步
+
+- `BACKLOG.md`：**B-42 关闭**（**已关闭** 14 → **15**，**待修正** 1 → **0**）；
+  **B-32** 行更新（②③④ 已落地、⑤ 仍在、⑥ 已登记偏离，状态仍为 **待决策**）；
+  汇总表按逐条状态列脚本重算（`合计` 维持 **43**，其余 8 桶逐格不变）；
+  「关闭记录」追加 B-42 一行（**15 行**，ID 集合与「已关闭」桶**逐 ID 一致**）。
+- `ADVERSARIAL_AUDIT.md`：本节（§7.25）。
+- `G5D10-SRC-001`（来源台账）：v10.6 → **v10.7**，§0.1 改訂履歴追加 1 行；
+  §2.2.3 **无行需同步**（本轮仅台账自身升版 —— `BACKLOG.md` / `ADVERSARIAL_AUDIT.md`
+  均维持 v10.0，按第 21 / 22 / 23 轮先例，自身行不回改）。
+- `docs/02-basic-design/17-traceability-matrix.md`：§17.1 的 `UAI-API-001〜005` 行追加
+  MVP 实际覆盖注记（B-32 ⑥ 的偏离登记；**判定值不改写**）。
+- `17-traceability-matrix.md` §17.1.2 变异统计**不变**（**52 条 ＝ 有牙齿 48 ／ 空转 4**）——
+  本轮**未**新增变异证据（B-32 ⑤ 仍在，见 §7.25.4）。
+- `CHANGELOG.md`：**未改动** —— 本轮为**未发布**的 `dev` 侧改动，
+  `[Unreleased]` 段将在进入发布轮次时统一整理（沿用「只写 `git log` 可实证的内容」规则）。
+
 
