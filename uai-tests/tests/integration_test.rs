@@ -148,7 +148,7 @@ fn case_201_fixture_parse_counts(
 
 /// UAI-UT-CASE-202: n-gon 夹具以"文件内容"被断言
 ///
-/// **刻意不写** "quad_face.obj 解析失败 / 解析成功" 的断言: main 的
+/// **刻意不写** "`quad_face.obj` 解析失败 / 解析成功" 的断言: main 的
 /// `Mesh::parse_obj` 对 `indices.len() != 3` 直接返回 `FileReadError`, 而
 /// n-gon 三角化尚未实装 —— 把当前行为钉成断言会让一条**临时限制**变成契约。
 /// 这里只锁定"夹具确实含 4 索引面"这一事实, 使限制在 CI 上可见。
