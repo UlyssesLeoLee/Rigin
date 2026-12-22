@@ -9,7 +9,7 @@
 //! 域层（`uai-core`）只定义**配置的数据形状**与**装配的契约**，**不知道**有哪些具体实现：
 //!
 //! - [`ProviderProfile`] —— 每个端口一个**不透明后端标识**（[`BackendId`]）；
-//! - [`ProviderRegistry`]（[`crate::providers::registry`]）——「按标识取出端口实现」的端口定义。
+//! - [`ProviderRegistry`](crate::providers::registry::ProviderRegistry) ——「按标识取出端口实现」的端口定义。
 //!
 //! 具体实现由基础设施层（`uai-mock-providers`）注册。依赖方向仍是 **外层 → 内层**。
 //!

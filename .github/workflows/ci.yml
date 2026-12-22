@@ -78,7 +78,11 @@ jobs:
       #       skeleton.rs ×3 的 "[0,1]" 被当成 intra-doc link 解析失败)。
       # 两类均已修复, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace`
       # 现在 exit 0, 故按原注释的意图 ("等断链修完再收紧") 转为阻塞门禁。
-      # 合并 main 后本 job 的通过性由 `scripts/run_ci_gates.ps1` 的第 4 道门禁复核。
+      # 合并 main 后本 job 的通过性由 `scripts/run_ci_gates.ps1` 的**第 6 道门禁**
+      # （`cargo doc --no-deps --workspace`，2026-12-20 第 25 轮补入）复核。
+      # 此前该注释写的是「第 4 道门禁」，但第 4 道是 `cargo test --doc`，
+      # **并不覆盖**本 job —— 该口径缺口掩盖了 `uai-core/src/api.rs` 的
+      # `rustdoc::private-intra-doc-links` 既有缺陷（见审计 §7.26.5）。
       - run: cargo doc --no-deps --workspace
         env:
           RUSTDOCFLAGS: -D warnings

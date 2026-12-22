@@ -488,7 +488,7 @@ fn io_failure(path: &Path, message: impl Into<String>) -> UaiError {
 /// run 存储（文件持久化）
 ///
 /// `submit` / `status` / `correct` 是**三条独立 CLI 调用**，因此状态必须落盘。
-/// 存储根目录下的 [`RUNS_FILE`] 同时保存 run 记录与修正记录。
+/// 存储根目录下的 `runs.json` 同时保存 run 记录与修正记录。
 #[derive(Debug, Clone, PartialEq)]
 pub struct RunStore {
     root: PathBuf,

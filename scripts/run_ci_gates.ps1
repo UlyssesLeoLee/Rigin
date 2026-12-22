@@ -10,11 +10,19 @@
 #   pwsh -File scripts/run_ci_gates.ps1 -RepoRoot D:\rigin-wt\dev -TargetDir E:\DevCache\cargo\target-rigin-gates
 #
 # 门禁与 .github/workflows/ci.yml 对齐:
-#   1 fmt     -> cargo fmt --all -- --check
-#   2 clippy  -> cargo clippy --all-targets --all-features -- -D warnings
-#   3 test    -> cargo test --all-features --no-fail-fast
-#   4 doc     -> cargo test --doc
-#   5 release -> cargo build --release --workspace
+#   1 fmt      -> cargo fmt --all -- --check                    （CI job: lint）
+#   2 clippy   -> cargo clippy --all-targets --all-features -- -D warnings （CI job: lint）
+#   3 test     -> cargo test --all-features --no-fail-fast       （CI job: test）
+#   4 doc      -> cargo test --doc                              （CI job: test 的第 2 步）
+#   5 release  -> cargo build --release --workspace             （CI job: build）
+#   6 doc-build-> cargo doc --no-deps --workspace               （CI job: docs）
+#
+# 第 6 道是 2026-12-20 第 25 轮补入的: 此前脚本只跑 `cargo test --doc`,
+# **不覆盖** CI `docs` job 的 `cargo doc --no-deps --workspace` ——
+# 而 ci.yml 的注释却写「本 job 的通过性由 scripts/run_ci_gates.ps1 的第 4 道门禁复核」,
+# 事实不符。该缺口直接掩盖了一个既有缺陷（`uai-core/src/api.rs` 的公开结构体
+# 文档链接到私有项 `RUNS_FILE` ⇒ rustdoc::private-intra-doc-links 报错 ⇒
+# CI docs job 失败）。补入后本地门禁才真正与 CI 的 6 个 job 对齐。
 #
 # 本机约束（见 AGENTS.md §2）: cargo 不在 PATH 上, 需用 rustup toolchain 的绝对路径;
 # 全局 CARGO_TARGET_DIR 指向共享目录, 多 agent 并行时必须覆盖为 lane 私有目录;
@@ -58,6 +66,9 @@ if (-not (Test-Path $Cargo)) {
 $env:CARGO_TARGET_DIR = $TargetDir
 $env:RUSTFLAGS = '-D warnings'
 $env:RUST_BACKTRACE = '1'
+# 第 6 道门禁（cargo doc）必须带 RUSTDOCFLAGS="-D warnings"，
+# 否则 rustdoc 的 intra-doc link 断链只报 warning、不阻断 —— 与 CI docs job 不等价。
+$env:RUSTDOCFLAGS = '-D warnings'
 
 Push-Location $RepoRoot
 try {
@@ -73,7 +84,8 @@ try {
         @{ Name = '2 clippy';  Args = @('clippy', '--all-targets', '--all-features', '-j', '1', '--', '-D', 'warnings') },
         @{ Name = '3 test';    Args = @('test', '--all-features', '--no-fail-fast', '-j', '1') },
         @{ Name = '4 doc';     Args = @('test', '--doc', '-j', '1') },
-        @{ Name = '5 release'; Args = @('build', '--release', '--workspace', '-j', '1') }
+        @{ Name = '5 release'; Args = @('build', '--release', '--workspace', '-j', '1') },
+        @{ Name = '6 doc-build'; Args = @('doc', '--no-deps', '--workspace', '-j', '1') }
     )
 
     $results = @()

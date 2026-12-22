@@ -2272,17 +2272,23 @@ A 轮命中 `uai_core-0bd87ccafb71f133.exe`，B 轮命中 `integration_test-702b
 
 #### 7.26.5 门禁实证（本轮）
 
-执行环境：`HEAD = 828da64`（lane 分支 `agent/quality-r2`，`dirty_entries = 11`），
-rustc **1.98.0**，`RUSTFLAGS="-D warnings"`，`-j 1`，私有 `CARGO_TARGET_DIR`
-（`E:\DevCache\cargo\target-rigin-q5`），执行器 `scripts/run_ci_gates.ps1`：
+执行环境：`HEAD = 58cf176`（lane 分支 `agent/quality-r2`），rustc **1.98.0**，
+`RUSTFLAGS="-D warnings"`、`RUSTDOCFLAGS="-D warnings"`，`-j 1`，私有 `CARGO_TARGET_DIR`
+（`E:\DevCache\cargo\target-rigin-q5`），执行器 `scripts/run_ci_gates.ps1`（**本轮补入第 6 道门禁**，见下）：
 
-| 门禁 | 命令 | 退出码 | 耗时 | 判定 |
-|---|---|---|---|---|
-| ① fmt | `cargo fmt --all -- --check` | **0** | 1.1 s | ✅ 通过 |
-| ② clippy | `cargo clippy --all-targets --all-features -j 1 -- -D warnings` | **0** | 1.4 s | ✅ 通过（0 warn） |
-| ③ test | `cargo test --all-features --no-fail-fast -j 1` | **0** | 53.1 s | ✅ 通过（**383 passed / 0 failed / 0 ignored**） |
-| ④ doc | `cargo test --doc -j 1` | **0** | 4.0 s | ✅ 通过 |
-| ⑤ release | `cargo build --release --workspace -j 1` | **0** | 76.0 s | ✅ 通过 |
+| 门禁 | 命令 | 对应 CI job | 退出码 | 耗时 | 判定 |
+|---|---|---|---|---|---|
+| ① fmt | `cargo fmt --all -- --check` | `lint` | **0** | 4.2 s | ✅ 通过 |
+| ② clippy | `cargo clippy --all-targets --all-features -j 1 -- -D warnings` | `lint` | **0** | 64.8 s | ✅ 通过（0 warn） |
+| ③ test | `cargo test --all-features --no-fail-fast -j 1` | `test` | **0** | 420.0 s | ✅ 通过（**383 passed / 0 failed / 0 ignored**） |
+| ④ doc | `cargo test --doc -j 1` | `test`（第 2 步） | **0** | 12.6 s | ✅ 通过 |
+| ⑤ release | `cargo build --release --workspace -j 1` | `build` | **0** | 243.9 s | ✅ 通过 |
+| ⑥ **doc-build** | `cargo doc --no-deps --workspace -j 1` ＋ `RUSTDOCFLAGS="-D warnings"` | **`docs`** | **0** | 7.0 s | ✅ 通过（**本轮补入**） |
+| | | | | | **6 / 6 全绿** |
+
+> **耗时说明**：本轮 ③ 的 420 s 与 ② 的 64.8 s 明显高于第 24 轮（同机另有 `D:\Physis`
+> 等项目的并发编译，实测空闲物理内存一度跌至 **3.08 GB**）；**门禁判定不受影响**
+> —— 退出码是唯一判据。
 
 **③ test 的逐测试二进制实测计数**（同一 HEAD、同一 target 目录，单独重跑抓取 `test result:` 行）：
 
@@ -2300,18 +2306,48 @@ rustc **1.98.0**，`RUSTFLAGS="-D warnings"`，`-j 1`，私有 `CARGO_TARGET_DIR
 | **合计** | **383** | **+20** |
 | doc-tests `uai_core` | 1 | ±0 |
 
-**本轮门禁的修复过程（3 轮，各自独立）**：
+**本轮门禁的修复过程（4 轮，各自独立）**：
 
 | 轮次 | 失败项 | 处置 |
 |---|---|---|
 | 第 1 轮 | ① fmt（`rustfmt` 折行 2 处）＋ ② clippy（`clippy::redundant_closure_for_method_calls` × 4 @ `pipeline.rs` 的 `Debug` 实现） | 改用方法引用 `LlmProvider::name` 等 ⇒ `cargo fmt --all` |
 | 第 2 轮 | ② clippy（`redundant_closure_for_method_calls` × 4 @ `uai-mock-providers/src/registry.rs` 的 `AsRef::as_ref`；`clippy::float_cmp` × 8 ＋ `doc_markdown` × 1 ＋ `default_trait_access` × 1 @ `mock_contract.rs`；`doc_markdown` × 1 ＋ `let...else` × 1 @ `provider_swap.rs`） | 浮点相等断言改**容差比较**（1e-6，对 `[0,1]` 分值不削弱断言强度）＋ 文档标识符补反引号 ＋ `SubgraphQuery::default()` ＋ `let...else` ⇒ **clippy 0 warn** |
-| 第 3 轮 | **无** | **5 / 5 全绿** |
+| 第 3 轮 | ③ test / ④ doc / ⑤ release 通过；**另在补跑 CI `docs` job 等价命令时**抓到 2 个 rustdoc 错误（见下「两项新发现」） | 修正链接 ＋ 补第 6 道门禁 ⇒ 见第 4 轮 |
+| 第 4 轮 | **无** | **6 / 6 全绿** |
 
 > **口径备注**：本轮 `cargo fmt` 与 `cargo clippy` 的修正均为**机械性**（格式 ＋ lint），
 > **未触碰任何断言语义** —— 浮点相等改容差比较是**唯一**触及断言的改动，
 > 容差 1e-6 相对 `[0,1]` 分值区间不构成实质放宽（且预置值来自 YAML 字面量，
 > 解析值与字面量本就逐位相同）。
+
+##### 7.26.5.1 本轮的两项新发现（均为**既有缺陷**，非本轮引入）
+
+**发现 ①：CI 的 `docs` job 在 `dev` / `main` 上当前会失败。**
+
+- **缺陷原文**：`rustdoc::private-intra-doc-links` ——
+  `uai-core/src/api.rs:491` 的**公开**结构体 `RunStore` 的文档链接到**私有** `const RUNS_FILE`。
+- **既有性取证**：`git diff --name-only 828da64 HEAD -- uai-core/src/api.rs` 为**空**
+  ⇒ 该文件**本轮未改动**，缺陷**非本轮引入**；其成因是 CI 注释里记的两类断链修复完成后，
+  又新增了指向私有项的链接而**无人复核**。
+- **影响面**：`ci.yml` 的 `docs` job 带 `RUSTDOCFLAGS: -D warnings`
+  ⇒ 该错误**阻断发布**（`main` 的 `v0.2.0` 之后的任何 CI 推送都会红）。
+- **修法**：把链接改为代码文本（`runs.json`），**不暴露私有项、不改任何行为**。
+- **本轮自身的一个 rustdoc 错误**（`profile.rs:12` 的 `[`ProviderRegistry`]` 简写在本模块不可解析）
+  同轮修正为完整路径 `[`ProviderRegistry`](crate::providers::registry::ProviderRegistry)`。
+
+**发现 ②：本地门禁脚本**不覆盖** CI 的 `docs` job** —— 而 CI 注释却声称覆盖。**
+
+- **事实**：`scripts/run_ci_gates.ps1` 的第 4 道门禁是 `cargo test --doc`，
+  **不是** CI `docs` job 的 `cargo doc --no-deps --workspace`；
+  而 `ci.yml` 的注释写的是「本 job 的通过性由 `scripts/run_ci_gates.ps1` 的**第 4 道门禁**复核」
+  —— **口径与事实不符**。
+- **后果**：发现 ① 的缺陷**正是被这个缺口掩盖**（本地 5 道门禁全绿，CI 却会红）。
+- **本轮处置**：`scripts/run_ci_gates.ps1` **补入第 6 道门禁**
+  （`cargo doc --no-deps --workspace`，并在该脚本内设 `RUSTDOCFLAGS="-D warnings"` ——
+  否则 rustdoc 的断链只报 warning、不阻断，与 CI 不等价）；
+  `ci.yml` 的注释订正为指向**第 6 道门禁**并记明此前口径为何不成立。
+  **门禁编号 1~5 保持不变**，避免既有引用（CI 注释、本审计 §7.25.5 等）失效。
+
 
 #### 7.26.6 文档同步
 
@@ -2331,10 +2367,18 @@ rustc **1.98.0**，`RUSTFLAGS="-D warnings"`，`-j 1`，私有 `CARGO_TARGET_DIR
   設計 ID 行（该表键为 `FUNC` / `ERR` / `API` / `DATA` 四族），无对应行可注记。
 - `17-traceability-matrix.md` §17.1.2 变异统计**不变**（**52 条 ＝ 有牙齿 48 ／ 空转 4**）——
   本轮**未**新增变异证据（B-32 ⑤ 仍在，见 §7.26.4）。
+- `scripts/run_ci_gates.ps1`：**补入第 6 道门禁**（`cargo doc --no-deps --workspace`，
+  并在脚本内设 `RUSTDOCFLAGS="-D warnings"`）—— 此前 5 道门禁**不覆盖** CI 的 `docs` job，
+  而 `ci.yml` 注释却声称覆盖（见 §7.26.5.1 发现 ②）。门禁编号 1~5 **不变**。
+- `.github/workflows/ci.yml`：**仅改注释**（`docs` job 的"由第 4 道门禁复核"→"第 6 道门禁"，
+  并记明此前口径为何不成立）。**job 定义与命令一律未动**。
+- `uai-core/src/api.rs`：**既有缺陷修正**（`rustdoc::private-intra-doc-links`，
+  公开结构体 `RunStore` 的文档链接到私有 `const RUNS_FILE` ⇒ CI `docs` job 会失败；
+  见 §7.26.5.1 发现 ①）。**只改文档注释一字**，不改行为、不暴露私有项。
 - `CHANGELOG.md`：**未改动** —— 本轮为**未发布**的 `dev` 侧改动。
 - **分支状态**：lane 分支 `agent/quality-r2` 已 **fast-forward 合入 `dev`**
-  （合并前 `dev` = `828da64`＝第 24 轮收尾点，**无分叉**；本轮共 2 个提交：
-  功能提交 ＋ 本审计收尾提交）。
+  （合并前 `dev` = `828da64`＝第 24 轮收尾点，**无分叉**；本轮共 3 个提交：
+  功能提交 ＋ 审计收尾提交 ＋ 门禁补齐提交）。
   **本轮未 `push`** —— `origin/dev` 仍为 `d408d797`（治理默认，`AGENTS.md` §5）；
   **未合入 `main`、未发版**（发布轮次未启动）。
 
