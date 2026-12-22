@@ -52,6 +52,7 @@
 | **B-43** | **根 `LICENSE` 与 `Cargo.toml` 的授权声明不一致**（2026-12-20 第 23 轮发布 0.2.0 前取证，见审计 §7.24.1）：根 `LICENSE` 实为 **AGPL-3.0**（GNU Affero General Public License v3），而根 `Cargo.toml` 声明 `license = "MIT OR Apache-2.0"` —— **两者不是同一套授权**。`CHANGELOG.md` 早在 0.1.0 段就把它登记为「发布前必须由 license owner 拍板」的 Known issue。**本轮经 owner 裁定维持现状不改**：0.2.0 只发布到 GitHub（tag ＋ push），**未发布到 crates.io** | 规格治理 | crates.io 发布的授权合法性 / 双许可声明 | **高** | 由 license owner 拍板：① 改 `Cargo.toml` 为 `AGPL-3.0-only`（让声明与实际 LICENSE 文件一致）② 换用 MIT OR Apache-2.0 的 LICENSE 文件（**改变授权事实**，须法律判断）③ 维持现状且**不发布到 crates.io** | 待决策 |
 | **B-44** | **EXIT-008 的「真实 Provider」侧未落地**（2026-12-20 第 25 轮取证，见审计 §7.26.4）：`UAI-IT-CASE-037`（LLM Mock→Local-GPT4All）／`UAI-IT-CASE-050`（Physics Mock→Local-Rapier）要求的**真实本地实现不在依赖树内** —— GPT4All / Rapier 引入即**新增外部依赖**（`AGENTS.md` §3 约束 2，须 Ulysses 显式授权）。第 25 轮已把 EXIT-008 的**可执行部分**闭合：域层装配层（`ProviderProfile` ＋ `ProviderRegistry` ＋ `PipelineProviders::from_profile`）＋ 4 端口全换独立实现后**整条流水线产物逐字段相等**（`it_exit_008_pipeline_output_is_identical_under_full_backend_swap`）—— 证明的是「核心只依赖端口 trait、不依赖任何具体实现」；**真实实现本身**仍缺 | 依赖治理 | Provider 切换回归中「真实侧」的覆盖 | 中 | Ulysses 显式授权引入 GPT4All / Rapier（或指定其他可接受的本地真实实现）并落地，随后复跑 IT-037 / IT-050 | 待决策 |
 | **B-45** | **EXIT-008 的 CLI 侧配置入口无处可接**（2026-12-20 第 25 轮取证，见审计 §7.26.4）：`uai-cli` 按 `UAI-API-Reference:67`「只依赖 uai-core」⇒ 仓内**无生产 Provider 实现**可注册（mock 在 `uai-mock-providers`，CLI **不得**依赖）⇒ CLI 侧即使有配置也无后端可绑。第 25 轮已把域层装配层补齐，**库侧**（`uai_core::api::RunStore::submit(&PipelineProviders)`）已可注入切换后的实现；缺的是 **CLI 侧**的 `--provider-profile` 类入口 ＋ 生产 Provider crate | 机制治理 | CLI 侧的 Provider 可配置性 | 中 | 生产 Provider crate 落地后，为 CLI 增加配置入口（读 `ProviderProfile` ＋ 绑定注册表）并复跑 EXIT-008 接口测试 | 待决策 |
+| **B-46** | **EXIT-004 的 mock 物理契约无 per-candidate 维度**（2026-12-21 第 26 轮取证，见审计 §7.27.5）：`UAI-MOCK-001` §C.2 的物理预置（`preset_penetration` / `preset_stretching_score` / `preset_joint_instability_score` / `preset_overall_pass`）是**场景级**的 —— 同一场景内**无法区分候选** ⇒「哪条候选被物理否决」在 mock 资产层**不可表达**。第 26 轮已在**域层**闭合 EXIT-004（候选循环 ＋ 置信度折扣 ＋ 重排），并用**按假设 ID 判定的物理替身**（`SelectivePhysics`）承担「区分候选」这一可执行部分；但**契约层**是否扩展 per-candidate 维度属**规格变更**（`UAI-MOCK-001` §C.2 ＋ `ScenarioConfig` 字段集），须评审 | 规格治理 | mock 资产层的「候选级物理」可表达性 | 中 | ① 评审并决定是否扩展 §C.2（新增 per-candidate 物理维度）；② 或明确「场景级即上限，候选级物理由真实 Provider 与域层替身承担」并登记偏离 | 待决策 |
 
 ---
 
@@ -66,15 +67,21 @@
 | 待构建 | 1 | B-01 |
 | 待修正 | 0 | —（B-42 于 2026-12-20 第 24 轮关闭；本桶清空） |
 | 待投入 | 2 | B-05、B-26 |
-| 待决策 | 17 | B-10、B-12、B-13、B-19、B-28、B-30、B-31、B-32、B-34、B-35、B-36、B-39、B-40、B-41、B-43、B-44、B-45 |
+| 待决策 | 18 | B-10、B-12、B-13、B-19、B-28、B-30、B-31、B-32、B-34、B-35、B-36、B-39、B-40、B-41、B-43、B-44、B-45、B-46 |
 | 待取证 | 2 | B-29、B-33 |
 | 待取证（远程） | 0 | —（B-17 已关闭；本桶清空） |
 | 待实施 | 1 | B-15 |
 | 待确认 | 2 | B-18、B-20 |
 | 部分关闭 | 5 | B-03、B-07、B-08、B-27、B-38 |
 | **已关闭** | **15** | B-02、B-04、B-06、B-09、B-11、B-14、B-16、B-17、B-21、B-22、B-23、B-24、B-25、B-37、B-42 |
-| **合计** | **45** | B-01 ~ B-45 |
+| **合计** | **46** | B-01 ~ B-46 |
 
+**本轮（2026-12-21 第 26 轮）**：**EXIT-004** —— 「Mock Physics 返回『验证失败』时，能观察到假设置信度相应降低（排序变化）」闭合（详见审计 §7.27）。
+域层新增置信度折扣 ＋ 重排（`uai-core/src/confidence.rs` `demote_vetoed_hypothesis`）与**候选循环**（`uai-core/src/pipeline.rs` `run_candidate_loop`）：物理**否决**某候选 ⇒ 该候选置信度按物理得分折扣、重新排名、**不被采用**；存在未被否决的候选时采用后者；**全部**候选被否决时**仍产出 rig**（`UAI-E-3020` 口径**未变**），并把「该 rig 未通过物理验证」写进告警。mock 资产新增 `physics_pass` 对照场景（**schema 不变，仅加资产**）。
+新增测试 **8 条**（域层 6 ＋ 集成 1 ＋ mock 契约 1）；`PipelineOutput.validations` 口径由「只有主假设那一条」改为「**逐候选**一条」，相应更新 **4 处**既有断言（逐条说明见审计 §7.27.4）。
+**本轮新增 1 件**：**B-46**（EXIT-004 的 mock 物理契约无 per-candidate 维度 —— 场景级预置无法区分候选；契约扩展属规格变更）—— **待决策**。
+汇总随之更新：`待决策` 17 → **18**、`合计` 45 → **46**（其余 8 桶**逐格不变**，已用脚本按逐条状态列重算，与汇总表逐格对齐）；「关闭记录」**不变**（仍 **15 行**，ID 集合与「已关闭」桶**逐 ID 一致** —— 本轮**无关闭**）。
+**本轮无关闭**；其余未闭环的设计级缺口（EXIT-002 / ST 执行器 / KPI 度量 / 覆盖率 / B-32 ⑤）**逐条登记**在审计 §7.27.5，**未赋予**新判定语。
 **本轮（2026-12-20 第 25 轮）**：**EXIT-008** —— 「替换为真实 Provider 时核心模块代码不需要修改（仅配置切换）」的**可执行部分**闭合（详见审计 §7.26）。
 域层新增配置档 `ProviderProfile`（`uai-core/src/providers/profile.rs`）＋ 装配契约 `ProviderRegistry`（`uai-core/src/providers/registry.rs`）＋ **唯一**装配入口 `PipelineProviders::from_profile`（`uai-core/src/pipeline.rs`）；基础设施层新增 `BackendRegistry`（`uai-mock-providers/src/registry.rs`，注册 mock 场景 ＋ 真实本地参考实现）。`uai-cli` **未**新增依赖，`Cargo.toml` / `Cargo.lock` **零改动**。
 新增测试 **20 条**：`uai-tests/tests/provider_swap.rs`（**8 条**，IT-026 / 026b / 037 / 050 ＋ 核心不变性 ＋ 错误路径 ＋ 空配置 ＋ 错端口）＋ `uai-tests/tests/mock_contract.rs`（**8 条**，`UAI-MOCK-001` §C.1~§C.3 **逐条**契约断言，断言位置在**消费方**）＋ `uai-core/src/providers/profile.rs`（**4 条**单测）。

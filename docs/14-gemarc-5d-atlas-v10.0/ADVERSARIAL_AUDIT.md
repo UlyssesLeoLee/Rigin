@@ -2382,5 +2382,185 @@ A 轮命中 `uai_core-0bd87ccafb71f133.exe`，B 轮命中 `integration_test-702b
   **本轮未 `push`** —— `origin/dev` 仍为 `d408d797`（治理默认，`AGENTS.md` §5）；
   **未合入 `main`、未发版**（发布轮次未启动）。
 
+### 7.27 第 26 轮（2026-12-21）：EXIT-004 —— 物理否决的候选降级与重排（候选循环）
 
+#### 7.27.1 本轮口径（取仓库既有成文标准，不自造定义）
+
+`UAI-POC-EXIT-004`（`docs/04-poc-plan/05-exit-criteria.md:17`）原文：
+
+> Mock Physics 返回"验证失败"时，能观察到假设置信度相应降低（排序变化）｜**集成测试**
+
+配套成文标准：
+
+| 来源 | 条款 | 本轮对应 |
+|---|---|---|
+| `docs/06-mock-testing/UAI-Mock-Test-Project-Design.md` §C.4（`:228`） | 「EXIT-004: `preset_overall_pass=false` 场景下**对应假设 rank 靠后**」 | 域层用例 `test_exit_004_physics_veto_demotes_candidate_and_reorders_rank`：断言被否决候选的 `rank` **大于**幸存候选 |
+| `docs/03-detailed-design/UAI-Error-Code-Catalog.md:138` | `UAI-E-3020` `PhysicsSimulationFailed`（**Warning**）：物理仿真失败 ⇒「跳过物理验证, 仅输出骨架」 | 「物理失败**仍产出 rig**」的成文依据 —— 本轮**语义未改** |
+| `docs/03-detailed-design/05-processing-sequence.md` §5.2（`:32`） | 降级 ≠ 失败 ≠ 通过 | 跳过（`validation_skipped = true` / `overall_pass = None`）与**否决**（`overall_pass = Some(false)`）**严格分开**：只有后者才折扣置信度 |
+| `docs/09-st-test-design/UAI-System-Test-Design.md` DEG-PHY（`:1269`） | 物理不可用 ⇒ `validation_skipped=true` / `overall_pass=null` / `degraded_mode_flags` 含 `PhysicsSkipped` / Confidence 降权 | 本轮**未改动**该路径（用例 `test_pipeline_marks_physics_skipped_when_provider_missing` 仍绿） |
+
+**语义拍板（本轮采用；已向用户声明，用户未回复即按此推进，可随时推翻）**：
+物理验证否决某候选后，**仍然产出 rig**（`UAI-E-3020`），
+但被否决的候选**降级（置信度按物理得分折扣）且不被采用** —— 若存在未被否决的候选，则采用后者。
+
+#### 7.27.2 旧链根因（按 HEAD `ce810bc` 复核，非采信二手结论）
+
+| 环节 | 旧位置（HEAD `ce810bc`） | 事实 |
+|---|---|---|
+| 排序 | `uai-core/src/pipeline.rs:343` `rank_hypotheses(&mut hypotheses)` | 在**阶段 7** 一次性完成 —— **物理验证之前** |
+| 编译 | `:359` `compile_first(&hypotheses)` | 只挑**第一条能编译**的候选 |
+| 主假设 | `:379-384` | `is_primary` ＝ **产出 rig 的那条** |
+| 物理验证 | `:425` `run_validation(&validator, &hypotheses, &skeleton, ...)` | **只验 `is_primary` 一条**（`:543` `hypotheses.iter().find(|h| h.is_primary)`） |
+| 置信度归因 | `:446-449` `llm_confidence = used.confidence` | 取的是**被采用候选**的**自报**置信度 |
+| 物理得分 | `:454-457` `physics_score` | 取的是**被采用候选**那一条验证报告 |
+
+⇒ **物理之后没有任何重排入口**，「物理失败 ⇒ rank 靠后」在旧架构下**结构上不可能**。
+
+**两条必须记下的实测事实**（都是踩出来的，非设计偏好）：
+
+1. **mock 物理永远失败**：`uai-mock-providers/src/physics.rs:55`
+   `overall_pass: self.config.preset_overall_pass.unwrap_or(false)`，
+   且 `mock_scenarios.yaml` 中**无任何场景**设 `preset_overall_pass: true`
+   ⇒ 「失败 ⇒ 置信度降低」**没有对照组**，无从比较
+   —— 这是本轮新增 `physics_pass` 对照资产的直接理由（schema 不变，仅加资产）。
+2. **`used` 是 `compile_first` 返回的克隆**：改 `hypotheses` **不会**改 `used.confidence`
+   ⇒ 若只改列表、不改取值，最终分仍会用**已被折扣掉的旧分**（虚报）。
+   本轮在阶段 10 之前**从最终列表重新取 `used`**（`pipeline.rs:409`）来避免这一点。
+
+#### 7.27.3 本轮落地项（逐条附位置 ＋ 用例名）
+
+| # | 落地项 | 位置 | 可执行证据 |
+|---|---|---|---|
+| 1 | 置信度折扣 ＋ 重排（域层） | `uai-core/src/confidence.rs:381` `demote_vetoed_hypothesis` | 3 条单测：折扣并重排 / 无得分**不**折扣（「没做」≠「做失败」）/ 未知 ID 不误伤 |
+| 2 | 候选循环（域层） | `uai-core/src/pipeline.rs:589` `run_candidate_loop`（＋`:556` `CandidateSelection` ＋`:729` `pick_least_bad`） | 3 条域层用例（见下） |
+| 3 | 阶段 10 归因修正 | `uai-core/src/pipeline.rs:409`（从**最终列表**取 `used`） | `test_exit_004_confidence_is_lower_when_physics_rejects` |
+| 4 | 正向证据修正 | `uai-core/src/confidence.rs:277` | 置信度为 0 的 llm 分量**不进正向证据**（旧行为会把「llm self confidence 0.0000」列为**正向**证据 —— 虚报） |
+| 5 | mock「物理通过」对照资产 | `uai-mock-providers/src/fixtures/mock_scenarios.yaml` `physics_pass`（**schema 不变，仅加资产**） | `contract_c2_physics_pass_scenario_reports_pass` |
+| 6 | 集成对照用例 | `uai-tests/tests/pipeline_integration.rs` | `test_exit_004_mock_physics_failure_lowers_hypothesis_confidence` |
+
+**本轮新增测试 8 条**（域层 6 ＋ 集成 1 ＋ mock 契约 1）：
+
+| 用例 | 层 | 断言要点 |
+|---|---|---|
+| `pipeline::tests::test_exit_004_physics_veto_demotes_candidate_and_reorders_rank` | `uai-core` | 被否决候选置信度下降、**rank 靠后**、**不被采用**（产出 rig 的是幸存候选）、否决留痕（验证报告 ＋ 阶段 9 告警） |
+| `pipeline::tests::test_exit_004_all_candidates_vetoed_still_produces_rig_with_veto_recorded` | `uai-core` | 全部候选被否决 ⇒ **仍产出 rig**，但顶层告警必须写明「这个 rig 没有通过物理验证」 |
+| `pipeline::tests::test_exit_004_confidence_is_lower_when_physics_rejects` | `uai-core` | 同一组候选，物理**否决** vs **通过** ⇒ 假设置信度与最终置信度都**更低**（对照实验） |
+| `confidence::tests::test_demote_vetoed_hypothesis_discounts_and_reorders` | `uai-core` | 折扣 ＋ 重排；其它假设不受牵连 |
+| `confidence::tests::test_demote_vetoed_hypothesis_skips_when_no_score` | `uai-core` | `physics_score = None` ⇒ **不折扣**（「没做」≠「做失败」） |
+| `confidence::tests::test_demote_vetoed_hypothesis_ignores_unknown_id` | `uai-core` | 未知 ID ⇒ 不误伤任何假设 |
+| `test_exit_004_mock_physics_failure_lowers_hypothesis_confidence` | `uai-tests` | **纯 mock 资产**对照：`physics_fail` vs `physics_pass` ⇒ 假设置信度更低、否决留痕、通过组无否决痕迹 |
+| `contract_c2_physics_pass_scenario_reports_pass` | `uai-tests` | `physics_pass` 场景**如实报通过**（对照组的基线资产） |
+
+**有牙齿**（变异敏感点）：第 2、3 条与集成对照用例都只允许**物理结果**这一个变量不同；
+若把「物理否决 ⇒ 置信度折扣」或「否决 ⇒ 不采用」这两环去掉，两侧数值会**相等** ⇒ 断言立刻失败。
+
+#### 7.27.4 语义变更登记（既有断言的改动，逐条说明）
+
+**变更 ①：`PipelineOutput.validations` 的口径** —— 由「只有主假设那一条」改为「**逐候选**一条（按尝试顺序）」。
+
+| 位置 | 旧断言 | 新断言 | 为何必须改 |
+|---|---|---|---|
+| `uai-tests/tests/pipeline_integration.rs` `test_full_pipeline_with_mock_providers_produces_skeleton` | `assert_eq!(out.validations.len(), 1)` | `assert_eq!(out.validations.len(), out.hypotheses.len())` ＋ 全部 `!validation_skipped` | 候选循环后 mock 的 **2** 条候选**都**被验证 ⇒ 报告数必然为 2 |
+| 同文件 `test_pipeline_succeeds_on_every_builtin_fixture` | 同上（带 `{label}`） | 同上 | 同上 |
+| `uai-tests/tests/provider_swap.rs` `it_exit_008_pipeline_output_is_identical_under_full_backend_swap` | `assert_eq!(mock_out.validations.len(), 1)` / `foreign_out...` | 与各自的 `hypotheses.len()` 相等 | 同上；**两侧候选数相同 ⇒ 报告数也必须相同**（否则两轮走的是不同候选路径，核心不变性断言会失去意义） |
+| `uai-core/src/pipeline.rs` `test_degraded_modes_are_flagged` | 未变 | 未变 | 无物理 Provider 时**只验证一条**（立即采用），语义不变 |
+
+**变更 ②：「物理失败仍产出 rig」的语义未变**（`UAI-E-3020`）——
+但新增**可追溯**要求：全部候选被否决时，产出 rig ＋
+顶层告警「the produced rig has not passed physical validation」＋
+阶段 9 告警「all N candidate(s) were rejected by physics validation…」。
+
+**变更 ③：阶段 8 / 阶段 9 的告警聚合方式** —— 编译被拒与标识符未解析归入阶段 8，
+跳过与否决归入阶段 9；两段仍各一条 `StageRecord`（`stage_id` 1~10 不变，EXIT-006 不受影响）。
+
+**变更 ④：`compose_explanation` 的正向证据口径** —— llm 分量为 0 时**不再**进正向证据
+（`confidence.rs:277`）。这是本轮引入的新可达路径（否决会把自报置信度折扣到 0），
+旧行为会把「llm self confidence 0.0000 × 0.20」列为**正向**证据 ⇒ 属虚报。
+
+#### 7.27.5 未闭环项（本轮**未**赋予新判定语）
+
+| 缺口 | 性质 | 根因（实测） | 本轮处置 |
+|---|---|---|---|
+| **mock 物理契约无 per-candidate 维度** | 规格级 | `UAI-MOCK-001` §C.2 的物理预置是**场景级**（`preset_penetration` / `preset_stretching_score` / `preset_joint_instability_score` / `preset_overall_pass`），**单场景内无法区分候选** ⇒「哪条候选被否决」在 mock 资产层**不可表达** | 域层用**按假设 ID 判定的物理替身**（`SelectivePhysics`）承担「区分候选」这一可执行部分；契约是否扩展 per-candidate 维度属**规格变更** ⇒ 登记 **B-46**（待决策） |
+| **EXIT-002** | 设计级 | 同 §7.25.4（关节轴取全局主轴 ⇒ 局部性丢失；反例夹具不存在） | 本轮未动 |
+| **AC-01~08** 端到端验收 / ST 执行器 | 体系级 | 仓库无 ST 执行器（`scripts/` 下只有工具脚本） | 需新建执行器；AC-04 的依赖项 EXIT-004 本轮已闭合 |
+| **KPI 基线 / 度量采集 / 兼容矩阵 ≥80% / 性能 SLA** | 标准侧亦待决 | 同 §7.25.4（阈值本身未定，对应 **B-12**） | 属新功能 ＋ 标准待决 |
+| **B-32 ⑤** 变异证据 | 过程级 | CASE-121/122/123/124/128 仍无变异证据 | 须逐条隔离施加 ＋ 回滚复验 ＋ 每条跑全门禁，耗时高 |
+| **覆盖率** | 工具缺位 | `cargo-tarpaulin` 未安装、无 `tarpaulin.toml`、CI 无覆盖率 job | 安装需联网编译并新增本机工具面 |
+
+#### 7.27.6 门禁实证（本轮）
+
+执行环境：lane 分支 `agent/quality-r3`（`dev` = `ce810bc` 为本轮起点），rustc **1.98.0**，
+`RUSTFLAGS="-D warnings"`、`RUSTDOCFLAGS="-D warnings"`，`-j 1`，私有 `CARGO_TARGET_DIR`
+（`E:\DevCache\cargo\target-rigin-q5`），执行器 `scripts/run_ci_gates.ps1`（**6 道**，
+含第 25 轮补入的 doc-build；本轮**未新增**门禁）：
+
+| 门禁 | 命令 | 对应 CI job | 退出码 | 耗时 | 判定 |
+|---|---|---|---|---|---|
+| ① fmt | `cargo fmt --all -- --check` | `lint` | **0** | 6.5 s | ✅ 通过 |
+| ② clippy | `cargo clippy --all-targets --all-features -j 1 -- -D warnings` | `lint` | **0** | 3.3 s | ✅ 通过（0 warn） |
+| ③ test | `cargo test --all-features --no-fail-fast -j 1` | `test` | **0** | 312.6 s | ✅ 通过（**391 passed / 0 failed / 0 ignored**） |
+| ④ doc | `cargo test --doc -j 1` | `test`（第 2 步） | **0** | 16.6 s | ✅ 通过 |
+| ⑤ release | `cargo build --release --workspace -j 1` | `build` | **0** | 270.1 s | ✅ 通过 |
+| ⑥ doc-build | `cargo doc --no-deps --workspace -j 1` ＋ `RUSTDOCFLAGS="-D warnings"` | **`docs`** | **0** | 102.7 s | ✅ 通过 |
+| | | | | | **6 / 6 全绿** |
+
+**③ test 的逐测试二进制实测计数**（同一 HEAD、同一 target 目录，单独重跑抓取 `test result:` 行；
+逐二进制归属由已编译测试二进制的输出直接读出，非推算）：
+
+| 测试二进制 | 用例数 | 较第 25 轮（383） |
+|---|---|---|
+| `uai-cli` 单元测试 | 8 | ±0 |
+| `uai-tests/api_cli_integration.rs` | 19 | ±0 |
+| `uai-tests/cli_integration.rs` | 10 | ±0 |
+| `uai-core` 库单元测试 | **276** | **+6**（3 条 `demote_vetoed_hypothesis` 单测 ＋ 3 条 `test_exit_004_*` 域层用例） |
+| `uai-mock-providers` 库单元测试 | 22 | ±0 |
+| `uai-tests/integration_test.rs` | 29 | ±0 |
+| `uai-tests/mock_contract.rs` | **9** | **+1**（`contract_c2_physics_pass_scenario_reports_pass`） |
+| `uai-tests/pipeline_integration.rs` | **10** | **+1**（`test_exit_004_mock_physics_failure_lowers_hypothesis_confidence`） |
+| `uai-tests/provider_swap.rs` | 8 | ±0 |
+| **合计** | **391** | **+8** |
+| doc-tests `uai_core` | 1 | ±0（单列，不计入合计，与第 25 轮同口径） |
+
+**本轮门禁的修复过程（2 轮，各自独立）**：
+
+| 轮次 | 失败项 | 处置 |
+|---|---|---|
+| 第 1 轮 | ② clippy：`clippy::ptr_arg` × 1 —— `run_candidate_loop` 的 `hypotheses: &mut Vec<Hypothesis>`（clippy 指出：`&mut Vec` 涉及新建对象，而切片已足够） | 签名收窄为 `&mut [Hypothesis]`；**不改行为**（该函数只做迭代与元素改写，不需要 `Vec` 的专有方法）⇒ clippy 0 warn |
+| 第 2 轮 | **无** | **6 / 6 全绿** |
+
+> **口径备注**：本轮 `cargo fmt` 与 `cargo clippy` 的修正均为**机械性**（格式 ＋ lint），
+> **未触碰任何断言语义**。
+> 4 处既有断言的更新是**口径变更的如实登记**（见 §7.27.4），**不是放宽判据** ——
+> 旧断言固化的是「只验一条」这一**旧架构事实**；
+> 新断言反而**更强**（验证报告数必须与候选数相等 ⇒ 两侧候选数不同即红），
+> 且额外要求「每条报告都不是跳过」。
+
+#### 7.27.7 文档同步
+
+- `BACKLOG.md`：**新增 1 件** —— **B-46**（EXIT-004 的 mock 物理契约无 per-candidate 维度：
+  `UAI-MOCK-001` §C.2 的物理预置是**场景级**，同一场景内无法区分候选 ⇒ 契约扩展属**规格变更**），
+  **待决策**；汇总随之更新：`待决策` 17 → **18**、`合计` 45 → **46**
+  （其余 8 桶**逐格不变**，已用脚本按逐条状态列重算，与汇总表逐格对齐）；
+  「关闭记录」**不变**（仍 **15 行**，ID 集合与「已关闭」桶**逐 ID 一致** —— 本轮**无关闭**）。
+- `ADVERSARIAL_AUDIT.md`：本节（§7.27，含 §7.27.1~§7.27.7）。
+- `G5D10-SRC-001`（来源台账）：v10.8 → **v10.9**，§0.1 改訂履歴追加 1 行；
+  §2.2.3 **无行需同步**（本轮仅台账自身升版 —— `BACKLOG.md` / `ADVERSARIAL_AUDIT.md`
+  均维持 v10.0，按第 21 / 22 / 23 / 24 / 25 轮先例，自身行不回改）。
+- `docs/04-poc-plan/05-exit-criteria.md`：**未改动** —— 该文件是 `UAI-POC-001 §5` 的**原文**，
+  本轮只提供证据，**不改写规格原文**（判定与证据统一落在本审计）。
+- `docs/06-mock-testing/*`：**未改动** —— `physics_pass` 是**资产**新增（YAML 场景），
+  `UAI-MOCK-001` §C.1~§C.3 的**契约字段集未变**（`ScenarioConfig` 未增删字段）；
+  契约层的 per-candidate 缺口登记为 **B-46**。
+- `docs/02-basic-design/17-traceability-matrix.md`：**未改动** —— EXIT-004 不是 §17.1 的
+  設計 ID 行（该表键为 `FUNC` / `ERR` / `API` / `DATA` 四族），无对应行可注记。
+  §17.1.2 变异统计**不变**（**52 条 ＝ 有牙齿 48 ／ 空转 4**）——
+  本轮**未**新增变异证据（B-32 ⑤ 仍在，见 §7.27.5）。
+- `scripts/run_ci_gates.ps1`：**未改动**（沿用第 25 轮的 6 道门禁，本轮**未**新增）。
+- `CHANGELOG.md`：**未改动** —— 本轮为**未发布**的 `dev` 侧改动。
+- `Cargo.toml` / `Cargo.lock`：**零改动**（本轮**未**新增任何外部依赖）。
+- **分支状态**：lane 分支 `agent/quality-r3` 已 **fast-forward 合入 `dev`**
+  （合并前 `dev` = `ce810bc`＝第 25 轮收尾点，**无分叉**）。
+  **本轮未 `push`** —— `origin/dev` 仍为 `d408d797`（治理默认，`AGENTS.md` §5）；
+  **未合入 `main`、未发版**（发布轮次未启动）。
 
