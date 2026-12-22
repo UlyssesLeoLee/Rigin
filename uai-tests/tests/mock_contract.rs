@@ -196,7 +196,9 @@ fn contract_c3_graph_returns_preset_matches() {
 fn contract_registry_covers_every_scenario_in_the_yaml() {
     let config =
         uai_mock_providers::MockProviderConfig::from_yaml(MOCK_SCENARIOS_YAML).expect("yaml");
-    assert_eq!(config.scenarios.len(), 6);
+    // 7 个场景：normal / timeout / unparsable / physics_fail / physics_pass /
+    // vector / graph（`physics_pass` 是 EXIT-004 的「物理通过」对照资产）
+    assert_eq!(config.scenarios.len(), 7);
 
     let registry = BackendRegistry::with_mock_scenarios(MOCK_SCENARIOS_YAML).expect("registry");
     for scenario_id in config.scenarios.keys() {
@@ -219,4 +221,35 @@ fn contract_registry_rejects_malformed_yaml() {
     )
     .expect_err("a typo in the field name must be rejected");
     assert_eq!(err.code(), "UAI-E-5021");
+}
+
+/// §C.2 对照：`preset_overall_pass: true` 的场景必须**如实报通过**
+///
+/// 「物理失败 ⇒ 置信度降低」需要**对照组**：若 mock 资产里没有「物理通过」的场景，
+/// EXIT-004 的对照实验就没有基线 —— 只能证明「否决后分低了」，
+/// 却无法排除「本来分就低」这种与物理无关的解释。
+///
+/// 断言位置在**消费方**（本文件），与同文件其它契约用例一致。
+#[test]
+fn contract_c2_physics_pass_scenario_reports_pass() {
+    let physics = MockPhysicsProvider::from_yaml(MOCK_SCENARIOS_YAML, "physics_pass")
+        .expect("scenario must exist");
+
+    let hypothesis = RigHypothesis {
+        id: "h1".to_string(),
+        dsl: "STRUCTURE main { PART part_0 { role: trunk SEGMENT seg_0 JOINT hinge } }".to_string(),
+    };
+    let metrics = physics
+        .simulate(&hypothesis, &[], 1000)
+        .expect("preset metrics");
+
+    assert!(metrics.overall_pass, "the pass scenario must report a pass");
+    assert!(
+        !metrics.penetration,
+        "the pass scenario must not report penetration"
+    );
+    assert!(
+        metrics.stretching_score <= 0.5 && metrics.joint_instability_score <= 0.5,
+        "the pass scenario must stay below the local failure thresholds"
+    );
 }

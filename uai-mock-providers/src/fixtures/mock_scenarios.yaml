@@ -35,6 +35,11 @@ scenarios:
     preset_stretching_score: 0.9
     preset_joint_instability_score: 0.1
     preset_overall_pass: false
+  physics_pass:
+    preset_penetration: false
+    preset_stretching_score: 0.1
+    preset_joint_instability_score: 0.1
+    preset_overall_pass: true
   vector:
     preset_candidates:
       - reference: "ref-a"

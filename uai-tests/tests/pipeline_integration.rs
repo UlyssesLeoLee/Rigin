@@ -68,8 +68,18 @@ fn test_full_pipeline_with_mock_providers_produces_skeleton() {
     // 结构分区必须非空
     assert!(!out.part_graph.regions.is_empty());
     // 物理验证报告必须存在
-    assert_eq!(out.validations.len(), 1);
-    assert!(!out.validations[0].validation_skipped);
+    //
+    // 候选循环（EXIT-004）后，验证报告是**逐候选**的（不是只有主假设那一条）——
+    // 物理否决必须逐条留痕，才谈得上「该候选被降级」。
+    assert_eq!(
+        out.validations.len(),
+        out.hypotheses.len(),
+        "every candidate must carry its own validation report"
+    );
+    assert!(
+        out.validations.iter().all(|r| !r.validation_skipped),
+        "physics must have run for every candidate"
+    );
     // 置信度必须落在 [0, 1]
     assert!((0.0..=1.0).contains(&out.confidence.confidence));
 }
@@ -320,9 +330,15 @@ fn test_pipeline_succeeds_on_every_builtin_fixture() {
         assert!(!out.part_graph.regions.is_empty(), "{label}: no regions");
         assert!(!out.hypotheses.is_empty(), "{label}: no hypotheses");
         assert!(out.compiled.is_some(), "{label}: not compiled");
-        assert_eq!(out.validations.len(), 1, "{label}: validation count");
-        let validation = &out.validations[0];
-        assert!(!validation.validation_skipped, "{label}: physics skipped");
+        assert_eq!(
+            out.validations.len(),
+            out.hypotheses.len(),
+            "{label}: every candidate must carry its own validation report"
+        );
+        assert!(
+            out.validations.iter().all(|r| !r.validation_skipped),
+            "{label}: physics skipped"
+        );
         assert_eq!(out.stage_timeline.len(), 10, "{label}: stage count");
         let confidence = out.confidence.confidence;
         assert!((0.0..=1.0).contains(&confidence), "{label}: confidence");
@@ -433,4 +449,108 @@ fn test_pipeline_degrades_when_llm_times_out() {
     assert!(api_modes.iter().any(|f| f.as_str() == llm_flag));
     let run_modes = &response.processing_run.degraded_mode_flags;
     assert!(run_modes.iter().any(|f| f.as_str() == llm_flag));
+}
+
+// ============================================================
+// EXIT-004：Mock Physics「验证失败」⇒ 假设置信度相应降低
+// ============================================================
+
+/// EXIT-004：Mock Physics 返回「验证失败」时，能观察到假设置信度**相应降低**
+///
+/// 仓库内的操作性口径（`UAI-MOCK-001` §C.4）：
+/// 「`preset_overall_pass=false` 场景下**对应假设 rank 靠后**」。
+///
+/// 本用例走**纯 mock 资产**这条路径：
+/// 同一组 LLM 候选（`normal` 场景）＋ 物理「通过」（`physics_pass`）
+/// vs 物理「失败」（`physics_fail`）⇒ 只允许物理结果这一个变量不同。
+///
+/// **有牙齿**：若把「物理否决 ⇒ 置信度折扣」这一环去掉，
+/// 两次运行的假设置信度会**完全相等** ⇒ 本断言立刻失败。
+#[test]
+fn test_exit_004_mock_physics_failure_lowers_hypothesis_confidence() {
+    let cfg = PipelineConfig::default();
+
+    // 对照组：物理**通过**
+    let llm_pass = MockLlmProvider::from_yaml(MOCK_SCENARIOS_YAML, "normal").expect("scenario");
+    let physics_pass =
+        MockPhysicsProvider::from_yaml(MOCK_SCENARIOS_YAML, "physics_pass").expect("scenario");
+    let passed = run_pipeline_with(
+        &cube_input(),
+        &cfg,
+        &PipelineProviders {
+            llm: Some(&llm_pass),
+            physics: Some(&physics_pass),
+            ..PipelineProviders::default()
+        },
+    )
+    .expect("pipeline must succeed with a passing physics backend");
+
+    // 实验组：物理**失败**
+    let llm_fail = MockLlmProvider::from_yaml(MOCK_SCENARIOS_YAML, "normal").expect("scenario");
+    let physics_fail =
+        MockPhysicsProvider::from_yaml(MOCK_SCENARIOS_YAML, "physics_fail").expect("scenario");
+    let rejected = run_pipeline_with(
+        &cube_input(),
+        &cfg,
+        &PipelineProviders {
+            llm: Some(&llm_fail),
+            physics: Some(&physics_fail),
+            ..PipelineProviders::default()
+        },
+    )
+    .expect("a physics rejection must not fail the pipeline");
+
+    // ① 被否决的假设置信度**更低**
+    let rejected_h1 = rejected
+        .hypotheses
+        .iter()
+        .find(|h| h.id == "h1")
+        .expect("h1 must survive");
+    let passed_h1 = passed
+        .hypotheses
+        .iter()
+        .find(|h| h.id == "h1")
+        .expect("h1 must survive");
+    assert!(
+        rejected_h1.confidence < passed_h1.confidence,
+        "the rejected hypothesis must lose confidence: rejected={} passed={}",
+        rejected_h1.confidence,
+        passed_h1.confidence
+    );
+
+    // ② 最终置信度**更低**
+    assert!(
+        rejected.confidence.confidence < passed.confidence.confidence,
+        "the final confidence must drop: rejected={} passed={}",
+        rejected.confidence.confidence,
+        passed.confidence.confidence
+    );
+
+    // ③ 否决事实**留痕**：逐候选的验证报告都是「失败」，不是「跳过」
+    assert!(
+        rejected
+            .validations
+            .iter()
+            .all(|r| r.overall_pass == Some(false)),
+        "every validated candidate must be recorded as rejected: {:?}",
+        rejected.validations
+    );
+    assert!(
+        rejected
+            .warnings
+            .iter()
+            .any(|w| w.contains("has not passed physical validation")),
+        "the rig that failed physics must say so: {:?}",
+        rejected.warnings
+    );
+
+    // ④ 通过组不得带任何否决痕迹（对照组的自洽）
+    assert!(
+        passed
+            .validations
+            .iter()
+            .all(|r| r.overall_pass == Some(true)),
+        "the passing backend must not be recorded as a rejection: {:?}",
+        passed.validations
+    );
 }

@@ -509,8 +509,10 @@ fn it_exit_008_pipeline_output_is_identical_under_full_backend_swap() {
         run_pipeline_via_profile(&foreign_profile, &registry, &input).expect("foreign pipeline");
 
     // ① 切换**真的生效了**：溯源字段记录的是两个不同实现的名字
-    assert_eq!(mock_out.validations.len(), 1);
-    assert_eq!(foreign_out.validations.len(), 1);
+    // 候选循环（EXIT-004）后，验证报告是**逐候选**的：
+    // 两侧候选数相同 ⇒ 报告数也必须相同（否则两轮走的是不同的候选路径）
+    assert_eq!(mock_out.validations.len(), mock_out.hypotheses.len());
+    assert_eq!(foreign_out.validations.len(), foreign_out.hypotheses.len());
     assert_eq!(mock_out.validations[0].provider, "MockPhysicsProvider");
     assert_eq!(foreign_out.validations[0].provider, "ForeignPhysics");
 

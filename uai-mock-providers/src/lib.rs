@@ -212,7 +212,9 @@ mod tests {
     #[test]
     fn test_mock_config_parses_all_scenarios() {
         let c = cfg();
-        assert_eq!(c.scenarios.len(), 6);
+        // 7 个场景：normal / timeout / unparsable / physics_fail / physics_pass /
+        // vector / graph（`physics_pass` 是 EXIT-004 的「物理通过」对照资产）
+        assert_eq!(c.scenarios.len(), 7);
         assert!(c.scenario("normal").is_ok());
         assert!(c.scenario("nope").is_err());
     }

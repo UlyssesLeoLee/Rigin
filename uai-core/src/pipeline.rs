@@ -35,7 +35,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::confidence::{
-    compose_explanation, rank_hypotheses, ConfidenceInputs, ConfidenceWeights, Explanation,
+    compose_explanation, demote_vetoed_hypothesis, rank_hypotheses, ConfidenceInputs,
+    ConfidenceWeights, Explanation,
 };
 use crate::dsl::{compile_dsl, CompiledRig};
 use crate::error::{Result, UaiError};
@@ -50,7 +51,7 @@ use crate::retrieval::{PatternRetriever, SimilarPattern};
 use crate::rig::{export_skeleton, Skeleton};
 use crate::rig_types::DegradedMode;
 use crate::skeleton::RigOutput;
-use crate::topology;
+use crate::topology::{self, TopologyGraph};
 use crate::validation::{PhysicsValidator, ValidationReport};
 
 /// 顶点合并容差（`UAI-Logic-Design` §4.3 `merge_eps`）
@@ -355,22 +356,40 @@ pub fn run_pipeline_with(
         dsl_check_warnings,
     ));
 
-    // 阶段 8: DSL 编译 (FUNC-006 / MOD-008) —— 依次尝试候选，全部失败才报错
-    let (used, compiled, compile_error, mut rejected_warnings) = compile_first(&hypotheses);
-    // 全部候选编译失败 ⇒ **没有 rig 可产出** ⇒ 返回**结构化错误**（`UAI-E-6001/6002`）。
+    // 降级模式标志（阶段 8+9 的候选循环会写入 `PhysicsSkipped`）
+    let mut degraded_modes: Vec<DegradedMode> = Vec::new();
+
+    // 阶段 8 + 9: 候选循环（DSL 编译 → Rig 骨架导出 → 物理验证 → 采用 / 否决）
     //
-    // 不得产出"空骨架 + 一条 warning"的半成品：那会把「没做出来」读成「做出来了」，
-    // 而且空骨架仍会算出**非零置信度**（假设列表非空）—— 属于**虚报**。
-    // 口径依据：`UAI-DD-SEQ §5.2`（降级 ≠ 失败 ≠ 通过）+ 审计 §7.3。
-    let Some(compiled) = compiled else {
-        return Err(match compile_error {
-            Some(err) => err,
-            None => UaiError::DslSyntaxError {
-                reason: "no hypothesis candidate could be compiled".into(),
-            },
-        });
-    };
-    let used = used.expect("a compiled rig always comes from a hypothesis");
+    // 「Mock Physics 返回验证失败时，能观察到假设置信度相应降低（排序变化）」
+    // （`UAI-POC-EXIT-004`）在旧架构下**结构上不可能**：排序在阶段 7 一次性完成，
+    // 阶段 9 只验 `is_primary` 一条 ⇒ 被物理否决的候选**永远**是主假设，
+    // 排序与置信度都不可能变化。
+    //
+    // 本循环的口径（与 `UAI-E-3020`「跳过物理验证, 仅输出骨架」并存）：
+    // - 物理**通过**或**未参与**（跳过）⇒ 立即采用该候选；
+    // - 物理**否决**（`overall_pass == Some(false)`）⇒ 该候选的置信度按物理得分折扣、
+    //   重新排名，**不被采用**，继续尝试下一条候选；
+    // - **全部**候选都被否决 ⇒ **仍然产出 rig**（取「最不坏」的一条），
+    //   但其置信度已被折扣，且否决事实全程留痕（验证报告 ＋ 阶段 9 告警 ＋ 顶层告警）。
+    let validator = PhysicsValidator::new(providers.physics, config.physics_timeout_ms);
+    let selection = run_candidate_loop(
+        &mut hypotheses,
+        &graph,
+        &part_graph,
+        &validator,
+        config.seed,
+        &mut degraded_modes,
+    )?;
+    let CandidateSelection {
+        adopted,
+        compiled,
+        skeleton,
+        validations,
+        compile_warnings,
+        physics_warnings,
+        all_vetoed,
+    } = selection;
 
     // **主假设 = 实际产出 rig 的那条假设**。
     //
@@ -379,13 +398,22 @@ pub fn run_pipeline_with(
     for h in &mut hypotheses {
         h.is_primary = false;
     }
-    if let Some(idx) = hypotheses.iter().position(|h| h.id == used.id) {
+    if let Some(idx) = hypotheses.iter().position(|h| h.id == adopted.id) {
         hypotheses[idx].is_primary = true;
     }
+    // 物理验证后的**最终排名**：被否决的候选已折扣 ⇒ 它的 `rank` 必须靠后
+    // （`UAI-POC-EXIT-004`「对应假设 rank 靠后」）。
+    rank_hypotheses(&mut hypotheses);
+    // 取**最终列表**里的那一条：折扣后的置信度才是真实值。
+    // （若沿用否决前的克隆，就会带着**已被折扣掉的**旧分进最终分 —— 虚报。）
+    let used = hypotheses
+        .iter()
+        .find(|h| h.id == adopted.id)
+        .cloned()
+        .unwrap_or(adopted);
 
     // 降级标志：依据**实际被编译采用的**假设的来源，
-    // 而不是"列表里有没有 LLM 来源" —— 混合列表（LLM + 规则兜底）会让真实降级**漏标**。
-    let mut degraded_modes: Vec<DegradedMode> = Vec::new();
+    // 而不是「列表里有没有 LLM 来源」 —— 混合列表（LLM + 规则兜底）会让真实降级**漏标**。
     if used.origin != HypothesisOrigin::Llm {
         degraded_modes.push(DegradedMode::LlmDegraded);
     }
@@ -405,34 +433,14 @@ pub fn run_pipeline_with(
         hypothesis_warnings,
     ));
 
-    // 阶段 8 续：Rig 骨架导出 (FUNC-011，同属 MOD-008)
-    let mut skeleton = export_skeleton(&compiled, &graph, &part_graph)?;
-    skeleton.id = skeleton_content_hash(&skeleton, config.seed);
-    if !skeleton.unresolved_names.is_empty() {
-        rejected_warnings.push(format!(
-            "{} DSL identifier(s) could not be resolved to topology nodes",
-            skeleton.unresolved_names.len()
-        ));
-    }
+    // 阶段 8: DSL 编译 (FUNC-006 / MOD-008) ＋ Rig 骨架导出 (FUNC-011，同属 MOD-008)
     stage_timeline.push(StageRecord::new(
         8,
-        stage_status(false, &rejected_warnings),
-        rejected_warnings,
+        stage_status(false, &compile_warnings),
+        compile_warnings,
     ));
 
     // 阶段 9: 物理验证 (FUNC-007 / MOD-009) —— 未参与时标 PhysicsSkipped
-    let validator = PhysicsValidator::new(providers.physics, config.physics_timeout_ms);
-    let validations = run_validation(&validator, &hypotheses, &skeleton, &mut degraded_modes);
-    let physics_warnings: Vec<String> = validations
-        .iter()
-        .filter(|r| r.validation_skipped)
-        .map(|r| {
-            format!(
-                "physics validation skipped for hypothesis '{}'",
-                r.hypothesis_id
-            )
-        })
-        .collect();
     let physics_skipped =
         providers.physics.is_none() || validations.iter().all(|r| r.validation_skipped);
     stage_timeline.push(StageRecord::new(
@@ -488,6 +496,17 @@ pub fn run_pipeline_with(
         warnings.push(text);
     }
 
+    if all_vetoed {
+        // 全部候选都被物理否决：rig **仍然产出**（`UAI-E-3020` 口径），
+        // 但必须明确告知消费方「这个 rig 没有通过物理验证」——
+        // 否则下游会把「产出了 rig」读成「rig 是好的」。
+        warnings.push(
+            "all candidate hypotheses were rejected by physics validation; \
+             the produced rig has not passed physical validation"
+                .to_string(),
+        );
+    }
+
     // 记录顺序规范化为阶段 1→10 升序（保证确定性消费方不必排序）
     stage_timeline.sort_by_key(|s| s.stage_id);
 
@@ -529,43 +548,204 @@ fn ingest(input: &MeshInput) -> Result<(Mesh, Vec<String>)> {
     Ok((mesh, warnings))
 }
 
-/// 阶段 10: 物理验证
+/// 候选循环的产物（阶段 8+9）
 ///
-/// 没有物理 Provider → 该阶段**未参与**（`overall_pass = None` + `PhysicsSkipped`），
-/// **不是**"做失败"（`UAI-DD-SEQ §5.2`）。
-fn run_validation(
+/// `validations` 是**逐候选**的验证报告（不是只有主假设那一条）——
+/// 这是「物理否决 ⇒ 该候选 rank 靠后」得以成立的**必要条件**：
+/// 只有把候选逐条送进物理验证，才知道哪一条被否决。
+struct CandidateSelection {
+    /// 被采用的假设（产出 rig 的那条）
+    adopted: Hypothesis,
+    /// 被采用假设的编译产物
+    compiled: CompiledRig,
+    /// 被采用假设导出的骨架
+    skeleton: Skeleton,
+    /// 逐候选的物理验证报告（按尝试顺序）
+    validations: Vec<ValidationReport>,
+    /// 阶段 8 告警（编译被拒 / 标识符未解析）
+    compile_warnings: Vec<String>,
+    /// 阶段 9 告警（跳过 / 否决）
+    physics_warnings: Vec<String>,
+    /// 是否「全部候选都被物理否决」
+    all_vetoed: bool,
+}
+
+/// 阶段 8+9：候选循环（DSL 编译 → Rig 骨架导出 → 物理验证 → 采用 / 否决）
+///
+/// 口径（`UAI-POC-EXIT-004`「Mock Physics 返回验证失败时，能观察到假设置信度
+/// 相应降低（排序变化）」）：
+///
+/// | 物理结果 | 处置 |
+/// |---|---|
+/// | 通过（`overall_pass == Some(true)`） | **采用**该候选，循环结束 |
+/// | 未参与（`validation_skipped`） | **采用**该候选（「没做」≠「做失败」），打 `PhysicsSkipped` |
+/// | 否决（`overall_pass == Some(false)`） | 该候选置信度按物理得分**折扣** ＋ **重排**，**不采用**；继续尝试下一条 |
+///
+/// 全部候选都被否决时：**仍然产出 rig**（取「最不坏」的一条），
+/// 但否决事实必须留痕（验证报告 ＋ 阶段 9 告警 ＋ 顶层告警）。
+///
+/// 全部候选都**编译失败**时：返回结构化错误（`UAI-E-6001/6002`），
+/// 不产出半成品 Rig。
+fn run_candidate_loop(
+    hypotheses: &mut [Hypothesis],
+    graph: &TopologyGraph,
+    part_graph: &StructuralPartGraph,
     validator: &PhysicsValidator<'_>,
-    hypotheses: &[Hypothesis],
-    skeleton: &Skeleton,
+    seed: u64,
     degraded_modes: &mut Vec<DegradedMode>,
-) -> Vec<ValidationReport> {
+) -> Result<CandidateSelection> {
+    let mut attempted: Vec<String> = Vec::new();
     let mut validations: Vec<ValidationReport> = Vec::new();
-    let Some(primary) = hypotheses.iter().find(|h| h.is_primary) else {
-        return validations;
-    };
-    if let Some(report) = validator.validate(primary, &skeleton.joints) {
+    let mut compile_warnings: Vec<String> = Vec::new();
+    let mut physics_warnings: Vec<String> = Vec::new();
+    let mut compiled_candidates: Vec<(Hypothesis, CompiledRig, Skeleton)> = Vec::new();
+    let mut first_error: Option<UaiError> = None;
+
+    loop {
+        // 尚未尝试过的候选（保持当前排名顺序）
+        let remaining: Vec<Hypothesis> = hypotheses
+            .iter()
+            .filter(|h| !attempted.contains(&h.id))
+            .cloned()
+            .collect();
+        if remaining.is_empty() {
+            break;
+        }
+
+        // 阶段 8: 编译（主假设优先，其余按排名）
+        let (used, compiled, err, rejected) = compile_first(&remaining);
+        compile_warnings.extend(rejected);
+        let Some(compiled) = compiled else {
+            // 剩余候选**全部**编译失败 ⇒ 没有 rig 可产出 ⇒ 返回**结构化错误**
+            // （`UAI-E-6001/6002`）：不得产出「空骨架 + 一条 warning」的半成品 ——
+            // 那会把「没做出来」读成「做出来了」。
+            first_error = err;
+            break;
+        };
+        let used = used.expect("a compiled rig always comes from a hypothesis");
+        // 本轮已尝试的候选（编译失败者 ＋ 本次采用者）不再重复尝试
+        if let Some(pos) = remaining.iter().position(|h| h.id == used.id) {
+            attempted.extend(remaining.iter().take(pos + 1).map(|h| h.id.clone()));
+        }
+
+        // 阶段 8 续: Rig 骨架导出 (FUNC-011，同属 MOD-008)
+        let mut skeleton = export_skeleton(&compiled, graph, part_graph)?;
+        skeleton.id = skeleton_content_hash(&skeleton, seed);
+        if !skeleton.unresolved_names.is_empty() {
+            compile_warnings.push(format!(
+                "hypothesis '{}': {} DSL identifier(s) could not be resolved to topology nodes",
+                used.id,
+                skeleton.unresolved_names.len()
+            ));
+        }
+
+        // 阶段 9: 物理验证
+        let report = match validator.validate(&used, &skeleton.joints) {
+            Some(report) => report,
+            None => {
+                // 没有物理 Provider → 该阶段**未参与**（`overall_pass = None` + `PhysicsSkipped`），
+                // **不是**「做失败」（`UAI-DD-SEQ §5.2`）。
+                ValidationReport {
+                    hypothesis_id: used.id.clone(),
+                    overall_pass: None,
+                    validation_skipped: true,
+                    metrics: crate::providers::ValidationMetrics {
+                        penetration: false,
+                        stretching_score: 0.0,
+                        joint_instability_score: 0.0,
+                        overall_pass: false,
+                    },
+                    failure_reasons: vec!["physics provider not configured".to_string()],
+                    degraded_mode_flags: vec![DegradedMode::PhysicsSkipped],
+                    provider: "none".to_string(),
+                }
+            }
+        };
         if report.validation_skipped {
             degraded_modes.push(DegradedMode::PhysicsSkipped);
+            physics_warnings.push(format!(
+                "physics validation skipped for hypothesis '{}'",
+                used.id
+            ));
         }
+
+        let vetoed = report.overall_pass == Some(false);
+        let score = report.physics_score();
         validations.push(report);
-    } else {
-        degraded_modes.push(DegradedMode::PhysicsSkipped);
-        validations.push(ValidationReport {
-            hypothesis_id: primary.id.clone(),
-            overall_pass: None,
-            validation_skipped: true,
-            metrics: crate::providers::ValidationMetrics {
-                penetration: false,
-                stretching_score: 0.0,
-                joint_instability_score: 0.0,
-                overall_pass: false,
-            },
-            failure_reasons: vec!["physics provider not configured".to_string()],
-            degraded_mode_flags: vec![DegradedMode::PhysicsSkipped],
-            provider: "none".to_string(),
+        if vetoed {
+            // 否决 ⇒ 置信度按物理得分折扣 ＋ 重排（`UAI-POC-EXIT-004`）
+            demote_vetoed_hypothesis(hypotheses, &used.id, score);
+            physics_warnings.push(format!(
+                "hypothesis '{}' rejected by physics validation; demoted and not adopted",
+                used.id
+            ));
+            compiled_candidates.push((used, compiled, skeleton));
+            continue;
+        }
+
+        // 采用：物理通过，或物理未参与（「没做」≠「做失败」）
+        return Ok(CandidateSelection {
+            adopted: used,
+            compiled,
+            skeleton,
+            validations,
+            compile_warnings,
+            physics_warnings,
+            all_vetoed: false,
         });
     }
-    validations
+
+    // 没有候选被采用
+    if compiled_candidates.is_empty() {
+        // 一条候选都没编译成功 ⇒ 结构化错误（`UAI-E-6001/6002`）：不产出半成品 Rig
+        return Err(first_error.unwrap_or(UaiError::DslSyntaxError {
+            reason: "no hypothesis candidate could be compiled".into(),
+        }));
+    }
+
+    // 全部候选都被物理否决 ⇒ **仍然产出 rig**（`UAI-E-3020` 口径：跳过物理验证, 仅输出骨架），
+    // 取「最不坏」的一条（折扣后置信度最高者；并列取最先编译的）。
+    let (adopted, compiled, skeleton) = pick_least_bad(&compiled_candidates, hypotheses);
+    physics_warnings.push(format!(
+        "all {} candidate(s) were rejected by physics validation; rig produced from the least-bad candidate '{}'",
+        compiled_candidates.len(),
+        adopted.id
+    ));
+    Ok(CandidateSelection {
+        adopted,
+        compiled,
+        skeleton,
+        validations,
+        compile_warnings,
+        physics_warnings,
+        all_vetoed: true,
+    })
+}
+
+/// 全部候选都被物理否决时，取「最不坏」的一条
+///
+/// 判据：**折扣后**的置信度最高者；并列时取**最先编译**的那条
+/// （保持确定性，并与「优先采用高置信候选」的主线一致）。
+fn pick_least_bad(
+    candidates: &[(Hypothesis, CompiledRig, Skeleton)],
+    hypotheses: &[Hypothesis],
+) -> (Hypothesis, CompiledRig, Skeleton) {
+    let confidence_of = |id: &str| {
+        hypotheses
+            .iter()
+            .find(|h| h.id == id)
+            .map_or(0.0, |h| h.confidence)
+    };
+    let mut best = &candidates[0];
+    let mut best_confidence = confidence_of(&best.0.id);
+    for candidate in candidates.iter().skip(1) {
+        let confidence = confidence_of(&candidate.0.id);
+        if confidence > best_confidence {
+            best = candidate;
+            best_confidence = confidence;
+        }
+    }
+    best.clone()
 }
 
 /// 规则证据强度（`[0, 1]`）
@@ -1221,6 +1401,296 @@ mod tests {
             crate::pipeline::MODULE_STATUS.starts_with("implemented: "),
             "已实装功能的模块必须自称 implemented: got {:?}",
             crate::pipeline::MODULE_STATUS
+        );
+    }
+
+    /// 物理端口测试替身：按假设 ID 决定**通过 / 否决**
+    ///
+    /// mock crate 的物理预置是**场景级**的（`UAI-MOCK-001` §C.2 无 per-candidate 字段），
+    /// 单个场景内无法区分候选 —— 而「物理否决 ⇒ 对应假设 rank 靠后」
+    /// 恰恰要求**区分**候选。故域层用例自带这个替身。
+    struct SelectivePhysics {
+        /// 被物理否决的假设 ID
+        vetoed: Vec<String>,
+    }
+
+    impl crate::providers::PhysicsProvider for SelectivePhysics {
+        fn simulate(
+            &self,
+            rig_hypothesis: &crate::providers::RigHypothesis,
+            _motion_probes: &[crate::providers::MotionProbe],
+            _timeout_ms: u64,
+        ) -> std::result::Result<crate::providers::ValidationMetrics, crate::providers::PhysicsError>
+        {
+            if self.vetoed.iter().any(|id| id == &rig_hypothesis.id) {
+                // 穿透 ＋ 高拉伸 ⇒ 物理得分归零 ⇒ 置信度折扣到 0
+                Ok(crate::providers::ValidationMetrics {
+                    penetration: true,
+                    stretching_score: 0.9,
+                    joint_instability_score: 0.1,
+                    overall_pass: false,
+                })
+            } else {
+                Ok(crate::providers::ValidationMetrics {
+                    penetration: false,
+                    stretching_score: 0.1,
+                    joint_instability_score: 0.1,
+                    overall_pass: true,
+                })
+            }
+        }
+
+        fn name(&self) -> &'static str {
+            "SelectivePhysics"
+        }
+    }
+
+    /// 两个候选的 LLM 替身（高置信 ＋ 主假设 ＝ `h1`；低置信 ＝ `h2`）
+    fn two_candidate_llm() -> StubLlm {
+        StubLlm {
+            candidates: vec![
+                crate::providers::DslCandidate {
+                    id: "h1".into(),
+                    dsl: "STRUCTURE main { PART part_0 { role: trunk SEGMENT seg_0 JOINT hinge } }"
+                        .into(),
+                    self_confidence: 0.9,
+                    is_primary: true,
+                },
+                crate::providers::DslCandidate {
+                    id: "h2".into(),
+                    dsl:
+                        "STRUCTURE alt { PART part_1 { role: appendage SEGMENT seg_1 JOINT ball } }"
+                            .into(),
+                    self_confidence: 0.4,
+                    is_primary: false,
+                },
+            ],
+        }
+    }
+
+    /// EXIT-004：物理否决 ⇒ 该假设置信度降低、**rank 靠后**，且**不被采用**
+    ///
+    /// `UAI-POC-EXIT-004`：「Mock Physics 返回『验证失败』时，能观察到假设置信度
+    /// 相应降低（排序变化）」；仓库内的操作性口径见 `UAI-MOCK-001` §C.4：
+    /// 「`preset_overall_pass=false` 场景下**对应假设 rank 靠后**」。
+    ///
+    /// 旧架构下这在**结构上不可能**（排序在物理验证之前一次性完成，且只验主假设一条），
+    /// 本用例把「不可能」变成可观察的事实。
+    #[test]
+    fn test_exit_004_physics_veto_demotes_candidate_and_reorders_rank() {
+        let input = MeshInput::from_file(fixture("cube.obj")).expect("cube.obj must be present");
+        let llm = two_candidate_llm();
+        let physics = SelectivePhysics {
+            vetoed: vec!["h1".to_string()],
+        };
+        let providers = PipelineProviders {
+            llm: Some(&llm),
+            physics: Some(&physics),
+            ..PipelineProviders::default()
+        };
+        let out = run_pipeline_with(&input, &PipelineConfig::default(), &providers)
+            .expect("pipeline must succeed");
+
+        // ① 被否决的候选：置信度被折扣
+        let h1 = out
+            .hypotheses
+            .iter()
+            .find(|h| h.id == "h1")
+            .expect("h1 must survive");
+        let h2 = out
+            .hypotheses
+            .iter()
+            .find(|h| h.id == "h2")
+            .expect("h2 must survive");
+        assert!(
+            h1.confidence < 0.9,
+            "a vetoed hypothesis must lose confidence, got {}",
+            h1.confidence
+        );
+
+        // ② 被否决的候选 **rank 靠后**
+        let rank_of = |h: &Hypothesis| h.rank.unwrap_or(u32::MAX);
+        assert!(
+            rank_of(h1) > rank_of(h2),
+            "the vetoed hypothesis must rank behind: h1={:?} h2={:?}",
+            h1.rank,
+            h2.rank
+        );
+
+        // ③ 被否决的候选**不被采用**；产出 rig 的是幸存候选
+        assert!(!h1.is_primary, "a vetoed hypothesis must not be adopted");
+        assert!(h2.is_primary, "the surviving candidate must be adopted");
+        assert_eq!(
+            out.compiled.as_ref().expect("compiled rig").name,
+            "alt",
+            "the rig must come from the candidate that passed physics"
+        );
+
+        // ④ 逐候选留痕：否决事实必须有验证报告
+        assert_eq!(out.validations.len(), 2, "one report per candidate");
+        let v1 = out
+            .validations
+            .iter()
+            .find(|r| r.hypothesis_id == "h1")
+            .expect("h1 report");
+        assert_eq!(v1.overall_pass, Some(false));
+        assert!(
+            !v1.failure_reasons.is_empty(),
+            "a veto must leave a machine-readable reason"
+        );
+
+        // ⑤ 阶段 9 必须如实记下否决（不得静默）
+        let stage9 = out
+            .stage_timeline
+            .iter()
+            .find(|s| s.stage_id == 9)
+            .expect("stage 9 must exist");
+        assert!(
+            stage9
+                .warnings
+                .iter()
+                .any(|w| w.contains("h1") && w.contains("rejected")),
+            "stage 9 must record the veto: {:?}",
+            stage9.warnings
+        );
+    }
+
+    /// EXIT-004 边界：**全部**候选都被物理否决 ⇒ 仍产出 rig，但否决事实必须留痕
+    ///
+    /// 口径依据 `UAI-E-3020`（物理仿真失败 ⇒ 跳过物理验证, 仅输出骨架）：
+    /// 「物理失败」**不**等于「整条流水线失败」—— 但产出的 rig **没有**通过物理验证，
+    /// 这一点必须写进告警，否则下游会把「产出了 rig」读成「rig 是好的」。
+    #[test]
+    fn test_exit_004_all_candidates_vetoed_still_produces_rig_with_veto_recorded() {
+        let input = MeshInput::from_file(fixture("cube.obj")).expect("cube.obj must be present");
+        let llm = two_candidate_llm();
+        let physics = SelectivePhysics {
+            vetoed: vec!["h1".to_string(), "h2".to_string()],
+        };
+        let providers = PipelineProviders {
+            llm: Some(&llm),
+            physics: Some(&physics),
+            ..PipelineProviders::default()
+        };
+        let out = run_pipeline_with(&input, &PipelineConfig::default(), &providers)
+            .expect("physics rejection must not fail the whole pipeline");
+
+        // rig 仍然产出
+        assert!(
+            out.skeleton.joint_count() > 0,
+            "the rig must still be produced"
+        );
+        assert!(out.compiled.is_some(), "the rig must still be compiled");
+
+        // 全部候选的验证报告都是「失败」（不是「跳过」）
+        assert_eq!(out.validations.len(), 2);
+        assert!(
+            out.validations
+                .iter()
+                .all(|r| r.overall_pass == Some(false)),
+            "every candidate must be recorded as rejected"
+        );
+
+        // 顶层告警必须说明「这个 rig 没有通过物理验证」
+        assert!(
+            out.warnings
+                .iter()
+                .any(|w| w.contains("has not passed physical validation")),
+            "the top-level warning must state the rig failed physics: {:?}",
+            out.warnings
+        );
+
+        // 阶段 9 必须说明「全部候选被否决」
+        let stage9 = out
+            .stage_timeline
+            .iter()
+            .find(|s| s.stage_id == 9)
+            .expect("stage 9 must exist");
+        assert!(
+            stage9
+                .warnings
+                .iter()
+                .any(|w| w.contains("were rejected by physics validation")),
+            "stage 9 must record the blanket veto: {:?}",
+            stage9.warnings
+        );
+    }
+
+    /// EXIT-004 对照：同一组候选，物理**否决** vs 物理**通过**
+    ///
+    /// 「能观察到假设置信度相应降低」的**直接**证据：
+    /// 两次运行只有物理结果不同，最终置信度必须**更低**。
+    ///
+    /// **有牙齿**：若把折扣环节去掉（被否决的候选照旧采用、照旧带原置信度），
+    /// 两次运行的置信度会**相等** ⇒ 本断言立刻失败。
+    #[test]
+    fn test_exit_004_confidence_is_lower_when_physics_rejects() {
+        let input = MeshInput::from_file(fixture("cube.obj")).expect("cube.obj must be present");
+        let cfg = PipelineConfig::default();
+
+        let llm_pass = two_candidate_llm();
+        let physics_pass = SelectivePhysics { vetoed: Vec::new() };
+        let passed = run_pipeline_with(
+            &input,
+            &cfg,
+            &PipelineProviders {
+                llm: Some(&llm_pass),
+                physics: Some(&physics_pass),
+                ..PipelineProviders::default()
+            },
+        )
+        .expect("passing physics must succeed");
+
+        let llm_reject = two_candidate_llm();
+        let physics_reject = SelectivePhysics {
+            vetoed: vec!["h1".to_string(), "h2".to_string()],
+        };
+        let rejected = run_pipeline_with(
+            &input,
+            &cfg,
+            &PipelineProviders {
+                llm: Some(&llm_reject),
+                physics: Some(&physics_reject),
+                ..PipelineProviders::default()
+            },
+        )
+        .expect("rejecting physics must still succeed");
+
+        // ① 被否决那次的最终置信度**更低**
+        assert!(
+            rejected.confidence.confidence < passed.confidence.confidence,
+            "physics rejection must lower the confidence: rejected={} passed={}",
+            rejected.confidence.confidence,
+            passed.confidence.confidence
+        );
+
+        // ② 被否决候选的自报置信度**必须**被折扣（不是只看最终分）
+        let rejected_h1 = rejected
+            .hypotheses
+            .iter()
+            .find(|h| h.id == "h1")
+            .expect("h1 must survive");
+        let passed_h1 = passed
+            .hypotheses
+            .iter()
+            .find(|h| h.id == "h1")
+            .expect("h1 must survive");
+        assert!(
+            rejected_h1.confidence < passed_h1.confidence,
+            "the vetoed hypothesis must lose confidence: rejected={} passed={}",
+            rejected_h1.confidence,
+            passed_h1.confidence
+        );
+
+        // ③ 置信度为 0 的分量**不得**被列进正向证据（那是虚报）
+        assert!(
+            !rejected
+                .confidence
+                .positive_evidence
+                .iter()
+                .any(|e| e.contains("llm self confidence")),
+            "a zero confidence must not be listed as positive evidence: {:?}",
+            rejected.confidence.positive_evidence
         );
     }
 }

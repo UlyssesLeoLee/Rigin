@@ -264,11 +264,17 @@ pub fn compose_explanation(
         negative_evidence.push("no similar pattern retrieved".to_string());
     }
     match inputs.llm_self_confidence {
-        Some(c) => positive_evidence.push(format!(
+        Some(c) if c > f32::EPSILON => positive_evidence.push(format!(
             "llm self confidence {:.4} × {:.2}",
             c.clamp(0.0, 1.0),
             weights.llm
         )),
+        // 分量为 0 ⇒ **不构成**正向证据。
+        //
+        // 物理否决（`UAI-POC-EXIT-004`）会把假设的自报置信度折扣到 0 ——
+        // 此时若仍把「llm self confidence 0.0000」列进**正向证据**，
+        // 等于宣称"有证据支撑"，而它的贡献恰恰是 0：属**虚报**。
+        Some(_) => negative_evidence.push("llm self confidence is zero".to_string()),
         None => negative_evidence.push("llm confidence unavailable".to_string()),
     }
     for flag in &inputs.degraded {
@@ -353,6 +359,40 @@ pub fn rank_hypotheses(hypotheses: &mut [Hypothesis]) {
         ranked.push(h);
     }
     hypotheses.clone_from_slice(&ranked);
+}
+
+/// 物理否决 ⇒ 置信度折扣 ＋ 重排（`UAI-POC-EXIT-004`）
+///
+/// 口径：被物理验证**否决**（`overall_pass == Some(false)`）的假设，
+/// 其自报置信度按**物理得分**折扣 —— `confidence' = confidence × physics_score`，
+/// 随后**重新排名**（[`rank_hypotheses`]）——
+/// 于是「被物理否决的假设 rank 靠后」成为**可观察**的事实，而不只是文档承诺。
+///
+/// | `physics_score` | 含义 | 折扣 |
+/// |---|---|---|
+/// | `1.0` | 物理满分（此路径不会到达：满分即通过） | 不变 |
+/// | `0.0` | 物理完全否决（穿透 ＋ 高拉伸/不稳定） | 归零 |
+/// | `None` | **没有数据**（未验证） | **不折扣** |
+///
+/// 「没做」≠「做失败」：没有验证数据时**不得**折扣 ——
+/// 否则会把「没验证过」读成「验证不通过」，凭空压低一条假设的分。
+///
+/// 返回值：该假设是否被折扣（`false` = 未找到该假设，或没有验证数据）。
+pub fn demote_vetoed_hypothesis(
+    hypotheses: &mut [Hypothesis],
+    vetoed_id: &str,
+    physics_score: Option<f32>,
+) -> bool {
+    let Some(score) = physics_score else {
+        return false;
+    };
+    let Some(idx) = hypotheses.iter().position(|h| h.id == vetoed_id) else {
+        return false;
+    };
+    let factor = score.clamp(0.0, 1.0);
+    hypotheses[idx].confidence = (hypotheses[idx].confidence * factor).clamp(0.0, 1.0);
+    rank_hypotheses(hypotheses);
+    true
 }
 
 /// 导出置信度校准数据（CASE-099）
@@ -628,5 +668,53 @@ mod tests {
             "已实装功能的模块必须自称 implemented: got {:?}",
             crate::confidence::MODULE_STATUS
         );
+    }
+
+    /// EXIT-004：物理否决 ⇒ 置信度按物理得分折扣 ＋ **重排**（rank 靠后）
+    #[test]
+    fn test_demote_vetoed_hypothesis_discounts_and_reorders() {
+        let mut hyps = vec![hypothesis("h1", 0.9, true), hypothesis("h2", 0.4, false)];
+        assert!(demote_vetoed_hypothesis(&mut hyps, "h1", Some(0.0)));
+
+        let h1 = hyps.iter().find(|h| h.id == "h1").expect("h1");
+        let h2 = hyps.iter().find(|h| h.id == "h2").expect("h2");
+        // 被否决者被折扣；其它假设**不受牵连**
+        assert!(
+            (h1.confidence - 0.0).abs() < 1e-6,
+            "the vetoed hypothesis must be discounted, got {}",
+            h1.confidence
+        );
+        assert!(
+            (h2.confidence - 0.4).abs() < 1e-6,
+            "the other hypothesis must stay untouched, got {}",
+            h2.confidence
+        );
+        // rank 靠后
+        assert!(
+            h1.rank.unwrap_or(0) > h2.rank.unwrap_or(u32::MAX),
+            "the vetoed hypothesis must rank behind: h1={:?} h2={:?}",
+            h1.rank,
+            h2.rank
+        );
+    }
+
+    /// 「没做」≠「做失败」：没有验证数据（`physics_score = None`）时**不得**折扣
+    #[test]
+    fn test_demote_vetoed_hypothesis_skips_when_no_score() {
+        let mut hyps = vec![hypothesis("h1", 0.9, true)];
+        assert!(!demote_vetoed_hypothesis(&mut hyps, "h1", None));
+        assert!(
+            (hyps[0].confidence - 0.9).abs() < 1e-6,
+            "without a score there is nothing to discount, got {}",
+            hyps[0].confidence
+        );
+    }
+
+    /// 未知 ID ⇒ 不得误伤任何假设
+    #[test]
+    fn test_demote_vetoed_hypothesis_ignores_unknown_id() {
+        let mut hyps = vec![hypothesis("h1", 0.9, true)];
+        assert!(!demote_vetoed_hypothesis(&mut hyps, "nope", Some(0.0)));
+        assert!((hyps[0].confidence - 0.9).abs() < 1e-6);
     }
 }
