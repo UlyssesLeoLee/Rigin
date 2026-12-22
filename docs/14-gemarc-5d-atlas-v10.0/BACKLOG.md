@@ -50,6 +50,8 @@
 | **B-41** | **生成物 `models/*.json` 是否纳入版本追踪**（第 20 轮）：`G5D10-GOV-001` §5 `generated_policy` 规定「生成された `index.html` / `dist` / `results.json` は**構築産物**とし、**デフォルトで commit しない**／追跡が必要な場合は**明確な公開方針**の下で行う（v10.0 時点は「未実施」）」。本轮产出的 `models/architecture.json`（70,349 B）与 `models/evidence.json`（50,378 B）**均由 `scripts/gen_atlas_architecture.py` 从 HEAD 生成**（确定性已实测：重跑 SHA256 不变），故按默认方针**暂不入库**（`git status` 仍为 `?? docs/14-gemarc-5d-atlas-v10.0/models/`）；入库的只有**生成器与校验器源码**。若要把两个 JSON 纳入追踪，须先给出明确公开方针 | 规格治理 | 生成物的版本追踪方针 | 中 | 二选一：① 明确公开方针（生成物入库 / 只入库脚本并由 CI 重建）；② 维持默认不入库，并在产物契约中登记「以脚本 + 确定性为事实来源」 | 待决策 |
 | **B-42** | **`topology::principal_axes` 的特征向量符号任意**（2026-12-20 第 22 轮，main → dev 合并时实证，见审计 §7.23.5）：`uai-core/src/topology.rs` 用 `SymmetricEigen` 求主轴，**特征向量的符号不确定**（`v` 与 `-v` 等价），下游关节轴方向因此**不可复现**。dev 侧的等价修复（`infer_axis`「符号不确定 → 固定为最大分量为正」，D-43 确定性要求）在 main 侧**无等价物**。本轮**未改代码** —— 符号规范化会翻转关节轴方向并牵动 golden 快照基线（CASE-080），属**需单独取证、单独升版**的变更 → **2026-12-20 第 24 轮已修复并关闭**：单独取证后确认符号口径为「**绝对值最大者，并列取索引最小**」（`uai-core/src/topology.rs` 私有 `normalize_axis_sign`，在按特征值降序排好序之后施加，纯函数、不影响既有输入序无关性），并新增 `test_principal_axes_sign_is_canonical`；**前提更正**：实测该改动**不牵动** CASE-080 golden 基线（golden 走 DSL 查表轴 `default_axis`，`principal_axes` 在该路径 0 命中），真正会变的是 `skeleton_id` 值与 FBX 字节，而现有断言均为相对式、**不红**。详见审计 §7.25.3 | 既存缺陷 | 关节轴方向的可复现性 / golden 基线稳定性 | 中 | 单独取证：确认符号规范化口径（最大分量为正 / 点集质心方向为正）并同步重生成 CASE-080 基线，另立一轮完成 | **已关闭**（2026-12-20 第 24 轮） |
 | **B-43** | **根 `LICENSE` 与 `Cargo.toml` 的授权声明不一致**（2026-12-20 第 23 轮发布 0.2.0 前取证，见审计 §7.24.1）：根 `LICENSE` 实为 **AGPL-3.0**（GNU Affero General Public License v3），而根 `Cargo.toml` 声明 `license = "MIT OR Apache-2.0"` —— **两者不是同一套授权**。`CHANGELOG.md` 早在 0.1.0 段就把它登记为「发布前必须由 license owner 拍板」的 Known issue。**本轮经 owner 裁定维持现状不改**：0.2.0 只发布到 GitHub（tag ＋ push），**未发布到 crates.io** | 规格治理 | crates.io 发布的授权合法性 / 双许可声明 | **高** | 由 license owner 拍板：① 改 `Cargo.toml` 为 `AGPL-3.0-only`（让声明与实际 LICENSE 文件一致）② 换用 MIT OR Apache-2.0 的 LICENSE 文件（**改变授权事实**，须法律判断）③ 维持现状且**不发布到 crates.io** | 待决策 |
+| **B-44** | **EXIT-008 的「真实 Provider」侧未落地**（2026-12-20 第 25 轮取证，见审计 §7.26.4）：`UAI-IT-CASE-037`（LLM Mock→Local-GPT4All）／`UAI-IT-CASE-050`（Physics Mock→Local-Rapier）要求的**真实本地实现不在依赖树内** —— GPT4All / Rapier 引入即**新增外部依赖**（`AGENTS.md` §3 约束 2，须 Ulysses 显式授权）。第 25 轮已把 EXIT-008 的**可执行部分**闭合：域层装配层（`ProviderProfile` ＋ `ProviderRegistry` ＋ `PipelineProviders::from_profile`）＋ 4 端口全换独立实现后**整条流水线产物逐字段相等**（`it_exit_008_pipeline_output_is_identical_under_full_backend_swap`）—— 证明的是「核心只依赖端口 trait、不依赖任何具体实现」；**真实实现本身**仍缺 | 依赖治理 | Provider 切换回归中「真实侧」的覆盖 | 中 | Ulysses 显式授权引入 GPT4All / Rapier（或指定其他可接受的本地真实实现）并落地，随后复跑 IT-037 / IT-050 | 待决策 |
+| **B-45** | **EXIT-008 的 CLI 侧配置入口无处可接**（2026-12-20 第 25 轮取证，见审计 §7.26.4）：`uai-cli` 按 `UAI-API-Reference:67`「只依赖 uai-core」⇒ 仓内**无生产 Provider 实现**可注册（mock 在 `uai-mock-providers`，CLI **不得**依赖）⇒ CLI 侧即使有配置也无后端可绑。第 25 轮已把域层装配层补齐，**库侧**（`uai_core::api::RunStore::submit(&PipelineProviders)`）已可注入切换后的实现；缺的是 **CLI 侧**的 `--provider-profile` 类入口 ＋ 生产 Provider crate | 机制治理 | CLI 侧的 Provider 可配置性 | 中 | 生产 Provider crate 落地后，为 CLI 增加配置入口（读 `ProviderProfile` ＋ 绑定注册表）并复跑 EXIT-008 接口测试 | 待决策 |
 
 ---
 
@@ -64,14 +66,21 @@
 | 待构建 | 1 | B-01 |
 | 待修正 | 0 | —（B-42 于 2026-12-20 第 24 轮关闭；本桶清空） |
 | 待投入 | 2 | B-05、B-26 |
-| 待决策 | 15 | B-10、B-12、B-13、B-19、B-28、B-30、B-31、B-32、B-34、B-35、B-36、B-39、B-40、B-41、B-43 |
+| 待决策 | 17 | B-10、B-12、B-13、B-19、B-28、B-30、B-31、B-32、B-34、B-35、B-36、B-39、B-40、B-41、B-43、B-44、B-45 |
 | 待取证 | 2 | B-29、B-33 |
 | 待取证（远程） | 0 | —（B-17 已关闭；本桶清空） |
 | 待实施 | 1 | B-15 |
 | 待确认 | 2 | B-18、B-20 |
 | 部分关闭 | 5 | B-03、B-07、B-08、B-27、B-38 |
 | **已关闭** | **15** | B-02、B-04、B-06、B-09、B-11、B-14、B-16、B-17、B-21、B-22、B-23、B-24、B-25、B-37、B-42 |
-| **合计** | **43** | B-01 ~ B-43 |
+| **合计** | **45** | B-01 ~ B-45 |
+
+**本轮（2026-12-20 第 25 轮）**：**EXIT-008** —— 「替换为真实 Provider 时核心模块代码不需要修改（仅配置切换）」的**可执行部分**闭合（详见审计 §7.26）。
+域层新增配置档 `ProviderProfile`（`uai-core/src/providers/profile.rs`）＋ 装配契约 `ProviderRegistry`（`uai-core/src/providers/registry.rs`）＋ **唯一**装配入口 `PipelineProviders::from_profile`（`uai-core/src/pipeline.rs`）；基础设施层新增 `BackendRegistry`（`uai-mock-providers/src/registry.rs`，注册 mock 场景 ＋ 真实本地参考实现）。`uai-cli` **未**新增依赖，`Cargo.toml` / `Cargo.lock` **零改动**。
+新增测试 **20 条**：`uai-tests/tests/provider_swap.rs`（**8 条**，IT-026 / 026b / 037 / 050 ＋ 核心不变性 ＋ 错误路径 ＋ 空配置 ＋ 错端口）＋ `uai-tests/tests/mock_contract.rs`（**8 条**，`UAI-MOCK-001` §C.1~§C.3 **逐条**契约断言，断言位置在**消费方**）＋ `uai-core/src/providers/profile.rs`（**4 条**单测）。
+**本轮新增 2 件**：**B-44**（EXIT-008 的真实 Provider 侧：GPT4All / Rapier **不在依赖树内**，引入即新增外部依赖，须显式授权）、**B-45**（EXIT-008 的 CLI 侧配置入口：仓内**无生产 Provider 实现**可注册）—— 均为 **待决策**。
+汇总随之更新：`待决策` 15 → **17**、`合计` 43 → **45**（其余 8 桶**逐格不变**，已用脚本按逐条状态列重算，与汇总表逐格对齐）；「关闭记录」**不变**（仍 **15 行**，ID 集合与「已关闭」桶**逐 ID 一致**）。
+**本轮无关闭**；其余未闭环的设计级缺口（EXIT-002 / EXIT-004 / ST 执行器 / KPI 度量 / 覆盖率 / B-32 ⑤）**逐条登记**在审计 §7.26.4，**未赋予**新判定语。
 
 **本轮（2026-12-20 第 24 轮）**：**商品级品质** —— 以仓库既有硬门禁（`UAI-POC-EXIT-001~008` ＋ `AC-01~08` ＋ ST §12 完了基准 ＋ Quality Plan 阶段-门禁矩阵）为验收口径逐条取证（详见审计 §7.25.1 / §7.25.2），落地 8 项可闭合项（§7.25.3）。
 **B-32** 行更新：**②③④** 已落地（新增 4 条断言测试：请求侧字段 / 六字段形状 / 10 资产规模 / 不阻塞），**⑤** 仍在（变异证据须逐条隔离施加 ＋ 回滚复验），**⑥** 已登记偏离（`UAI-API-005` 有意不实现，需求侧 COULD / Research-V1+），状态仍为 **待决策**。

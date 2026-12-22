@@ -43,7 +43,9 @@ use crate::evidence::{GeometryEvidence, GeometryEvidenceAggregator};
 use crate::hypothesis::{Hypothesis, HypothesisGenerator, HypothesisOrigin};
 use crate::mesh::{Mesh, MeshInput};
 use crate::partition::{PartitionConfig, StructuralPartGraph};
-use crate::providers::{GraphProvider, LlmProvider, PhysicsProvider, VectorProvider};
+use crate::providers::{
+    GraphProvider, LlmProvider, PhysicsProvider, ProviderProfile, ProviderRegistry, VectorProvider,
+};
 use crate::retrieval::{PatternRetriever, SimilarPattern};
 use crate::rig::{export_skeleton, Skeleton};
 use crate::rig_types::DegradedMode;
@@ -114,6 +116,63 @@ impl PipelineProviders<'_> {
     /// 全部端口均未配置
     pub fn empty() -> Self {
         Self::default()
+    }
+}
+
+impl std::fmt::Debug for PipelineProviders<'_> {
+    /// 只打印**各端口是否已绑定**，不打印实现内部状态
+    ///
+    /// 端口是 trait object（无 `Debug`），故不能 `#[derive]`；
+    /// 而"哪个端口没装"正是降级排障时唯一有用的信息。
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PipelineProviders")
+            .field("llm", &self.llm.map(LlmProvider::name))
+            .field("physics", &self.physics.map(PhysicsProvider::name))
+            .field("vector", &self.vector.map(VectorProvider::name))
+            .field("graph", &self.graph.map(GraphProvider::name))
+            .finish()
+    }
+}
+
+impl<'a> PipelineProviders<'a> {
+    /// **按配置档装配端口**（`UAI-POC-EXIT-008`「仅配置切换」的唯一装配入口）
+    ///
+    /// 调用方给出**配置**（[`ProviderProfile`]），本方法把它解析成端口实现；
+    /// 调用方**不接触任何具体 Provider 类型**，核心模块代码因此在
+    /// "换 mock / 换真实实现"之间**完全不变**。
+    ///
+    /// 配置档中某端口为 `None` ⇒ 该端口**不装配**（调用方须处理端口缺失的降级分支）；
+    /// 为 `Some(id)` 而注册表里查不到 ⇒ [`UaiError::ProviderNotFound`]（`UAI-E-3001`），
+    /// **不**静默回退成"端口未配置" —— 后者有降级标记，前者没有，混同会掩盖配置错误。
+    ///
+    /// # Errors
+    /// 配置档引用的后端标识未注册时返回 [`UaiError::ProviderNotFound`]。
+    pub fn from_profile(
+        profile: &ProviderProfile,
+        registry: &'a dyn ProviderRegistry,
+    ) -> Result<Self> {
+        Ok(Self {
+            llm: profile
+                .llm
+                .as_deref()
+                .map(|backend| registry.llm(backend))
+                .transpose()?,
+            physics: profile
+                .physics
+                .as_deref()
+                .map(|backend| registry.physics(backend))
+                .transpose()?,
+            vector: profile
+                .vector
+                .as_deref()
+                .map(|backend| registry.vector(backend))
+                .transpose()?,
+            graph: profile
+                .graph
+                .as_deref()
+                .map(|backend| registry.graph(backend))
+                .transpose()?,
+        })
     }
 }
 

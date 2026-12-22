@@ -9,6 +9,13 @@
 //! 本模块是**域层 (uai-core) 的端口 (port)**，实现在**基础设施层**
 //! (`uai-mock-providers`)。依赖方向为 **外层 → 内层**。
 //!
+//! ## 装配路径（`UAI-POC-EXIT-008`）
+//!
+//! 除 4 个端口 trait 外，本模块另含**装配契约**：
+//! [`profile::ProviderProfile`]（配置：哪个端口绑定哪个后端标识）＋
+//! [`registry::ProviderRegistry`]（按标识取出端口实现）。
+//! 二者共同保证"替换 Provider **只改配置**、核心模块代码不动"。
+//!
 //! ## 与两份设计文档的关系（重要）
 //!
 //! 两份设计文档的抽象层次不同，**并非彼此矛盾**，本实现按层次各取其所长：
@@ -34,9 +41,13 @@
 pub mod graph;
 pub mod llm;
 pub mod physics;
+pub mod profile;
+pub mod registry;
 pub mod vector;
 
 pub use graph::{GraphProvider, SubgraphQuery};
 pub use llm::{DslCandidate, LlmError, LlmProvider};
 pub use physics::{MotionProbe, PhysicsError, PhysicsProvider, RigHypothesis, ValidationMetrics};
+pub use profile::{BackendId, ProviderProfile};
+pub use registry::ProviderRegistry;
 pub use vector::{ScoredRef, VectorProvider};

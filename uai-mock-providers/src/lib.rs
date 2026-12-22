@@ -23,6 +23,7 @@
 pub mod graph;
 pub mod llm;
 pub mod physics;
+pub mod registry;
 pub mod vector;
 
 use std::collections::BTreeMap;
@@ -33,6 +34,9 @@ use uai_core::error::UaiError;
 pub use graph::{MockGraphStore, PetgraphGraphProvider};
 pub use llm::MockLlmProvider;
 pub use physics::MockPhysicsProvider;
+pub use registry::{
+    mock_backend_id, BackendRegistry, MockPort, BACKEND_LOCAL_GRAPH, BACKEND_LOCAL_VECTOR,
+};
 pub use vector::{InMemoryVectorProvider, MockVectorStore};
 
 /// 仓库内 YAML 场景资产（**测试资产**，供跨 crate 集成测试引用）

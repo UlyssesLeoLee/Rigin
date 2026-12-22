@@ -2185,4 +2185,153 @@ A 轮命中 `uai_core-0bd87ccafb71f133.exe`，B 轮命中 `integration_test-702b
 - `CHANGELOG.md`：**未改动** —— 本轮为**未发布**的 `dev` 侧改动，
   `[Unreleased]` 段将在进入发布轮次时统一整理（沿用「只写 `git log` 可实证的内容」规则）。
 
+### 7.26 第 25 轮（2026-12-20）：EXIT-008 —— Provider「仅配置切换」装配层 ＋ 接口测试 ＋ Mock 契约一致性
+
+#### 7.26.1 本轮口径（取仓库既有成文标准，不自造定义）
+
+`UAI-POC-EXIT-008`（`docs/04-poc-plan/05-exit-criteria.md:21`）原文：
+
+> 全部 Mock Provider 严格实现 `UAI-MOCK-001` 定义的契约，替换为真实 Provider 时核心模块代码不需要修改（仅配置切换）｜**架构评审 + 接口测试**
+
+配套成文标准：
+
+| 来源 | 条款 | 本轮对应 |
+|---|---|---|
+| `docs/08-it-test-design/UAI-Integration-Test-Design.md` | `UAI-IT-CASE-026` Vector Mock↔Real-Local | 用例 `it_026_*` / `it_026b_*` |
+| 同上 | `UAI-IT-CASE-037` LLM Mock→Local | 用例 `it_037_*` |
+| 同上 | `UAI-IT-CASE-050` Physics Mock↔Local | 用例 `it_050_*` |
+| 同上 §0.4 用語集 | 「Provider 切换 (Provider Swap) = 同集成点切换 Mock/Real Provider，**调用方代码无修改**」 | 每个用例只有**一个**调用方函数，两轮之间**只换 `ProviderProfile`** |
+| `docs/06-mock-testing/UAI-Mock-Test-Project-Design.md` §C.1~§C.3 | 4 个 mock 的字段级配置 ＋ 处理契约 | `mock_contract.rs` **逐条**断言 |
+| `UAI-NFR-EXT-001` | 架构不变性 | 用例 `it_exit_008_pipeline_output_is_identical_under_full_backend_swap` |
+
+**EXIT-008 的两部分口径**：① **契约一致性**（全部 mock 严格实现 §C.1~§C.3）；
+② **架构不变性**（替换 Provider **只改配置**，核心模块代码不动）。
+
+#### 7.26.2 上轮根因与本轮处置
+
+第 24 轮 §7.25.4 记 EXIT-008 为**机制级**缺口，根因三条：
+① `uai-core` 内无 provider 工厂/配置代码；② `uai-cli/src/main.rs:303` 固定 `PipelineProviders::default()`；
+③ `IT-CASE-026/037/050` 只存在于设计文档，无实现。
+
+本轮处置 —— 在**正确的层上**补齐「配置形态 ＋ 装配入口 ＋ 切换回归」三件：
+
+| 处置 | 位置 | 说明 |
+|---|---|---|
+| 配置形态 | `uai-core/src/providers/profile.rs`（新） | `ProviderProfile`：4 端口各一个**不透明后端标识**（`BackendId`）；serde `deny_unknown_fields`（拼错的键必须报错 —— 否则"本想切换"的配置会退化成"什么都没切换"且看起来完全正常） |
+| 装配契约 | `uai-core/src/providers/registry.rs`（新） | `ProviderRegistry` trait：**分端口**查询 ⇒ "标识注册在错误端口下"成为**可检出**错误（`UAI-E-3001`），而不是悄悄生效 |
+| 装配入口 | `uai-core/src/pipeline.rs` `PipelineProviders::from_profile`（新） | **唯一**装配路径；调用方只给配置，不接触任何具体 Provider 类型 |
+| 实现注册 | `uai-mock-providers/src/registry.rs`（新） | `BackendRegistry`：mock 场景（`mock:<端口>/<场景>`，端口归属由场景的预置字段**推导**）＋ 真实本地参考实现（`local:vector` / `local:graph`） |
+| 切换回归 | `uai-tests/tests/provider_swap.rs`（新，**8 条**） | IT-026 / 026b / 037 / 050 ＋ 核心不变性 ＋ 错误路径 ＋ 空配置 ＋ 错端口 |
+| 契约一致性 | `uai-tests/tests/mock_contract.rs`（新，**8 条**） | `UAI-MOCK-001` §C.1~§C.3 **逐条**断言（断言位置在**消费方** `uai-tests`，不在 mock 实现内部 —— 契约是对使用者的承诺） |
+
+**分层未破**：域层（`uai-core`）只加**配置数据**与**装配契约**，**不含任何具体实现**；
+基础设施层（`uai-mock-providers`）注册实现；依赖方向仍是**外层 → 内层**。
+`uai-cli` **未**新增对 `uai-mock-providers` 的依赖（`UAI-API-Reference:67`「uai-cli 只依赖 uai-core」不变），
+`Cargo.toml` 与 `Cargo.lock` **零改动**。
+
+#### 7.26.3 本轮落地项（逐条附位置 ＋ 用例名）
+
+| # | 落地项 | 位置 | 可执行证据 |
+|---|---|---|---|
+| 1 | 配置档（域层） | `uai-core/src/providers/profile.rs` | 4 条单测：空档无后端 / 端口顺序固定 / 未知键报错 / JSON 往返 |
+| 2 | 装配契约（域层） | `uai-core/src/providers/registry.rs` | 被 `provider_swap.rs` 全部用例使用 |
+| 3 | 装配入口 | `uai-core/src/pipeline.rs` `PipelineProviders::from_profile` | `it_exit_008_*` 4 条用例 |
+| 4 | 溯源可观测 | `uai-core/src/pipeline.rs` `Debug for PipelineProviders`、`uai-mock-providers/src/registry.rs` `Debug for BackendRegistry` | 只打印"哪个端口绑了谁"，不打印实现内部状态 |
+| 5 | 实现注册（基础设施层） | `uai-mock-providers/src/registry.rs` `BackendRegistry` | `contract_registry_*` 2 条 ＋ `it_exit_008_*` 2 条 |
+| 6 | 切换回归（接口测试） | `uai-tests/tests/provider_swap.rs` | **8 passed / 0 failed** |
+| 7 | 契约一致性（契约测试） | `uai-tests/tests/mock_contract.rs` | **8 passed / 0 failed** |
+
+**关键断言（核心不变性）**：`it_exit_008_pipeline_output_is_identical_under_full_backend_swap` ——
+四个端口**全部**换成与 mock 无继承关系的独立实现（返回**相同数据**）后，
+整条流水线的产物在归一化**溯源字段** `ValidationReport.provider` 后**逐字段相等**。
+该字段记录的是**执行验证的实现名**（`physics.name()`），换实现必然不同 ——
+那正是溯源该有的行为；用例把它**单独断言**（两次实现名确实不同 ⇒ 切换真的生效），
+再归一化后比较其余全部字段。
+
+**两处必须记下的实现事实**（都是实测踩出来的，非设计偏好）：
+
+1. `InMemoryVectorProvider::query` 会**过滤维度不匹配**的条目（`v.len() == vector.len()`）。
+   证据向量是 `EVIDENCE_DIM = 50` 维 ⇒ 本地语料若不是 50 维，真实实现会返回**空候选**，
+   检索链路在阶段 1 就短路 —— 那不是"切换失败"，是语料根本没被用上。
+   故 `register_local_reference_impls` 的语料维度**锁定为 `EVIDENCE_DIM`**。
+2. 真实实现与 mock 的**候选排序**可以不同（mock 按预置分、local 按真实 L2 距离）。
+   故"结构一致"断言按**引用集合**（排序后）比较，排序不变量**各自单独**断言。
+
+#### 7.26.4 未闭环项（本轮**未**赋予新判定语）
+
+| 缺口 | 性质 | 根因（实测） | 为何本轮不做 |
+|---|---|---|---|
+| **EXIT-008 的真实 Provider 侧** | 依赖级 | `UAI-IT-CASE-037` / `050` 要求的 Local-GPT4All / Local-Rapier **不在依赖树内**；引入即**新增外部依赖**（`AGENTS.md` §3 约束 2，须 Ulysses 显式授权）。本轮以**独立实现**承担"核心只依赖端口 trait、不依赖任何具体类型"这一**可执行部分** | 需显式授权 ⇒ 登记 **B-44** |
+| **EXIT-008 的 CLI 侧入口** | 机制级 | `uai-cli` 按 `UAI-API-Reference:67` 只依赖 `uai-core`；仓内**无生产 Provider 实现**（mock 在 `uai-mock-providers`，CLI 不得依赖）⇒ CLI 侧**无后端可注册**，配置入口在 CLI 无处可接。库侧（`uai_core::api::RunStore::submit(&PipelineProviders)`）已可注入切换后的实现 | 待生产 Provider crate 落地 ⇒ 登记 **B-45** |
+| **EXIT-002** | 设计级 | 同 §7.25.4（关节轴取全局主轴 ⇒ 局部性丢失；反例夹具不存在） | 本轮未动 |
+| **EXIT-004** | 设计级 | 同 §7.25.4（排序在物理验证之前；只验 `is_primary`；物理后无重排入口） | 须**语义拍板**（"物理失败仍产出 rig"是否改），本轮未动 |
+| **AC-01~08** 端到端验收 / ST 执行器 | 体系级 | 同 §7.25.4（仓库无 ST 执行器） | 需新建执行器；AC-04 依赖 EXIT-004 先成立 |
+| **KPI 基线 / 度量采集 / 兼容矩阵 ≥80% / 性能 SLA** | 标准侧亦待决 | 同 §7.25.4（阈值本身未定，对应 **B-12**） | 属新功能 ＋ 标准待决 |
+| **B-32 ⑤** 变异证据 | 过程级 | CASE-121/122/123/124/128 仍无变异证据 | 须逐条隔离施加 ＋ 回滚复验 ＋ 每条跑全门禁，耗时高 |
+| **覆盖率** | 工具缺位 | `cargo-tarpaulin` 未安装、无 `tarpaulin.toml`、CI 无覆盖率 job | 安装需联网编译并新增本机工具面 |
+
+#### 7.26.5 门禁实证（本轮）
+
+执行环境：`HEAD = 828da64`（lane 分支 `agent/quality-r2`，`dirty_entries = 11`），
+rustc **1.98.0**，`RUSTFLAGS="-D warnings"`，`-j 1`，私有 `CARGO_TARGET_DIR`
+（`E:\DevCache\cargo\target-rigin-q5`），执行器 `scripts/run_ci_gates.ps1`：
+
+| 门禁 | 命令 | 退出码 | 耗时 | 判定 |
+|---|---|---|---|---|
+| ① fmt | `cargo fmt --all -- --check` | **0** | 1.1 s | ✅ 通过 |
+| ② clippy | `cargo clippy --all-targets --all-features -j 1 -- -D warnings` | **0** | 1.4 s | ✅ 通过（0 warn） |
+| ③ test | `cargo test --all-features --no-fail-fast -j 1` | **0** | 53.1 s | ✅ 通过（**383 passed / 0 failed / 0 ignored**） |
+| ④ doc | `cargo test --doc -j 1` | **0** | 4.0 s | ✅ 通过 |
+| ⑤ release | `cargo build --release --workspace -j 1` | **0** | 76.0 s | ✅ 通过 |
+
+**③ test 的逐测试二进制实测计数**（同一 HEAD、同一 target 目录，单独重跑抓取 `test result:` 行）：
+
+| 测试二进制 | 用例数 | 较第 24 轮（363） |
+|---|---|---|
+| `uai-cli` 单元测试 | 8 | ±0 |
+| `uai-tests/api_cli_integration.rs` | 19 | ±0 |
+| `uai-tests/cli_integration.rs` | 10 | ±0 |
+| `uai-core` 库单元测试 | **270** | **+4**（`profile.rs` 的 4 条单测） |
+| `uai-mock-providers` 库单元测试 | 22 | ±0 |
+| `uai-tests/integration_test.rs` | 29 | ±0 |
+| `uai-tests/pipeline_integration.rs` | 9 | ±0 |
+| **`uai-tests/mock_contract.rs`（新）** | **8** | **+8**（`UAI-MOCK-001` §C.1~§C.3 逐条契约） |
+| **`uai-tests/provider_swap.rs`（新）** | **8** | **+8**（IT-026/026b/037/050 ＋ 核心不变性 ＋ 错误路径） |
+| **合计** | **383** | **+20** |
+| doc-tests `uai_core` | 1 | ±0 |
+
+**本轮门禁的修复过程（3 轮，各自独立）**：
+
+| 轮次 | 失败项 | 处置 |
+|---|---|---|
+| 第 1 轮 | ① fmt（`rustfmt` 折行 2 处）＋ ② clippy（`clippy::redundant_closure_for_method_calls` × 4 @ `pipeline.rs` 的 `Debug` 实现） | 改用方法引用 `LlmProvider::name` 等 ⇒ `cargo fmt --all` |
+| 第 2 轮 | ② clippy（`redundant_closure_for_method_calls` × 4 @ `uai-mock-providers/src/registry.rs` 的 `AsRef::as_ref`；`clippy::float_cmp` × 8 ＋ `doc_markdown` × 1 ＋ `default_trait_access` × 1 @ `mock_contract.rs`；`doc_markdown` × 1 ＋ `let...else` × 1 @ `provider_swap.rs`） | 浮点相等断言改**容差比较**（1e-6，对 `[0,1]` 分值不削弱断言强度）＋ 文档标识符补反引号 ＋ `SubgraphQuery::default()` ＋ `let...else` ⇒ **clippy 0 warn** |
+| 第 3 轮 | **无** | **5 / 5 全绿** |
+
+> **口径备注**：本轮 `cargo fmt` 与 `cargo clippy` 的修正均为**机械性**（格式 ＋ lint），
+> **未触碰任何断言语义** —— 浮点相等改容差比较是**唯一**触及断言的改动，
+> 容差 1e-6 相对 `[0,1]` 分值区间不构成实质放宽（且预置值来自 YAML 字面量，
+> 解析值与字面量本就逐位相同）。
+
+#### 7.26.6 文档同步
+
+- `BACKLOG.md`：**新增 2 件** —— **B-44**（EXIT-008 的真实 Provider 侧：`GPT4All` / `Rapier`
+  不在依赖树内，引入即新增外部依赖，须显式授权）、**B-45**（EXIT-008 的 CLI 侧配置入口：
+  仓内**无生产 Provider 实现**可注册），均为 **待决策**；
+  汇总随之更新：`待决策` 15 → **17**、`合计` 43 → **45**（其余 8 桶**逐格不变**，
+  已用脚本按逐条状态列重算，与汇总表逐格对齐）；「关闭记录」**不变**
+  （仍 **15 行**，ID 集合与「已关闭」桶**逐 ID 一致** —— 本轮**无关闭**）。
+- `ADVERSARIAL_AUDIT.md`：本节（§7.26，含 §7.26.1~§7.26.6）。
+- `G5D10-SRC-001`（来源台账）：v10.7 → **v10.8**，§0.1 改訂履歴追加 1 行；
+  §2.2.3 **无行需同步**（本轮仅台账自身升版 —— `BACKLOG.md` / `ADVERSARIAL_AUDIT.md`
+  均维持 v10.0，按第 21 / 22 / 23 / 24 轮先例，自身行不回改）。
+- `docs/04-poc-plan/05-exit-criteria.md`：**未改动** —— 该文件是 `UAI-POC-001 §5` 的**原文**，
+  本轮只提供证据，**不改写规格原文**（判定与证据统一落在本审计）。
+- `docs/02-basic-design/17-traceability-matrix.md`：**未改动** —— EXIT-008 不是 §17.1 的
+  設計 ID 行（该表键为 `FUNC` / `ERR` / `API` / `DATA` 四族），无对应行可注记。
+- `17-traceability-matrix.md` §17.1.2 变异统计**不变**（**52 条 ＝ 有牙齿 48 ／ 空转 4**）——
+  本轮**未**新增变异证据（B-32 ⑤ 仍在，见 §7.26.4）。
+- `CHANGELOG.md`：**未改动** —— 本轮为**未发布**的 `dev` 侧改动。
+
+
 
