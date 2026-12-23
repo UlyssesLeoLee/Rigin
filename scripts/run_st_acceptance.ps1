@@ -149,11 +149,32 @@ try {
     }
     else {
         $results = @()
+        # ⚠️ **聚合必须幂等**（2026-12-23 第 30 轮修正）：
+        # ① 上一轮**自己产出的聚合文件** `st-report.json` 就落在同一目录里，而
+        #    Windows 上 `Get-ChildItem -Filter 'ST-*.json'` **大小写不敏感**
+        #    ⇒ `st-report.json` 会被匹配上 ⇒ 被当成第 9 个「场景」⇒
+        #    `scenario_total` = 9、`acceptance_pass_rate` 由 5/8 = **0.625**
+        #    变成 5/9 = **0.5556** —— **KPI 指标被静默污染**。
+        # ② 只按文件名排除不够（任何同名/同前缀的产物都会重演）⇒ 追加
+        #    **内容校验**：必须有非空 `scenario_id` ＋ 合法 `verdict`。
         Get-ChildItem -Path $reportDir -Filter 'ST-*.json' -File |
-            Where-Object { $_.Name -notlike '*-metrics.json' } |
+            Where-Object {
+                $_.Name -notlike '*-metrics.json' -and
+                $_.Name -notlike 'st-report*'
+            } |
             ForEach-Object {
                 try {
-                    $results += (Get-Content -LiteralPath $_.FullName -Raw -Encoding UTF8 | ConvertFrom-Json)
+                    $rec = Get-Content -LiteralPath $_.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+                    $hasId = $rec.PSObject.Properties.Name -contains 'scenario_id'
+                    $hasVerdict = $rec.PSObject.Properties.Name -contains 'verdict'
+                    if ($hasId -and $hasVerdict -and
+                        -not [string]::IsNullOrWhiteSpace($rec.scenario_id) -and
+                        $rec.verdict -in @('pass', 'partial', 'fail')) {
+                        $results += $rec
+                    }
+                    else {
+                        Write-Host "跳过非场景分片: $($_.Name)" -ForegroundColor Yellow
+                    }
                 }
                 catch {
                     Write-Host "分片解析失败: $($_.FullName)" -ForegroundColor Yellow
@@ -168,6 +189,13 @@ try {
     $partial = @($results | Where-Object { $_.verdict -eq 'partial' }).Count
     $failed = @($results | Where-Object { $_.verdict -eq 'fail' }).Count
     $rate = if ($total -gt 0) { [math]::Round($passed / $total, 4) } else { 0.0 }
+
+    # 幂等性自检：场景数必须等于**互异** `scenario_id` 数（否则有重复分片）
+    $distinctIds = @($results | ForEach-Object { $_.scenario_id } | Sort-Object -Unique)
+    if ($distinctIds.Count -ne $total) {
+        Write-Host "场景数($total)与互异 scenario_id 数($($distinctIds.Count))不一致 —— 存在重复分片" -ForegroundColor Red
+        exit 1
+    }
 
     $latencies = @($results | Where-Object { $null -ne $_.elapsed_ms } | ForEach-Object { [double]$_.elapsed_ms } | Sort-Object)
     $p50 = if ($latencies.Count -gt 0) { $latencies[[math]::Floor($latencies.Count * 0.5)] } else { 0.0 }
