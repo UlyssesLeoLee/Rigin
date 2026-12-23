@@ -1,6 +1,6 @@
 # §00-1. 出典台帳 (Source and Revision Ledger)
 
-> 📄 **文档 ID**: `G5D10-SRC-001` ｜ **版本**: v10.12 ｜ **作成日**: 2026-10-22（v10.0）／ 最終改訂 2026-12-23 ｜ **作者**: Mavis
+> 📄 **文档 ID**: `G5D10-SRC-001` ｜ **版本**: v10.13 ｜ **作成日**: 2026-10-22（v10.0）／ 最終改訂 2026-12-23 ｜ **作者**: Mavis
 > 📑 **所属**: Universal GemArc 5D Design Atlas v10.0 设计资料集
 > ⬅️ [README](../README.md) ｜ ➡️ [0D 存在性判定](0D-Existence-Assessment.md)
 
@@ -23,6 +23,8 @@
 | v10.10 | 2026-12-22 | 第 27 轮：**EXIT-002**（审计 §7.28）。「至少 1 个『高 Bottleneck 但非关节』反例资产，其最终 Confidence 明显低于真实关节案例」闭合 —— 关节置信度由「瓶颈强度」改为**瓶颈证据 × 关节性证据**的联合判定（`UAI-FR-TOP-006` ★强约束）：新增节点属性 `GraphNode::crease_angle`（相邻面法向最大夹角＝**折角**，角度量纲、不随网格尺度变化）＋ `JointEvidence { bottleneck_score, articulation_score, confidence }`；关节性证据为 0 ⇒ 置信度恒为 0 **且该节点不进入候选集**；关节轴改**局部** 2-环邻域 PCA（§4.11；旧链取全局主轴 ⇒ 多关节/局部转向结构无意义）；规则驱动假设置信度由**硬编码 0.5** 改为「所引用关节候选的最大联合置信度」；`rule_evidence` 口径改为「规则解释覆盖率 × 规则侧支撑强度」。新增反例资产对：FIX-004 哑铃（既有）＋ **FIX-005 铰接双段**（新增，`counterexamples/FIX-005_hinged_two_segment.obj`，176 顶点 / 320 三角形；PowerShell 确定性生成器，重跑 SHA256 一致；**绕序自洽 0 缺陷**）＋ `fixtures.toml` 成对登记。**本轮的两处判据方案被实测证伪并如实登记**（邻域两半质心夹角：光滑闭壳上 77° 噪声主导；邻域非贯通度：光滑曲面上饱和 ⇒ 反例仍拿 0.649 / 正例 0.750，差值仅 0.10 < 0.3）。**语义变更 5 处**（含 §4.5 的 `min_degree` 改为自适应下限 `min(4, 图的中位结构度数)`、§4.5 未定义的「位置分量」自行定义为局部收缩率、5 处既有断言的口径调整）逐条说明见审计 §7.28.5，**规格原文未改写**。**未闭合部分**（折角判据不识别平滑分叉 ⇒ 分支型关节漏检；锐边一律成候选 ⇒ Grammar/Motion/Physics 侧证据仍缺；§4.5 两阈值在表面网格图上的口径对齐属规格变更）登记为 **B-47 / B-48 / B-49**（待决策，见审计 §7.28.6）。**§2.2.3 は同期対象なし**（本轮で版本が上がったのは本台账のみ —— `BACKLOG.md` 与 `ADVERSARIAL_AUDIT.md` 均维持版本 v10.0，自身行不回改）。**他行は第 17 轮の走査結果のまま**（再走査はしていない／遡及改変しない） | Mavis |
 | v10.11 | 2026-12-23 | 第 28 轮：**ST 验收执行器**（审计 §7.29）。`AC-01~08` 从**设计覆盖**变为**可执行 ＋ 有回归护栏**：新增 `uai-tests/tests/st_acceptance.rs`（**8 条场景**；命名遵循 `UAI-ST-001` §5.5 的 `st_<scenario>_<variant>_<expected>`，场景编号 `ST-AC-01~08`（§14.1），隔离按 §5.6）⇒ 实测 **8 passed / 0 failed**；配套 `scripts/run_st_acceptance.ps1`（**PowerShell** 形态的 `st_runner`，§13；**本机无 Python** ⇒ 规格示例的 `.py` 形态不可复跑）产出 `reports/st/st-report.{json,md}`，`acceptance_pass_rate` = **0.625**（8 场景：pass **5** ／ partial **3** ／ fail **0**）。**输出面补齐（`AC-03` 的核心阻断）**：`PipelineOutput` 此前**无** `joint_candidates` 字段 ⇒ 关节候选（含第 27 轮的联合置信度与联合证据）在**任何输出面**都不可见 ⇒ 本轮新增 `PipelineOutput::joint_candidates` ＋ `StatusResponse::joint_candidates`，并把 `HypothesisSummary` 丢弃的 `source_rule_refs` 补回输出契约。**取证**：两个**只读**探查子代理逐问给出 `文件:行号` 依据（**未运行 cargo**），结论经本轮实测复核并**修正 2 处表述**（①「`validations` 逐候选一条」⇒ 实为「**被验证的**候选一条」，候选循环在首个通过处即采用并返回；②「每个假设都有 `source_rule_refs`」⇒ 实为**只对规则驱动假设**非空）。**未闭合部分**（`AC-01` 的 `FIX-003` 资产与「类别」概念、`AC-04` 主判据不可判定、`AC-07` 的 Experience Graph 写入路径与判据冲突、`AC-05` 的 CLI 查询入口、ST 的 CI job 与 UC-01~09、`StageRecord` 的 per-stage 产出、接口契约文档同步、验证报告口径的场景依赖）登记为 **B-50 ~ B-58**（**9 件**，均**待决策**，见审计 §7.29.4）。**§2.2.3 は同期対象なし**（本轮で版本が上がったのは本台账のみ —— `BACKLOG.md` と `ADVERSARIAL_AUDIT.md` 均维持版本 v10.0，自身行不回改）。**他行は第 17 轮の走査結果のまま**（再走査はしていない／遡及改変しない） | Mavis |
 | v10.12 | 2026-12-23 | 第 29 轮：**0.3.0 发布准备**（审计 §7.30）。版本号 0.2.0 → **0.3.0**：根 `[workspace.package] version` ＋ **4 处**成员间 path 依赖的 `version` 字面量同步（`uai-cli`→`uai-core` / `uai-mock-providers`→`uai-core` / `uai-tests`→`uai-core` ＋ `uai-mock-providers`），`Cargo.lock` **仅 4 个成员条目**联动（实测 `cargo update --workspace --offline` 输出 `Locking 4 packages` ＋ `53 unchanged dependencies` ⇒ **53 个第三方依赖零变动**）。`CHANGELOG.md` 的 `[Unreleased]` 段改写为 `[0.3.0] - 2026-12-23` 并新建空的 `[Unreleased]`（`[0.2.0]` 段的旧 Known issues **不溯及改写**）。**事实校正（HEAD 对照，不溯及改写）**：`README.md` 的「当前实现状态」节整体停留在基线 `d31549e`（2026-10-02：管线空壳 / 64 项测试 / CI 3 job 红 / 5 crate），与 HEAD `588af34` 的实况**全面背离** ⇒ 本轮以现状重写（15 行「已经能用」＋ 8 行「还不存在」，逐行带测试名 / `file:line` 实证），原基线表**保留在折叠块内不删改**；`AGENTS.md` 同步补正（§1 版本号与「背离已消解」、§2.4 本机无 Python、§6 文档地图 **15 个子目录 / 272 份 md**）。**授权边界**：发版前的问卷**60 秒超时自动选中**「现在就发 0.3.0」⇒ 自动选择**不得**触发公开不可逆动作 ⇒ 本轮只执行**本地可回退**步骤（升版 / CHANGELOG / 合并 `dev`→`main` / annotated tag `v0.3.0`），**`push origin main` 与 `push origin v0.3.0` 未执行**（见审计 §7.30.5）；**crates.io 不发布**（需 registry token ＋ **B-43** license 未对齐，经 owner 裁定维持现状）、**license 不动**。**§2.2.3 は同期対象なし**（本轮で版本が上がったのは本台账のみ —— `BACKLOG.md` 与 `ADVERSARIAL_AUDIT.md` 均维持版本 v10.0，自身行不回改）。**他行は第 17 轮の走査結果のまま**（再走査はしていない／遡及改変しない） | Mavis |
+
+| v10.13 | 2026-12-23 | 第 30 轮：**`AC-05` 的 CLI 查询入口 ＋ ST 接入 CI 独立 job**（审计 §7.31）。**§2.1 に HEAD 対照注記を 1 ブロック追記** —— `ci.yml` に**第 7 個目の job `system-test`**（ST fast `AC-01~08` ＋ `reports/st/` artifact、`upload-artifact@v4` / `if-no-files-found: error`、実行は `scripts/run_st_acceptance.ps1` の **PowerShell 等価物**）が追加された（commit `1836ae4`）ことを登記。**行値は書き換えていない**（3 job 値・6 job 値とも旧注記のまま）。**既知の重複**（`test` job の `cargo test --all-features` は既に `st_acceptance` の 8 ケースを含む）と **B-34 の残項目が依然未closed** であることも併記。**CLI 側**：新子命令 `uai-cli corrections`（CLI 第 10 個、`--kind` / `--accepted` / `--rejected` / `--target-id` / `--id` の 5 種フィルタ、**Provider 依存ゼロ**）の実装により `AC-05` の「可查询」がプロセス内 API のみでなく**製品 CLI** 上で成立するようになった（**B-54** 閉鎖）。**未閉合部分**（UC-01~09 happy path シナリオ：UC-07 は仕様が `scenario-v1+` と §13 の口径が衝突、UC-06 は `PatternGraph::mine*` の生産呼び出し者が 0 ＝実行不能／**B-55** のカバレッジ-job 部分／`CorrectionTarget::Region` が製品経路で到達不能＝**B-60**）は**新登記のみ**（判定語は付与していない）。**§2.2.3 は同期対象なし**（本輪で版本が上がったのは本台账のみ —— `BACKLOG.md` と `ADVERSARIAL_AUDIT.md` はいずれも版本 v10.0 のまま。自身行は書き戻さない）。**他行は第 17 輪の走査結果のまま**（再走査はしていない／遡及改変しない） | Mavis |
 
 ## 0.2 承認体系
 
@@ -136,6 +138,18 @@ v10 が要求する取得項目について、**実際に採れたか**だけを
 > 出典：`ci.yml` / `release.yml` の HEAD 実読（B-34 の残項目は**依然として未closed**）。
 > 本注記は**新登記**であり、上表の旧値（3 job / `main` のみ / release workflow 不在）は
 > **書き換えていない**（遡及改変しない）。
+
+> 📌 **HEAD 対照注記（2026-12-23 第 30 輪実測、行値は書き換えない）**
+>
+> `ci.yml` に **第 7 個目の job `system-test`** が追加された（commit `1836ae4`、
+> 監査 §7.31.5）。上表の旧値と第 23 輪の 6 job 値も**書き換えていない**。
+>
+> | 項目 | HEAD 実測（2026-12-23、第 30 輪） |
+> |---|---|
+> | job 数 | **7**（`lint` / `test` / **`system-test`** / `docs` / `msrv` / `windows` / `build`） |
+> | 新規 job `system-test` | **ST fast（`AC-01~08`）** ＋ `reports/st/` artifact（`actions/upload-artifact@v4`、`if-no-files-found: error`）；実行は `pwsh -File scripts/run_st_acceptance.ps1 -RepoRoot . -TargetDir "${{ github.workspace }}/target" -Jobs 0`。`UAI-ST-001` §13 が要求する「PR 推送 ⇒ ST fast 阻止 merge」の**RSpec 例の `.py` 形態は本倉では再現不可**（本機 Python なし ⇒ `scripts/*.py` 15 個が実行不能）⇒ **PowerShell 等価物**で代替（逸脱は監査 §7.29 に登記済み） |
+> | 既知の重複 | `test` job の `cargo test --all-features` は既に `st_acceptance` の **8 ケース**を含む ⇒ `system-test` と **実行が重複**。`system-test` の価値は ① `reports/st/` artifact の生成 ② ST 失敗時に job 名が直接 ST を指すこと（§13 の「阻止 merge」を job 状態で判定可能にする） |
+> | B-34 の残項目 | `--locked` 不在／依存脆弱性スキャン不在／`timeout-minutes` 未設定／release workflow は §2.1 第 23 輪注記のとおり `v*` tag 触発で**存在** ⇒ いずれも**依然として未closed**（本輪で変更なし） |
 
 ## 2.2 文書バージョン台帳（`docs/` 全量走査、2026-12-19 実測）
 

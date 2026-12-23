@@ -3227,24 +3227,267 @@ git -C D:\Rigin push origin v0.3.0
 **同样未执行**（按既有裁定）：**crates.io 发布**（需 registry token ＋ **B-43** 的
 license 未对齐）、**license 处置**（维持现状）。
 
-#### 7.30.6 文档同步
+### 7.31 第 30 轮（2026-12-23）：`AC-05` 的 CLI 查询入口 ＋ ST 接入 CI 独立 job
 
-- `Cargo.toml`（根 ＋ 3 个成员 crate）：`version` 0.2.0 → **0.3.0**（含 **4 处** path 依赖字面量）。
-- `Cargo.lock`：**仅 4 个成员条目** `version` 联动（**53 个第三方依赖零变动**）。
-- `CHANGELOG.md`：`[Unreleased]` 段按仓库既有规则改写为 **`[0.3.0] - 2026-12-23`**，
-  新建空的 `[Unreleased]`；`[0.2.0]` 段的旧 Known issues **不溯及改写**。
-- `README.md`：见 §7.30.3。
-- `AGENTS.md`：见 §7.30.3（**HEAD 对照更新**，非审计台账）。
-- `BACKLOG.md`：**新增 1 件**（**B-59**：`Cargo.lock` 中的 4 个第三方包在 crates.io **已被 yanked**
-  —— 打包实测输出 4 条 warning，**打包本身仍 exit 0**）；**无关闭**；「关闭记录」**不变**
-  （仍 **15 行**，与「已关闭」桶 ID 集合逐 ID 一致）。汇总随之更新：`待决策` 30 → **31**、
-  `合计` 58 → **59**（其余 8 桶**逐格不变**，已用脚本按逐条状态列重算并与汇总表逐格对齐）。
-  **B-43** 追加 HEAD 对照注记（0.3.0 同样不发布到 crates.io）。
-- `scripts/run_ci_gates.ps1`：**已修改** —— 子进程输出捕获由「PowerShell 变量」改为
-  **文件重定向**（原写法会让 cargo **死锁**，见 §7.30.2），并新增 `-LogDir` 参数
-  （每道门禁的完整输出落盘取证）。
-- `ADVERSARIAL_AUDIT.md`：本节（§7.30）。
-- `G5D10-SRC-001`（来源台账）：v10.11 → **v10.12**，§0.1 改訂履歴追加 1 行。
-- 规格原文（`docs/04-poc-plan/05-exit-criteria.md`、`docs/09-st-test-design/*`、
-  `docs/03-detailed-design/*`、`docs/06-mock-testing/*` 等）：**未改动**。
+#### 7.31.1 本轮口径与范围
+
+**本轮目标**：把第 28~29 轮登记在 BACKLOG 里、且**不需要用户决策**的两个缺口落地：
+① **B-54**（`AC-05` 的「可在 Experience Graph 中查询到」无 CLI 入口）⇒ **完全闭合**；
+② **B-55** 的「独立 `system-test` job ＋ `reports/st/` artifact」两半 ⇒ **部分闭合**。
+
+**明确不在本轮范围**（各有独立阻塞项，如实登记而非硬做）：
+
+| 不做的事 | 原因 |
+|---|---|
+| **UC-01~09 的 happy path 场景**（B-55 的另一半） | ① UC-07 在规格内标为 `scenario-v1+`（`docs/09-st-test-design/06-business-scenarios.md:200`），与 §13「UC-01~09 happy path」**口径冲突** ⇒ 须先裁定；② UC-06（经验回写与 Pattern Mining）因 `PatternGraph::mine*` **无生产调用者**而**不可执行**（须先闭合 **B-51**） |
+| **B-60**（`CorrectionTarget::Region` 在产品路径不可达） | 属**规格裁定**（区域级修正在 MVP 是否必需）⇒ 本轮**只登记不改实现** |
+| **`Cargo.lock` 的任何改动** | `AGENTS.md` §3 约束 3 ⇒ **未**给 `uai-tests` 加 `uai-cli` 的 dev-dependency（那会改 lock 的依赖边）⇒ ST-AC-05 的 CLI 调用改用**二进制定位**（§7.31.3） |
+| **UC-06 / UC-07 的「凑数场景」** | **不以恒真断言冒充覆盖** —— 不可执行的 UC 如实留白 |
+
+#### 7.31.2 落地项（逐条附位置 ＋ 用例名）
+
+| # | 落地项 | 位置 | 可执行证据 |
+|---|---|---|---|
+| 1 | **`uai-cli corrections` 子命令**（CLI 的第 **10** 个） | `uai-cli/src/main.rs`（`enum Commands::Corrections` ＋ `cmd_corrections` ＋ `CorrectionsPayload` ＋ `parse_correction_kind`） | `uai-cli/tests/api_cli_integration.rs` **7 条**新用例（实测 **7 passed / 0 failed**） |
+| 2 | **五类过滤**：`--kind joint\|region` / `--accepted` / `--rejected` / `--target-id` / `--id` | 同上 | 同上（`test_corrections_filters_by_acceptance` / `..._by_id_and_target`） |
+| 3 | **`--accepted` 与 `--rejected` 互斥** | 同上（clap `conflicts_with`） | `test_corrections_rejects_conflicting_acceptance_flags` |
+| 4 | **未知 `--kind` ⇒ 结构化错误** `UAI-E-1021` ＋ `field = kind` | 同上 | `test_corrections_rejects_unknown_kind` |
+| 5 | **过滤放在 CLI 侧**（核心层**未**新增查询 DSL） | `ExperienceStore` **零改动** | `test_corrections_json_lists_records`（含脱敏与条件签名断言） |
+| 6 | **`ST-AC-05` 改为真的调用 CLI 二进制** | `uai-tests/tests/st_acceptance.rs`（`uai_cli_binary()` ＋ ST-AC-05 第五段断言） | 实测 **1 passed**（5.46 s） |
+| 7 | **ST 执行器脚本 4 处缺陷修复** | `scripts/run_st_acceptance.ps1` | 见 §7.31.4 |
+| 8 | **CI 独立 `system-test` job ＋ `reports/st/` artifact** | `.github/workflows/ci.yml` | §7.31.5 |
+| 9 | **门禁脚本的 cargo 回退链修正**（**绕过 1.98 pin** ＋ 裸调 `rustc`） | `scripts/run_ci_gates.ps1` | 见 §7.31.4 |
+| 10 | **ST 脚本的 cargo 回退链修正**（与 #9 同口径） | `scripts/run_st_acceptance.ps1` | 见 §7.31.4 |
+| 11 | **ST 报告的 Markdown 反引号转义修正**（指标名首字母被 BEL 吃掉） | `scripts/run_st_acceptance.ps1` | 见 §7.31.4 ⑥ |
+| 12 | **ST 聚合的幂等性修正**（上一轮自产的 `st-report.json` 被当场景 ⇒ KPI 漂移） | `scripts/run_st_acceptance.ps1` | 见 §7.31.4 ⑦ |
+
+**既有断言零改动**：本轮新增的是**子命令**（`enum Commands` 新变体），未改任何既有子命令的参数或行为；
+`cli_integration.rs` / `api_cli_integration.rs` 的**既有 19 条**用例未变红。
+
+#### 7.31.3 ST-AC-05 如何定位 `uai-cli` 二进制（技术说明）
+
+**问题**：`ST-AC-05` 要**真的调用** `uai-cli corrections`，但 `uai-tests` **不依赖** `uai-cli`
+（加 dev-dependency 会改 `Cargo.lock` ⇒ 违反约束 3）。
+
+**解法**：从测试可执行文件自身定位 —— `cargo` 把集成测试放在
+`<target>/<profile>/deps/`，而 `uai-cli` 的二进制在 `<target>/<profile>/` ⇒
+`std::env::current_exe()` **上溯两级**即得（`st_acceptance.rs` 的 `uai_cli_binary()`）。
+**不依赖 CWD、不依赖 PATH、不依赖环境变量**（满足 §5.6 的隔离要求）。
+
+**配套的构建约束**（必须显式满足，否则该用例会因找不到二进制而失败）：
+
+| 执行方式 | 是否产出 `uai-cli` 二进制 | 处置 |
+|---|---|---|
+| `cargo test --all-features`（workspace 根，CI `test` job 形态） | **会** —— `uai-cli` 自身的集成测试需要该二进制 ⇒ cargo 必然构建它 | 无需额外步骤 |
+| `cargo test --workspace`（CI `windows` job） | **会**（同上） | 无需额外步骤 |
+| `cargo test -p uai-tests --test st_acceptance` | **不会**（只构建 `uai-tests` 的目标） | `scripts/run_st_acceptance.ps1` 已内置 `cargo build -p uai-cli`（本轮新增）；CI 的 `system-test` job 经由该脚本 ⇒ 同 |
+| `cargo test -p uai-tests --test st_acceptance`（**手工**直跑） | **不会** | 用例的 panic 文案已写明「先 `cargo build -p uai-cli`」 |
+
+**第一行的实测确认（2026-12-23 第 30 轮）**：门禁 3（`cargo test --all-features --no-fail-fast -j 1`）
+运行期间实测到 `<target>/debug/uai-cli.exe` 的**产出时间戳落在该次运行窗口内**
+（`E:\DevCache\cargo\target-rigin-q5\debug\uai_cli.exe` ＝ 2026-12-23 14:59:39，
+而同目录 `api_cli_integration-*.exe` ＝ 14:57:05、`mock_contract-*.exe` ＝ 15:00:18
+⇒ 三个产物**同属这一次 `cargo test`**）⇒ **workspace 级 `cargo test` 确实产出 `uai-cli` 二进制**，
+CI 的 `test` job **无需**额外的 `cargo build -p uai-cli` 步骤。
+
+#### 7.31.4 ST 执行器脚本的 7 处缺陷修复（①~⑤ 只读取证发现；⑥⑦ 真跑脚本后才发现）
+
+| # | 缺陷 | 根因 | 修复 |
+|---|---|---|---|
+| ① | **`-Only` 过滤完全失效** | 过滤串算进 `$filter` 后**从未 append** 到 `$cargoArgs` ⇒ 参数被丢弃 | 改为**逐个场景串行执行**（libtest 只接受**一个**位置过滤参数，`a\|b` 不是正则 ⇒ 不能拼 alternation） |
+| ② | **缺 `latency_p99`** | §7.5 的度量口径要求 `latency_p50/p95/p99` **三个**分位，脚本只算到 p95 | 补 `latency_p99_ms` ＝ JSON 字段 ＋ Markdown 行 |
+| ③ | **`$TargetDir` 缺省值是 Windows 绝对路径** | 缺省 `E:\DevCache\cargo\target-rigin-st` ⇒ 在 Linux 上会生成名为 `E:\DevCache\...` 的畸形目录 | 缺省改为**平台中立**的系统临时目录 `rigin-st-target`；CI 显式传 `-TargetDir` |
+| ④ | **裸调 `rustc --version`** | `rustc` 未必在 PATH 上（cargo 是 rustup proxy，自己按 `rust-toolchain.toml` 解析 toolchain）⇒ 在 CI 上直接报错 | 改为「`Get-Command rustc` 命中才调，否则打印如实说明」 |
+| ⑤ | **cargo 回退链绕过版本 pin** | 原 fallback 直接指向 `...\stable-x86_64-pc-windows-msvc\bin\cargo.exe` ⇒ ① **绕过 `rust-toolchain.toml` 的 1.98 pin**（MSRV 门禁形同虚设）② 路径**硬编码到单机** `C:\Users\leo19\.rustup` | 改为优先用 **rustup proxy**（`<CARGO_HOME>/bin/cargo.exe`，本机实测解析为 **cargo 1.98.0**）；proxy 不存在则 `exit 2` 并提示显式传 `-Cargo` |
+| ⑥ | **报告 Markdown 的指标名首字母被反引号转义吃掉** | 生成行是**双引号**字符串，而反引号在 PowerShell 里是**转义字符** ⇒ `` `a `` 被解释成 BEL（U+0007）⇒ 实测渲染为「- <BEL>cceptance_pass_rate: ...」 | Markdown 代码跨度改用**双反引号**转义；实测产出文件含 `0x07` 字节数 = **0**（修复前为 1） |
+| ⑦ | **聚合把上一轮自产的 `st-report.json` 当成第 9 个场景 ⇒ KPI 指标不幂等** | 聚合 glob 是 `Get-ChildItem -Filter 'ST-*.json'`，而 Windows 上 `-Filter` **大小写不敏感** ⇒ 上一轮**自己产出的**聚合文件（就在同一目录）被匹配上 | ① 文件名排除 `st-report*`；② **内容校验**（非空 `scenario_id` ＋ 合法 `verdict`）；③ **幂等性自检**（`scenario_total` 必须等于互异 `scenario_id` 数，不等则 `exit 1`） |
+
+⚠️ **⑥⑦ 是「真跑脚本」才发现的**（不是读代码发现的）：⑥ 只有把 `.md` 产物打开看字节才发现；
+⑦ 只有**连续跑第二次**才会暴露（首跑时 `st-report.json` 还不存在）。
+⇒ 这是 §7.31.4 前 5 项「只读取证」方法论的**必要补充**：**门禁脚本本身必须被真跑过**。
+
+另新增两个参数：**`-Jobs`**（编译并行度，CI 传 0 ＝ 用满核）与 **`-AggregateOnly`**（只聚合已有分片）。
+
+##### 7.31.4.1 同类缺陷在 `run_ci_gates.ps1` 上（本轮一并修正）
+
+`run_ci_gates.ps1` 是**本机唯一的门禁执行器**，其回退链与 §7.31.4 ⑤ 是**同一个缺陷**：
+
+| 位置 | 原状 | 后果 | 修正 |
+|---|---|---|---|
+| cargo 回退链 | `Get-Command cargo` 未命中 ⇒ 直接用 `C:\Users\leo19\.rustup\toolchains\stable-...\bin\cargo.exe` | **绕过 1.98 pin**（用 stable）＋ 路径硬编码到单机 | 改为**优先 rustup proxy**（`<CARGO_HOME>/bin/cargo.exe`）；未命中且 proxy 不存在 ⇒ `exit 2` ＋ 提示显式传 `-Cargo`（**不再**静默落到 stable） |
+| 「可用工具链」清单 | 硬编码 `C:\Users\leo19\.rustup\toolchains` | 本机真实 `RUSTUP_HOME=E:\DevCache\rustup` ⇒ 该清单**恒为空** | 改为 `$RUSTUP_HOME\toolchains`，未设时退回 `$USERPROFILE\.rustup\toolchains` |
+| `rustc --version` | **裸调** | `rustc` 不在 PATH 上时抛 `CommandNotFoundException`（`$ErrorActionPreference='Continue'` 下只是噪声，但**掩盖了「用的哪个 toolchain」**这个关键信息） | 改为「PATH 命中才调，否则退回 `<CARGO_HOME>/bin/rustc.exe`（proxy），再否则打印如实说明」 |
+
+**本机路径的实测事实（2026-12-23 第 30 轮）**：`CARGO_HOME=E:\DevCache\cargo`、`RUSTUP_HOME=E:\DevCache\rustup`；
+`E:\DevCache\rustup\toolchains\` 下 **同时存在** `1.98-x86_64-pc-windows-msvc` 与 `1.98.0-x86_64-pc-windows-msvc`；
+`C:\Users\leo19\.rustup\toolchains\` 下**只有** `stable-x86_64-pc-windows-msvc`
+⇒ `AGENTS.md` §2.1 早前记载的 `C:\Users\leo19\.rustup\toolchains\1.98-x86_64-pc-windows-msvc\bin`
+在本机**已不存在**（`Test-Path` = `False`）。`AGENTS.md` §2.1 已按此**事实校正**（不改判定语义）。
+
+#### 7.31.5 CI 的 `system-test` job
+
+`.github/workflows/ci.yml` 新增第 **7** 个 job（`system-test`）：
+
+| 步骤 | 内容 | 依据 |
+|---|---|---|
+| checkout ＋ rustc 1.98.x 断言 ＋ rust-cache | 与既有 job **逐条同形** | `AGENTS.md` §5 |
+| `pwsh -File scripts/run_st_acceptance.ps1 -RepoRoot . -TargetDir "${{ github.workspace }}/target" -Jobs 0` | 跑 **ST fast（AC-01~08）** ＋ 产出 `reports/st/` | `UAI-ST-001` §13（PR 推送 ⇒ ST fast **阻止 merge**）；形态为 §13 示例 `st_runner.py` 的 **PowerShell 等价物**（本仓无 Python ⇒ 偏离已登记，审计 §7.29） |
+| `actions/upload-artifact@v4`（`name: st-report`，`path: reports/st/`，`if-no-files-found: error`） | 产出 §13 要求的 `reports/st/` artifact | §13；示例用 `upload-artifact@v3`（**已弃用**）⇒ 用现行 v4，与 `build` job 同一写法 |
+
+**与既有 `test` job 的关系**（如实登记，不掩饰重复）：`test` job 的 `cargo test --all-features`
+**已经**跑过 `st_acceptance` 的 8 条用例 ⇒ 两个 job 存在**重复执行**。保留重复的理由：
+`system-test` job 的价值不在「再跑一遍」，而在 ① 产出 `reports/st/` artifact（`test` job 不产出）、
+② ST 失败时 job 名**直接指向 ST**（便于 §13 的「阻止 merge」按 job 状态判定）。
+（若将来要消除重复，可把 ST 从 `test` job 中排除 —— 属 CI 结构变更，**须**与 §13 的门禁口径一并裁定。）
+
+#### 7.31.6 文档同步（本轮）
+
+- `uai-cli/src/main.rs`：新增 `enum Commands::Corrections` ＋ `cmd_corrections` ＋
+  `CorrectionsPayload` ＋ `parse_correction_kind`（**过滤全在 CLI 侧**，`ExperienceStore` **零改动**）。
+- `uai-cli/tests/api_cli_integration.rs`：新增 **7** 条跨进程用例（实测 **7 passed / 0 failed**）。
+- `uai-tests/tests/st_acceptance.rs`：新增 `uai_cli_binary()`（`current_exe()` 上溯两级）；
+  ST-AC-05 增加第 5 段断言；用例头 doc 与「本用例不覆盖」段落同步改写。
+- `scripts/run_st_acceptance.ps1`：§7.31.4 的 **7 处缺陷**（①②③④⑤⑥⑦）＋ `-Jobs` /
+  `-AggregateOnly` ＋ 脚本内先 `cargo build -p uai-cli`。
+  ⑥⑦ 是**真跑脚本后**才发现的（commit `2bc6b61` / `ff5684e`）。
+- `scripts/run_ci_gates.ps1`：§7.31.4.1 的 3 处修正（回退链 / 工具链清单 / `rustc` 裸调）。
+- `.github/workflows/ci.yml`：新增第 **7** 个 job `system-test`（§7.31.5）。
+- `README.md`：**HEAD 对照更新**（非溯及改写）——「当前实现状态」节基准由 `588af34` 改为
+  **`1836ae4`**；CLI **9 → 10** 个子命令（补 `corrections`）；测试规模 **409 → 416**
+  （`api_cli_integration` 19 → **26**）；缺口表中「CLI 查询修正记录」一行改为**已闭合**注记、
+  「ST 独立 CI job ＋ 覆盖率」改为**独立 job 已闭合 / 覆盖率仍缺**；
+  CI 现状 **6 job → 7 job**（补 `system-test` 行）＋ 触发/artifact 说明；
+  未决项台账 **58 件 → 60 件**（待决策仍 **30** 件）。
+- `AGENTS.md`：**HEAD 对照更新** —— §2.1 工具链路径按本机实测**事实校正**
+  （`C:\Users\leo19\.rustup\...\1.98-...` 在本机已不存在 ⇒ 给出实测可用的
+  `E:\DevCache\cargo\bin`（rustup proxy）与 `E:\DevCache\rustup\toolchains\...`）；
+  §2.3 增补 **ST 验收执行器**的本地等价命令与「脚本须先 `cargo build -p uai-cli`」的约束；
+  §5 CI 现状 **6 job → 7 job**（补 `system-test` 行）＋ **重复执行**的事实登记。
+- `CHANGELOG.md`：`[Unreleased]` 段补本轮的 Added / Changed / Fixed 三类条目，
+  证据 commit = `1836ae4`（`[0.3.0]` 段**不溯及改写**）。
+- `BACKLOG.md`：**B-54 关闭**（关闭记录 +1 行）、**B-55 部分关闭**、**新增 B-60**；
+  汇总表按逐条状态列**重算**（待构建 1／待修正 0／待投入 2／**待决策 30**／
+  待取证 2／待取证（远程）0／待实施 1／待确认 2／**部分关闭 6**／**已关闭 16**／**合计 60**），
+  已用脚本与逐条状态列**逐格比对**（ID 1..60 无缺失、无重复）。
+- `G5D10-SRC-001`（来源台账）：v10.12 → **v10.13**，§0.1 改訂履歴追加 1 行；
+  **§2.1 追加 1 个「HEAD 对照注记」块**（CI **6 job → 7 job** 的实测登记，
+  行值**未改写**）；§2.2.3 **同步対象なし**（本轮版本上行的只有本台账本身）。
+- `ADVERSARIAL_AUDIT.md`：本节（§7.31）。
+- **规格原文**（`docs/04-poc-plan/05-exit-criteria.md`、`docs/09-st-test-design/*`、
+  `docs/01-requirements/*`、`docs/03-detailed-design/*`、`docs/06-mock-testing/*` 等）：**未改动**。
+- `Cargo.toml` / `Cargo.lock`：**未改动**（本轮无升版）⇒ §3 约束 3 保持。
+
+#### 7.31.7 门禁实证（HEAD `1836ae4`）
+
+见 §7.31.7.1（6 道门禁）与 §7.31.7.2（ST 验收执行器）。
+
+##### 7.31.7.1 6 道门禁（`scripts/run_ci_gates.ps1`）
+
+**执行环境**：`REPO=D:\rigin-wt\r7` ／ `HEAD=1836ae40fedcc92ec4571c38d9b9410a8d774af9` ／
+`dirty_entries=6`（**全部是本节及以下的文档**，不含任何 `.rs` / `.toml` / `.yml` 代码改动）／
+`CARGO=E:\DevCache\cargo\bin\cargo.exe`（rustup proxy）／ `TARGET_DIR=E:\DevCache\cargo\target-rigin-q5` ／
+`RUSTFLAGS=-D warnings` ／ `RUSTDOCFLAGS=-D warnings` ／ `rustc: rustc 1.98.0 (88d9e12ae 2026-08-18)`。
+
+| # | 门禁 | 命令 | exit | 秒 |
+|---|---|---|---|---|
+| 1 | fmt | `cargo fmt --all -- --check` | **0** | **1.9** |
+| 2 | clippy | `cargo clippy --all-targets --all-features -j 1 -- -D warnings` | **0** | **18.6** |
+| 3 | test | `cargo test --all-features --no-fail-fast -j 1` | **0** | **1457.2** |
+| 4 | doc | `cargo test --doc -j 1` | **0** | **35.1** |
+| 5 | release | `cargo build --release --workspace -j 1` | **0** | **265.7** |
+| 6 | doc-build | `cargo doc --no-deps --workspace -j 1` | **0** | **460.0** |
+
+⇒ **ALL GATES PASSED: 6 / 6**（脚本自身 `exit 0`）。
+
+⚠️ **耗时不可与第 29 轮横向比较**：本轮执行期间本机同时有 **6~9 个 cargo 进程**
+（他方项目 `D:\Physis`、`E:\Duche` 等在并行编译），且 cargo 日志出现
+`Blocking waiting for file lock on package cache`（**共享 `CARGO_HOME` 的包缓存锁争用**），
+且可用内存多次低于 3 GB。第 29 轮同口径为 fmt 2.2 s／clippy 3.6 s／test 165.6 s／
+doc 9.1 s／release 184.8 s／doc-build 86.0 s。**本轮耗时是资源争用的结果，不是代码质量的变化**
+—— 各道门禁的 **exit code 全部为 0** 才是可比口径。
+
+**门禁 3 的逐二进制实测**（全部 `0 failed` ／ `0 ignored`）：
+
+| 测试二进制 | 条数 | 用例 |
+|---|---|---|
+| `uai-cli` | 8 | — |
+| **`api_cli_integration`** | **26** | （19 ＋ 本轮新增 **7**：`test_corrections_*`） |
+| `cli_integration` | 10 | — |
+| `uai-core` | 281 | — |
+| `uai-mock-providers` | 22 | — |
+| `exit_002_counterexample` | 3 | — |
+| `integration_test` | 29 | — |
+| `mock_contract` | 9 | — |
+| `pipeline_integration` | 11 | — |
+| `provider_swap` | 8 | — |
+| `st_acceptance` | 8 | 含 `st_ac05_human_correction_is_stored_and_queryable ... ok`（**真实调用 `uai-cli corrections`**） |
+| Doc-tests `uai_core` | 1 | `numeric::saturating_floor_to_i64` |
+| Doc-tests `uai_mock_providers` | 0 | — |
+| **合计** | **416** | 415 ＋ doc-test 1 |
+
+**本轮门禁过程中发现并修掉的 2 处缺陷**（均在本轮代码内，已并入 `1836ae4`）：
+
+| # | 缺陷 | 报错原文 | 修法 |
+|---|---|---|---|
+| ① | **fmt 不合规**（5 处） | `Diff in uai-cli\src\main.rs:797` 等 5 处 | `cargo fmt --all` 后按字节恢复 CRLF（`cargo fmt` 会把文件重写为 LF） |
+| ② | **clippy `redundant_closure_for_method_calls`** | `error: redundant closure` ／ `--> uai-cli\tests\api_cli_integration.rs:1101:40` ／ `map(\|a\| a.len())` | 改为 `map(std::vec::Vec::len)` |
+
+⇒ 两次都是**先跑门禁 → 抓到 → 修 → 重跑**的闭环，最终证据取自**最后一次**全绿运行（`1836ae4`）。
+
+⚠️ **门禁证据与后续两个提交的关系**（不隐瞒）：`1836ae4` 之后的
+`2bc6b61`（报告 Markdown 转义）与 `ff5684e`（聚合幂等性）**只改
+`scripts/run_st_acceptance.ps1`**（PowerShell 脚本），**零 Rust 源码改动** ⇒
+fmt / clippy / test / doc / release / doc-build 六道门禁的实测结论**不受影响**
+（六道门禁都只编译 Rust 源码与 crate 文档，不执行任何 `.ps1`）。
+两个脚本修复各自有**独立实测**（见 §7.31.4 ⑥⑦ 与 §7.31.7.2）。
+
+##### 7.31.7.2 ST 验收执行器（`scripts/run_st_acceptance.ps1`）
+
+**执行命令**：
+
+```powershell
+pwsh -NoProfile -File scripts/run_st_acceptance.ps1 -RepoRoot D:\rigin-wt\r7 `
+  -TargetDir E:\DevCache\cargo\target-rigin-q5 -Cargo E:\DevCache\cargo\bin\cargo.exe -Jobs 1
+```
+
+**完整路径实测**（`HEAD = 1836ae4`）：
+
+| 阶段 | 实测 |
+|---|---|
+| ① `cargo build -p uai-cli -j 1`（脚本内置） | 成功（**7 m 07 s**；含 `Blocking waiting for file lock on package cache` 的资源争用等待） |
+| ② `cargo test -p uai-tests --test st_acceptance -j 1 -- --nocapture --test-threads=1` | **8 passed / 0 failed / 0 ignored**，**110.87 s** |
+| ③ 聚合 ＋ 写出 `reports/st/st-report.{json,md}` | 脚本整体 **exit 0**（总耗时 406.9 s） |
+
+**逐场景判定**（取自 `reports/st/st-report.md`）：
+
+| 场景 | 判定 | 耗时 (ms) | 关键说明 |
+|---|---|---|---|
+| ST-AC-01 | **partial** | 19153.28 | 非空部件图 ＋ ≥1 假设已断言；`FIX-003` 资产缺失、`RunState` 无 `PartiallyCompleted`、「unknown category」在代码中无对应（恒真）未覆盖 |
+| ST-AC-02 | **pass** | 15251.06 | 3 项期望全部断言（置信度差 > 0.3 ／ 反例不入选 ／ 真实关节置信度 > 0.7） |
+| ST-AC-03 | **pass** | 254.36 | 逐候选置信度 ＋ 结构化关节证据 ＋ `source_rule_refs` 双输出面 ＋ ≥1 备选假设 |
+| ST-AC-04 | **partial** | 41159.15 | 逐候选验证报告已断言；「≥60% 真实通过率」与「失败案例写入 Experience Graph」**不可断言**（`B-50` / `B-51`） |
+| ST-AC-05 | **pass** | 335.56 | **本轮新增第 5 段断言**：`asserted: queryable through the real uai-cli 'corrections' subcommand (CLI entry point exists)` ⇒ `AC-05` 的「可查询」在**产品 CLI** 上成立（`B-54` 关闭）；`CorrectionTarget::Region` 不可达未覆盖（`B-60`） |
+| ST-AC-06 | **pass** | 109.24 | 核心域零 `.py`、无 `pyo3`/`maturin`、13 个核心模块齐备 |
+| ST-AC-07 | **partial** | 28477.76 | ≥5 个失败案例、逐候选可追溯、可从持久化产物恢复已断言；「写入 Experience Graph」「失败数 == RunState 计数」「Pattern Mining Worker」未覆盖（`B-51` / `B-52`） |
+| ST-AC-08 | **pass** | 270.45 | 阶段 1..=10 全记录 ＋ 指标归一化 ＋ 关节候选可见；「per-stage 产出符合 MVP 范围」未覆盖（`B-56`） |
+
+**聚合指标**（修复后实测，**连续两次完全相同 ⇒ 幂等**）：
+
+```
+scenarios: 8  pass: 5  partial: 3  fail: 0
+acceptance_pass_rate: 0.625
+latency_ms: p50=15202.75  p95=46341.11  p99=46341.11
+```
+
+⇒ `acceptance_pass_rate` = 5/8 = **0.625**（partial **不计入**通过 —— 未闭合就是未闭合），
+与第 28 轮首跑（**0.625**）一致；`latency_p99_ms` 已在 JSON ＋ Markdown **双补齐**（§7.31.4 ②）。
+
+**聚合修复前的对照实测**（如实登记，不隐去）：修复前的第 2 次跑输出
+`scenarios: 9  pass: 5  partial: 3  fail: 0` ／ `acceptance_pass_rate: 0.5556`
+⇒ 多出的第 9 条是**上一轮自产的 `st-report.json`**（§7.31.4 ⑦）。
+⇒ **本轮暴露的实质问题不是「数字对不对」，而是「同一个脚本连续跑两次会给出不同的 KPI」**。
+
+**产物不入库**：`reports/` 由 `.gitignore:35` 的 `/reports/` 排除（实测 `git status` 无 `reports` 条目），
+符合 `G5D10-GOV-001` §5 的 `generated_policy`。CI 侧由 `system-test` job 的
+`actions/upload-artifact@v4`（`path: reports/st/`、`if-no-files-found: error`）上传。
 

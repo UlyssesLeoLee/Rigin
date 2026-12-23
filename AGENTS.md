@@ -18,9 +18,11 @@ Universal Rig 表示，经物理验证闭环形成可自我修正的结果。Ske
 - 阶段：**PoC（最小闭环）**。目标 G1–G8 见 [`docs/01-requirements/06-goals.md`](docs/01-requirements/06-goals.md)；
   总体目标与阅读顺序见 [`README.md`](README.md)。
 - ✅ **已消解的文档/现实背离（HEAD 对照，2026-12-23 第 29 轮发布）**：此前 `README.md` 末段写
-  "尚未进入 PoC 与代码实现阶段"，与仓库已有的 4 个 crate 实际代码背离。**本轮已按现状重写
-  `README.md` 的「当前实现状态」节**（基准 `588af34`，逐行带测试名 / `file:line` 实证），
-  原基线表保留在折叠块内**不删改**。引用项目阶段仍**以代码与 `git log` 为准**。
+  "尚未进入 PoC 与代码实现阶段"，与仓库已有的 4 个 crate 实际代码背离。**第 29 轮已按现状重写
+  `README.md` 的「当前实现状态」节**，原基线表保留在折叠块内**不删改**。
+  **第 30 轮再次按 HEAD 对照更新**（基准 `588af34` → **`1836ae4`**：CLI 9 → **10** 个子命令、
+  测试 409 → **416** 条、CI 6 → **7** job、BACKLOG 58 → **60** 件），同样**不删改**历史基线。
+  引用项目阶段仍**以代码与 `git log` 为准**。
 
 ### Workspace 结构（4 个成员 crate）
 
@@ -50,8 +52,14 @@ Universal Rig 表示，经物理验证闭环形成可自我修正的结果。Ske
 ### 2.1 先做这三件事，否则 cargo 根本跑不起来
 
 ```powershell
-# ① cargo 不在 PATH 上 —— 必须先注入工具链绝对路径
-$env:PATH="C:\Users\leo19\.rustup\toolchains\1.98-x86_64-pc-windows-msvc\bin;$env:PATH"
+# ① cargo 不在 PATH 上 —— 但**直接调 toolchain 目录里的 cargo.exe 会绕过
+#    rust-toolchain.toml 的 1.98 pin**（proxy 才按 pin 解析版本）。
+#    优先用 **rustup proxy**（本机 CARGO_HOME=E:\DevCache\cargo）：
+$env:PATH="E:\DevCache\cargo\bin;$env:PATH"        # ← rustup proxy（按 rust-toolchain.toml 解析 1.98.0）
+#    实测：`E:\DevCache\cargo\bin\cargo.exe --version` ⇒ cargo 1.98.0
+#
+#    若确需直接用 toolchain 目录里的二进制（绕过 proxy ⇒ 绕过版本 pin）：
+$env:PATH="E:\DevCache\rustup\toolchains\1.98-x86_64-pc-windows-msvc\bin;$env:PATH"
 
 # ② 全局 CARGO_TARGET_DIR 指向共享的 E:\DevCache\cargo\target
 #    多 agent 并行时必须覆盖为 lane 私有目录，否则抢同一把锁
@@ -59,6 +67,15 @@ $env:CARGO_TARGET_DIR="E:\DevCache\cargo\target-l1"   # 按自己的 lane 改后
 
 Set-Location <你的 worktree>    # 严禁在 D:\Rigin 主 checkout 上跑
 ```
+
+> **本机路径实测（2026-12-23 第 30 轮）**：`CARGO_HOME=E:\DevCache\cargo`、
+> `RUSTUP_HOME=E:\DevCache\rustup`（工具链在 `E:\DevCache\rustup\toolchains\`），
+> `1.98-x86_64-pc-windows-msvc` 与 `1.98.0-x86_64-pc-windows-msvc` **两个目录都在**。
+> `C:\Users\leo19\.rustup\toolchains\` 下**只有** `stable-x86_64-pc-windows-msvc`
+> —— 本节早前记载的 `C:\Users\leo19\.rustup\toolchains\1.98-x86_64-pc-windows-msvc\bin`
+> 在本机**已不存在**（2026-12-23 实测 `Test-Path` = `False`）。
+> `scripts/run_ci_gates.ps1` / `run_st_acceptance.ps1` 的 cargo 回退链已按此校正
+> （优先 proxy；**不再**回退到 toolchain 目录里的 cargo.exe —— 那会绕过 1.98 pin）。
 
 ### 2.2 为什么所有 cargo 命令必须加 `-j 1`
 
@@ -82,6 +99,16 @@ CI 全局设置了 `RUSTFLAGS: "-D warnings"`，本地复核时建议同样带�
 ```powershell
 $env:RUSTFLAGS="-D warnings"
 ```
+
+**ST 验收执行器**（CI `system-test` job 的本地等价物，产出 `reports/st/`）：
+
+```powershell
+pwsh -NoProfile -File scripts/run_st_acceptance.ps1 -RepoRoot . -TargetDir <lane 私有 target>
+```
+
+⚠️ 该脚本**先** `cargo build -p uai-cli` —— `cargo test -p uai-tests --test st_acceptance`
+**不会**构建另一个包的二进制，而 `ST-AC-05` 要**真的调用** `uai-cli corrections`。
+`-Jobs` 控制编译并行度（CI 传 `0` ＝ 用满核；本机须 `-Jobs 1`）。
 
 改动前后建议先确认内存余量（并行崩机的唯一可靠预警）：
 
@@ -162,17 +189,22 @@ commit 前确认 `git diff --stat` 里没有越界文件（`*.rs` / `docs/**` / 
 
 ### CI 现状
 
-`.github/workflows/ci.yml`，**6 个 job**（`lint` / `test` / `docs` / `msrv` / `windows` / `build`），
+`.github/workflows/ci.yml`，**7 个 job**（`lint` / `test` / `system-test` / `docs` / `msrv` / `windows` / `build`），
 全部使用 `dtolnay/rust-toolchain@1.98.0`，全局 `RUSTFLAGS: "-D warnings"`：
 
 | job | 职责 | 命令 |
 |---|---|---|
 | `lint` | 静态质量门禁 | `cargo fmt --all -- --check`、`cargo clippy --all-targets --all-features -- -D warnings` |
 | `test` | 测试 | `cargo test --all-features --no-fail-fast`、`cargo test --doc` |
+| `system-test` | **ST fast（`AC-01~08`）** ＋ `reports/st/` artifact | `pwsh -File scripts/run_st_acceptance.ps1 -RepoRoot . -TargetDir "${{ github.workspace }}/target" -Jobs 0` ＋ `actions/upload-artifact@v4`（`if-no-files-found: error`） |
 | `docs` | 文档构建（**已收紧** `RUSTDOCFLAGS: -D warnings`，断链已修） | `cargo doc --no-deps --workspace` |
 | `msrv` | MSRV 实证 | `rustup toolchain install 1.98.0` ＋ `cargo +1.98.0 build --workspace` |
 | `windows` | Windows 构建 ＋ 测试 | `cargo build --workspace`、`cargo test --workspace --no-fail-fast`、`cargo test --doc` |
 | `build` | 发布构建 ＋ 产物上传 | `cargo build --release --workspace` → upload `target/release/uai-cli`（Linux，`if-no-files-found: error`）；Windows 产物由 `windows` / `release.yml` 覆盖 |
+
+⚠️ `system-test` 与 `test` **存在重复执行**（`cargo test --all-features` 已含 `st_acceptance` 的 8 条用例）。
+保留重复的理由：`system-test` 额外产出 `reports/st/` artifact，且 ST 失败时 **job 名直接指向 ST**。
+（消除重复属 CI 结构变更，**须**与 `UAI-ST-001` §13 的门禁口径一并裁定。）
 
 触发分支：`push` 与 `pull_request` 均覆盖 `main` + `dev`；`concurrency` 组只在 PR 上取消过期 run
 （`main` / `dev` 的 push run 一律跑完，不误伤发布前验证）。

@@ -10,6 +10,59 @@
 
 > 当前 draft。下一版本号待定。
 
+### Added
+
+- **`uai-cli corrections` 子命令**（CLI 的第 **10** 个）：列出人工修正记录 ——
+  只读 `RunStore::experience().records()`，**零 Provider 依赖**；支持
+  `--kind joint|region` / `--accepted` / `--rejected` / `--target-id` / `--id`
+  五类过滤；JSON 输出为三段式响应封装，`data.total` 是**过滤后**条数、
+  `data.store_total` 是**过滤前**总条数（两者并存可区分「没有记录」与「被过滤掉了」）。
+  `--accepted` 与 `--rejected` 互斥（clap `conflicts_with`）；未知 `--kind`
+  ⇒ `UAI-E-1021`（`field = kind`）。过滤全部落在 CLI 侧，**核心层零改动**
+  （`ExperienceStore` 未引入查询 DSL）。证据 `1836ae4`。
+- **CLI 查询入口的跨进程用例**：`uai-cli/tests/api_cli_integration.rs` 新增 **7** 条
+  （实测 **7 passed / 0 failed**）。证据 `1836ae4`。
+- **CI 独立 `system-test` job**：`.github/workflows/ci.yml` 新增第 **7** 个 job ——
+  ST fast（`AC-01~08`）＋ `reports/st/` artifact（`actions/upload-artifact@v4`，
+  `if-no-files-found: error`）。证据 `1836ae4`。
+
+### Changed
+
+- **`ST-AC-05` 改为真的调用 CLI 二进制**：`uai-tests/tests/st_acceptance.rs` 的
+  ST-AC-05 增加第 5 段断言 —— 真实执行 `uai-cli corrections --json` 并核对
+  `data.total == 1` 与 `records[0].target_id` 一致 ⇒ `AC-05` 的「可查询」
+  不再只在进程内 API 上成立（此前缺口 **B-54**）。二进制定位用 `current_exe()`
+  **上溯两级** ⇒ **不依赖 CWD / PATH / 环境变量**。证据 `1836ae4`。
+
+### Fixed
+
+- **`scripts/run_st_acceptance.ps1` 的 4 处缺陷**：① `-Only` 过滤完全失效
+  （过滤串从未 append 到 `$cargoArgs`）⇒ 改为**逐场景串行执行**（libtest 只接受
+  **一个**位置过滤参数，`a|b` 不是正则）；② 缺 `latency_p99_ms`
+  （度量口径要求 p50 / p95 / p99 **三个**分位）⇒ JSON ＋ Markdown 双补；
+  ③ `$TargetDir` 缺省值是 Windows 绝对路径 ⇒ 改为**平台中立**的系统临时目录；
+  ④ 裸调 `rustc --version`（`rustc` 未必在 PATH 上）⇒ 改为
+  「`Get-Command rustc` 命中才调」。另新增 `-Jobs` / `-AggregateOnly` 参数，
+  并在脚本内**先** `cargo build -p uai-cli`（`cargo test -p uai-tests`
+  **不会**构建另一个包的二进制，而 `ST-AC-05` 要真的调用该二进制）。证据 `1836ae4`。
+- **`scripts/run_ci_gates.ps1` 的 cargo 回退链绕过版本 pin**：原 fallback 指向
+  `...\stable-...\cargo.exe` ⇒ ① **绕过 `rust-toolchain.toml` 的 1.98 pin**
+  （MSRV 门禁形同虚设）② 路径**硬编码到单机** ⇒ 改为优先用 **rustup proxy**
+  （`<CARGO_HOME>/bin/cargo.exe`，本机实测解析为 cargo 1.98.0）；
+  同时把裸调 `rustc --version` 改为「PATH 命中才调，否则退回 proxy」。
+- **`scripts/run_st_acceptance.ps1` 的 cargo 回退链**：与上述同口径改为
+  rustup proxy（原先在 PATH 无 cargo 时直接 `exit 2`）。证据 `1836ae4`。
+- **ST 报告的 Markdown 指标名首字母被反引号转义吃掉**：生成行是**双引号**字符串，
+  而反引号在 PowerShell 里是转义字符 ⇒ `` `a `` 被解释成 BEL（U+0007）
+  ⇒ 实测渲染为「- <BEL>cceptance_pass_rate: ...」。改为**双反引号**转义；
+  实测产出文件含 `0x07` 字节数 = **0**。证据 `2bc6b61`。
+- **ST 聚合的 KPI 指标不幂等**：聚合 glob `Get-ChildItem -Filter 'ST-*.json'` 在 Windows 上
+  **大小写不敏感** ⇒ 上一轮**自己产出的** `st-report.json`（同一目录）被当成第 9 个「场景」
+  ⇒ `acceptance_pass_rate` 由 5/8 = **0.625** 漂移到 5/9 = **0.5556**。
+  修法：① 文件名排除 `st-report*`；② **内容校验**（非空 `scenario_id` ＋ 合法 `verdict`）；
+  ③ **幂等性自检**（`scenario_total` 必须等于互异 `scenario_id` 数，不等则 `exit 1`）。
+  复测：连续两次聚合均为 `scenarios: 8 / pass: 5 / partial: 3 / fail: 0` ／ `0.625`。证据 `ff5684e`。
+
 ## [0.3.0] - 2026-12-23
 
 > workspace 版本号 `0.3.0`（根 `Cargo.toml` `[workspace.package] version`，4 个成员 crate 经
