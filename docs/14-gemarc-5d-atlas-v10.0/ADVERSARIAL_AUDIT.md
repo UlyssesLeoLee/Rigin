@@ -3084,6 +3084,64 @@ ID 集合与「已关闭」桶**逐 ID 一致** —— 本轮**无关闭**）。
 按安全规则，**自动选择不得触发公开不可逆动作** ⇒ 本轮照做全部**本地可回退**的发布准备，
 **`push` 保留不执行**（§7.30.5）。若用户另行指示，本节与 §7.30.5 的处置**可回退重做**。
 
+#### 7.30.2 打包校验与门禁实证（发布 commit 上）
+
+**执行环境**：`HEAD = 9e27982`（lane 分支 `agent/quality-r6`），rustc **1.98.0**，
+`RUSTFLAGS="-D warnings"`、`RUSTDOCFLAGS="-D warnings"`，`-j 1`，私有 `CARGO_TARGET_DIR`
+（`E:\DevCache\cargo\target-rigin-q5`），执行器 `scripts/run_ci_gates.ps1`。
+（该次复跑的 `dirty_entries = 1` —— **仅** `scripts/run_ci_gates.ps1` 本轮修改，
+**产品代码（`*.rs` / `*.toml` / `Cargo.lock`）与 `9e27982` 逐字节一致** ⇒ 门禁结论
+对 `9e27982` 成立；脚本修复随本轮一并提交后，工作区即为被测状态。）
+
+**打包校验**（`cargo package --workspace --offline --no-verify`，**exit 0**）：
+
+| crate | 版本 | 结果 | 文件数 / 体积 |
+|---|---|---|---|
+| `uai-core` | **0.3.0** | ✅ OK | 34 files, 804.3 KiB（压缩 203.4 KiB） |
+| `uai-cli` | **0.3.0** | ✅ OK | 7 files, 102.2 KiB（压缩 27.3 KiB） |
+| `uai-mock-providers` | **0.3.0** | ✅ OK | 11 files, 73.4 KiB（压缩 20.6 KiB） |
+| `uai-tests` | **0.3.0** | ✅ OK（`publish = false`，**不进入 publish**） | 10 files, 163.1 KiB（压缩 46.2 KiB） |
+
+包上版本号确认为 **0.3.0** —— 升版已贯通到每个可发布 crate，不是只改了根 manifest。
+
+⚠️ **打包时 crates.io 提示 4 个第三方包已 yanked**：`pin-project-lite v0.2.17` /
+`serde v1.0.229` / `serde_core v1.0.229` / `serde_derive v1.0.229`
+（"is yanked in registry `crates-io`"）。**与本轮升版无关**（53 个第三方依赖**零变动**），
+打包仍 exit 0 ⇒ 登记为 **B-59**（待决策，升级须改 `Cargo.lock` ⇒ 须显式授权）。
+
+**门禁实证**（6 道，全部 exit 0）：
+
+| 门禁 | 命令 | 对应 CI job | 退出码 | 耗时 | 判定 |
+|---|---|---|---|---|---|
+| ① fmt | `cargo fmt --all -- --check` | `lint` | **0** | 2.2 s | ✅ 通过 |
+| ② clippy | `cargo clippy --all-targets --all-features -j 1 -- -D warnings` | `lint` | **0** | 3.6 s | ✅ 通过（0 warn） |
+| ③ test | `cargo test --all-features --no-fail-fast -j 1` | `test` | **0** | 165.6 s | ✅ 通过（**409 passed / 0 failed / 0 ignored**） |
+| ④ doc | `cargo test --doc -j 1` | `test`（第 2 步） | **0** | 9.1 s | ✅ 通过 |
+| ⑤ release | `cargo build --release --workspace -j 1` | `build` | **0** | 184.8 s | ✅ 通过 |
+| ⑥ doc-build | `cargo doc --no-deps --workspace -j 1` ＋ `RUSTDOCFLAGS="-D warnings"` | **`docs`** | **0** | 86.0 s | ✅ 通过 |
+| | | | | | **6 / 6 全绿** |
+
+**逐二进制用例计数**（同一 HEAD、同一 target 目录下**单独重跑**并逐 `test result:` 行抓取）：
+`uai-cli` 8 ／ `api_cli_integration` 19 ／ `cli_integration` 10 ／ `uai-core` 281 ／
+`uai-mock-providers` 22 ／ `exit_002_counterexample` 3 ／ `integration_test` 29 ／
+`mock_contract` 9 ／ `pipeline_integration` 11 ／ `provider_swap` 8 ／
+**`st_acceptance` 8** ＝ **408**，另 doc-test **1**（`uai_core`）＋ **0**（`uai_mock_providers`）
+＝ **409**。
+
+**耗时口径**：⑤ 的 **184.8 s** 显著高于同机其它门禁 —— **版本号变更使 4 个成员 crate 的
+编译单元指纹全部失效**，须整体重编。这正是「升版不是纯文本改动」的实测证据
+（与 §7.24.4 的同一观察一致）。
+
+**本轮发现并修复的 1 处门禁执行器自身缺陷**（仓内工具，非产品代码）：
+
+| 项 | 内容 |
+|---|---|
+| 现象 | `scripts/run_ci_gates.ps1` 的第 3 道（`cargo test`）**卡死**：cargo 进程停在 **2 线程**、CPU **冻结**、**无任何 rustc 子进程**、**无 TCP 连接**；`CARGO_HOME/.package-cache` 与 target 目录的锁文件**均未被占用** ⇒ **不是资源竞争** |
+| 定位 | 脚本第 97 行的 `$out = & $Cargo @($g.Args) 2>&1` —— 把子进程输出**捕获进 PowerShell 变量**时，cargo 在该管道模式下阻塞；**同一命令直通**（`| Tee-Object`）则正常跑完（实测 exit 0 / 158.3 s） |
+| 修复 | 输出改为**重定向到文件**（`& $Cargo @($g.Args) *> $gateLog`）—— 无管道、无读者依赖；并新增 `-LogDir` 参数（每道门禁的**完整**输出落盘为 `gate-<n>-<name>.log`，便于事后取证） |
+| 复验 | 修复后同一 HEAD 的完整 6 道门禁**单次全绿**（见上表） |
+| 处置 | 作为**仓内工具的可靠性修复**随本轮发布一并落地；**未**登记为 BACKLOG（已在本轮内闭合） |
+
 #### 7.30.3 README 与 AGENTS.md 的事实校正（HEAD 对照，不溯及改写）
 
 **缺口来源**：`README.md` 的「当前实现状态（诚实声明）」节整体停留在基线 `d31549e`（2026-10-02）——
@@ -3137,8 +3195,14 @@ ID 集合与「已关闭」桶**逐 ID 一致** —— 本轮**无关闭**）。
   新建空的 `[Unreleased]`；`[0.2.0]` 段的旧 Known issues **不溯及改写**。
 - `README.md`：见 §7.30.3。
 - `AGENTS.md`：见 §7.30.3（**HEAD 对照更新**，非审计台账）。
-- `BACKLOG.md`：**无新增、无关闭**；「关闭记录」**不变**（仍 **15 行**）；汇总**逐格不变**
-  （待决策 **30** ／ 合计 **58**）。**B-43** 追加 HEAD 对照注记（0.3.0 同样不发布到 crates.io）。
+- `BACKLOG.md`：**新增 1 件**（**B-59**：`Cargo.lock` 中的 4 个第三方包在 crates.io **已被 yanked**
+  —— 打包实测输出 4 条 warning，**打包本身仍 exit 0**）；**无关闭**；「关闭记录」**不变**
+  （仍 **15 行**，与「已关闭」桶 ID 集合逐 ID 一致）。汇总随之更新：`待决策` 30 → **31**、
+  `合计` 58 → **59**（其余 8 桶**逐格不变**，已用脚本按逐条状态列重算并与汇总表逐格对齐）。
+  **B-43** 追加 HEAD 对照注记（0.3.0 同样不发布到 crates.io）。
+- `scripts/run_ci_gates.ps1`：**已修改** —— 子进程输出捕获由「PowerShell 变量」改为
+  **文件重定向**（原写法会让 cargo **死锁**，见 §7.30.2），并新增 `-LogDir` 参数
+  （每道门禁的完整输出落盘取证）。
 - `ADVERSARIAL_AUDIT.md`：本节（§7.30）。
 - `G5D10-SRC-001`（来源台账）：v10.11 → **v10.12**，§0.1 改訂履歴追加 1 行。
 - 规格原文（`docs/04-poc-plan/05-exit-criteria.md`、`docs/09-st-test-design/*`、

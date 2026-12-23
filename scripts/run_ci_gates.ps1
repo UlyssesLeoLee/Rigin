@@ -9,6 +9,11 @@
 #   pwsh -File scripts/run_ci_gates.ps1
 #   pwsh -File scripts/run_ci_gates.ps1 -RepoRoot D:\rigin-wt\dev -TargetDir E:\DevCache\cargo\target-rigin-gates
 #
+# 2026-12-23 第 29 轮（0.3.0 发布）补入：`-LogDir` 参数（每道门禁的**完整**输出
+# 落盘为 `<目录>/gate-<n>-<name>.log`，便于事后取证），并把子进程输出捕获由
+# `$out = & $Cargo ... 2>&1` 改为**重定向到文件** —— 前者会让 cargo 死锁
+# （实测：进程 2 线程、CPU 冻结、无 rustc 子进程，且各锁文件均未被占用）。
+#
 # 门禁与 .github/workflows/ci.yml 对齐:
 #   1 fmt      -> cargo fmt --all -- --check                    （CI job: lint）
 #   2 clippy   -> cargo clippy --all-targets --all-features -- -D warnings （CI job: lint）
@@ -39,8 +44,11 @@ param(
     # rust-toolchain.toml 解析 toolchain，与 CI 的 1.98.0 一致；
     # 直接调 toolchain 目录里的 cargo.exe 会绕过该 pin）
     [string]$Cargo = '',
-    # 只跑指定门禁（默认全部 5 道）
-    [string[]]$Only = @()
+    # 只跑指定门禁（默认全部 6 道）
+    [string[]]$Only = @(),
+    # 门禁输出日志目录（可选；给出则每道门禁的**完整**输出写入
+    # `<目录>/gate-<n>-<name>.log`，便于事后取证；不给则用系统临时目录）
+    [string]$LogDir = ''
 )
 
 $ErrorActionPreference = 'Continue'
@@ -70,6 +78,15 @@ $env:RUST_BACKTRACE = '1'
 # 否则 rustdoc 的 intra-doc link 断链只报 warning、不阻断 —— 与 CI docs job 不等价。
 $env:RUSTDOCFLAGS = '-D warnings'
 
+# 门禁输出日志目录（见 `$LogDir` 参数说明）
+if ([string]::IsNullOrWhiteSpace($LogDir)) {
+    $gateLogDir = Join-Path ([System.IO.Path]::GetTempPath()) 'rigin-gates'
+}
+else {
+    $gateLogDir = $LogDir
+}
+New-Item -ItemType Directory -Force -Path $gateLogDir | Out-Null
+
 Push-Location $RepoRoot
 try {
     $head = (& git rev-parse HEAD).Trim()
@@ -94,11 +111,20 @@ try {
         Write-Host ''
         Write-Host "===== GATE $($g.Name) ====="
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
-        $out = & $Cargo @($g.Args) 2>&1
+        # ⚠️ **不要**用 `$out = & $Cargo @($g.Args) 2>&1` 把子进程输出捕获进
+        # PowerShell 变量 —— 实测会让 cargo **死锁**：进程停在 2 线程、CPU 冻结、
+        # **无任何 rustc 子进程**，且 `CARGO_HOME/.package-cache` 与 target 目录的
+        # 锁文件**均未被占用**（⇒ 不是资源竞争，是管道捕获本身）；
+        # 同一命令直通（`| Tee-Object`）则正常跑完。
+        # 改为把输出重定向到**文件**（无管道、无读者依赖）后再取尾部。
+        $gateLog = Join-Path $gateLogDir ('gate-{0}.log' -f ($g.Name -replace '\s', '-'))
+        & $Cargo @($g.Args) *> $gateLog
         $code = $LASTEXITCODE
         $sw.Stop()
         $seconds = [math]::Round($sw.Elapsed.TotalSeconds, 1)
-        $out | Select-Object -Last 25 | ForEach-Object { Write-Host $_ }
+        if (Test-Path $gateLog) {
+            Get-Content $gateLog -Tail 25 | ForEach-Object { Write-Host $_ }
+        }
         Write-Host "EXIT=$code  SECONDS=$seconds"
         $results += [pscustomobject]@{ Gate = $g.Name; Exit = $code; Seconds = $seconds }
     }

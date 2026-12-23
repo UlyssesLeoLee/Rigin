@@ -64,8 +64,8 @@
 | **B-55** | **ST 执行器未接入 CI 的独立 `system-test` job ＋ UC-01~09 场景缺位**：`UAI-ST-001` §13 要求 PR 推送跑「ST fast（AC-01~08 **+ UC-01~09 happy path**）」并**阻止 merge**，产出 `reports/st/` artifact。本轮 ST 场景落在 `uai-tests/tests/st_acceptance.rs` ⇒ 由现有 `test` job **间接**覆盖（`cargo test --all-features`），但**没有**独立 job、**没有** report artifact 上传、**没有** UC-01~09 的 happy path 场景（§5.4 `scenario_coverage` 要求 UC-01~09 全部覆盖） | `GAP_SOURCE_DOCUMENT` | ST fast 门禁 / CI 形态 / UC-01~09 | 中 | 新增 `system-test` job（跑 `scripts/run_st_acceptance.ps1` ＋ 上传 `reports/st/` artifact）**并**补 UC-01~09 场景 | 待决策 |
 | **B-56** | **`StageRecord` 无 per-stage 产出字段 ⇒ `AC-08`「每阶段产出符合 §39 MVP 范围」不可断言**：`StageRecord` 只有 `stage_id` / `status` / `warnings`（`uai-core/src/pipeline.rs:200-211`）**没有**产出内容字段 ⇒ 只能断言「阶段存在与状态」，不能断言「阶段产出内容」 | `GAP_SOURCE_DOCUMENT` | `AC-08` | 低 | `StageRecord` 增加产出引用（规格变更）；**或**规格侧降格 `AC-08` 的该项期望 | 待决策 |
 | **B-57** | **接口契约文档未同步本轮新增的输出字段**：本轮给 `PipelineOutput` / `StatusResponse` 新增 `joint_candidates`、给 `HypothesisSummary` 新增 `source_rule_refs`；但 `docs/03-detailed-design/08-interface-design.md:34`（拆分产物）与其原文 `UAI-Detailed-Design.md:513` 描述的响应字段集**尚未包含**这两项 ⇒ 接口契约与实现**不一致**。**本轮未改规格原文**：拆分产物须由 `scripts/split_docs.py` 幂等重生成，而**本机无 Python**（实测 `python` / `py` 均 NOT FOUND）⇒ 无法复跑 | `GAP_SOURCE_DOCUMENT` | 接口契约文档一致性 | 中 | 在有 Python 的环境重跑 `scripts/split_docs.py` 后同步接口设计文档的响应字段集；**或**人工逐字核对后手工同步拆分产物**并**登记该例外 | 待决策 |
-
 | **B-58** | **验证报告口径的「普遍性」未澄清**：既有断言「`validations.len() == hypotheses.len()`（每个候选都必须有自己的验证报告）」（`uai-tests/tests/pipeline_integration.rs:74-82` / `:333-337`）**只在「全部候选被否决」的场景成立** —— 候选循环在第一个「物理通过 / 未参与」的候选处**即采用并返回**（`uai-core/src/pipeline.rs:704`）。实测：`physics_pass` 场景下 FIX-005 为 **1 份报告 vs 2 条候选** ⇒ 该断言之所以绿，是因为这两条用例都用 `physics_fail`（全否决 ⇒ 全验证）。本轮 ST 用例已改用正确口径 | `GAP_SOURCE_DOCUMENT` | 验证报告口径的普遍性 | 中 | ① 或把既有断言改为「报告数 ≤ 候选数 ＋ 报告的 `hypothesis_id` 归属真实候选」；② 或明确「候选循环采用即停」是**预期语义**并在断言中写明场景前提 | 待决策 |
+| **B-59** | **`Cargo.lock` 中的 4 个第三方包在 crates.io 已被 yanked**（2026-12-23 第 29 轮 0.3.0 发布打包实测）：`cargo package --workspace --offline --no-verify` 输出 4 条 warning —— `pin-project-lite v0.2.17` / `serde v1.0.229` / `serde_core v1.0.229` / `serde_derive v1.0.229` 均 "is yanked in registry `crates-io`"。**与本轮升版无关**（`Cargo.lock` 的 **53 个第三方依赖零变动**，仅 4 个成员条目的 `version` 联动）；打包仍 **exit 0**（4 个 crate 全部打包成功，版本号确认为 **0.3.0**）。风险：① 下游若解析这些被撤回的版本将失败；② 真正 `cargo publish` 到 crates.io 时 cargo 会对被撤回的依赖给出警告（叠加 **B-43** 的 license 未对齐 ⇒ crates.io 发布**双重**受阻） | 供应链卫生 | crates.io 发布 / 依赖可解析性 | 中 | ① 由 Ulysses 显式授权后升级到未 yanked 版本（`cargo update -p serde --precise <未撤回版本>` 等）—— **改 `Cargo.lock` 须显式授权**（`AGENTS.md` §3 约束 3）；② 维持现状并在发布说明中披露（则 crates.io 发布仍须先解决 **B-43**） | 待决策 |
 ---
 
 ## 状态汇总
@@ -79,17 +79,18 @@
 | 待构建 | 1 | B-01 |
 | 待修正 | 0 | —（B-42 于 2026-12-20 第 24 轮关闭；本桶清空） |
 | 待投入 | 2 | B-05、B-26 |
-| 待决策 | 30 | B-10、B-12、B-13、B-19、B-28、B-30、B-31、B-32、B-34、B-35、B-36、B-39、B-40、B-41、B-43、B-44、B-45、B-46、B-47、B-48、B-49、B-50、B-51、B-52、B-53、B-54、B-55、B-56、B-57、B-58 |
+| 待决策 | 31 | B-10、B-12、B-13、B-19、B-28、B-30、B-31、B-32、B-34、B-35、B-36、B-39、B-40、B-41、B-43、B-44、B-45、B-46、B-47、B-48、B-49、B-50、B-51、B-52、B-53、B-54、B-55、B-56、B-57、B-58、B-59 |
 | 待取证 | 2 | B-29、B-33 |
 | 待取证（远程） | 0 | —（B-17 已关闭；本桶清空） |
 | 待实施 | 1 | B-15 |
 | 待确认 | 2 | B-18、B-20 |
 | 部分关闭 | 5 | B-03、B-07、B-08、B-27、B-38 |
 | **已关闭** | **15** | B-02、B-04、B-06、B-09、B-11、B-14、B-16、B-17、B-21、B-22、B-23、B-24、B-25、B-37、B-42 |
-| **合计** | **58** | B-01 ~ B-58 |
+| **合计** | **59** | B-01 ~ B-59 |
 
 **本轮（2026-12-23 第 29 轮）**：**0.3.0 发布准备**（详见审计 §7.30）—— 版本号 0.2.0 → **0.3.0**（根 `[workspace.package] version` ＋ **4 处**成员间 path 依赖的 `version` 字面量；`Cargo.lock` 仅 4 个成员条目联动，**53 个第三方依赖零变动**）。
-**本轮无新增未决项、无关闭**：汇总**逐格不变**（待构建 1 / 待修正 0 / 待投入 2 / 待决策 30 / 待取证 2 / 待取证（远程）0 / 待实施 1 / 待确认 2 / 部分关闭 5 / 已关闭 15 ＝ 合计 **58**），「关闭记录」**不变**（仍 **15 行**，与「已关闭」桶 ID 集合逐 ID 一致）。
+**本轮新增 1 件**：**B-59**（`Cargo.lock` 中的 4 个第三方包在 crates.io **已被 yanked** —— `pin-project-lite v0.2.17` / `serde v1.0.229` / `serde_core v1.0.229` / `serde_derive v1.0.229`；打包实测输出 4 条 warning，**打包本身仍 exit 0**）—— **待决策**（升级须改 `Cargo.lock` ⇒ 须显式授权，`AGENTS.md` §3 约束 3）。
+**本轮无关闭**：汇总随之更新：`待决策` 30 → **31**、`合计` 58 → **59**（其余 8 桶**逐格不变**，已用脚本按逐条状态列重算，与汇总表逐格对齐）；「关闭记录」**不变**（仍 **15 行**，与「已关闭」桶 ID 集合逐 ID 一致）。
 **B-43 追加 HEAD 对照注记**：0.3.0 **沿用同一裁定** —— 同样**不发布到 crates.io**（且本轮 `push origin main` / `push origin v0.3.0` **未执行**，见审计 §7.30.5），根 `LICENSE` 与 `Cargo.toml` 的 `license` 声明**两者均未改动**。
 
 **上一轮（2026-12-23 第 28 轮）**：**ST 验收执行器落地** —— `AC-01~08` 从**设计覆盖**变为**可执行 ＋ 有回归护栏**（详见审计 §7.29）。
