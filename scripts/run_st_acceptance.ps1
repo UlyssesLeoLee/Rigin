@@ -22,19 +22,29 @@ ST 验收执行器（`UAI-ST-001` §13 CI/CD 集成）。
 
 用法:
   pwsh -File scripts/run_st_acceptance.ps1
-  pwsh -File scripts/run_st_acceptance.ps1 -RepoRoot D:\rigin-wt\r5 -TargetDir E:\DevCache\cargo\target-rigin-q6
+  pwsh -File scripts/run_st_acceptance.ps1 -RepoRoot D:\rigin-wt\r7 -TargetDir E:\DevCache\cargo\target-rigin-q5
+  # CI（ubuntu-latest，pwsh 在 runner 上预装）:
+  pwsh -File scripts/run_st_acceptance.ps1 -RepoRoot . -TargetDir "${{ github.workspace }}/target" -Jobs 0
 #>
 
 param(
     # 仓库根（默认取本脚本所在目录的上一级）
     [string]$RepoRoot = (Split-Path -Parent $PSScriptRoot),
-    # 私有 target 目录（避免与他人 lane 抢同一把锁）
-    [string]$TargetDir = 'E:\DevCache\cargo\target-rigin-st',
+    # 私有 target 目录（避免与他人 lane 抢同一把锁）。
+    # **不设默认值** —— 缺省取系统临时目录下的 `rigin-st-target`，
+    # 以免在非 Windows 平台上生成形如 `E:\DevCache\...` 的畸形目录名。
+    [string]$TargetDir = '',
     # cargo 可执行文件（默认取 PATH 上的 rustup proxy —— 它按仓库根
     # rust-toolchain.toml 解析 toolchain，与 CI 的 1.98.0 一致）
     [string]$Cargo = '',
-    # 只跑指定场景（默认全部 AC-01~08）
-    [string[]]$Only = @()
+    # 只跑指定场景（默认全部 AC-01~08）。每个值是 libtest 的**单个**
+    # 过滤串（子串匹配）；给多个时**逐个串行执行**（libtest 只接受
+    # 一个位置过滤参数，`a|b` 不是正则）。
+    [string[]]$Only = @(),
+    # 编译并行度（`-j`）。本机内存吃紧 ⇒ 缺省 1；CI 可传 0（用满核）。
+    [int]$Jobs = 1,
+    # 只聚合已有分片，**不**执行场景（供 CI 先跑 cargo test 再聚合的用法）
+    [switch]$AggregateOnly
 )
 
 $ErrorActionPreference = 'Continue'
@@ -45,13 +55,28 @@ if ([string]::IsNullOrWhiteSpace($Cargo)) {
         $Cargo = $cmd.Source
     }
     else {
-        $Cargo = 'C:\Users\leo19\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\cargo.exe'
+        # 与 `run_ci_gates.ps1` 同口径：优先用 **rustup proxy**
+        # （`<CARGO_HOME>/bin/cargo.exe`）—— proxy 按 `rust-toolchain.toml`
+        # 解析版本（本机实测 = cargo 1.98.0）；**不要**退到某个 toolchain 目录里的
+        # cargo.exe（那会绕过 1.98 pin）。
+        $proxy = Join-Path $env:CARGO_HOME 'bin\cargo.exe'
+        if (-not [string]::IsNullOrWhiteSpace($env:CARGO_HOME) -and (Test-Path $proxy)) {
+            $Cargo = $proxy
+        }
+        else {
+            Write-Host 'cargo 未找到（PATH 上没有 cargo，且 $CARGO_HOME\bin\cargo.exe 不存在）' -ForegroundColor Red
+            exit 2
+        }
     }
 }
 
 if (-not (Test-Path $Cargo)) {
     Write-Host "cargo 未找到: $Cargo" -ForegroundColor Red
     exit 2
+}
+
+if ([string]::IsNullOrWhiteSpace($TargetDir)) {
+    $TargetDir = Join-Path ([System.IO.Path]::GetTempPath()) 'rigin-st-target'
 }
 
 $env:CARGO_TARGET_DIR = $TargetDir
@@ -65,24 +90,56 @@ if ([string]::IsNullOrWhiteSpace($env:UAI_ST_REPORT_DIR)) {
 Push-Location $RepoRoot
 try {
     Write-Host "REPO=$RepoRoot"
-    Write-Host "CARGO=$Cargo  TARGET_DIR=$TargetDir  REPORT_DIR=$env:UAI_ST_REPORT_DIR"
-    Write-Host ("rustc: " + (& rustc --version))
-
-    # ---- 1. 执行 ST 场景 ----
-    $cargoArgs = @('test', '-p', 'uai-tests', '--test', 'st_acceptance', '-j', '1', '--', '--nocapture')
-    if ($Only.Count -gt 0) {
-        # 场景过滤：按测试名子串（`st_ac03` 之类）
-        $filter = ($Only | ForEach-Object { $_ }) -join '|'
-        $cargoArgs += "--test-threads=1"
-        Write-Host "scenario filter: $filter"
+    Write-Host "CARGO=$Cargo  TARGET_DIR=$TargetDir  REPORT_DIR=$env:UAI_ST_REPORT_DIR  JOBS=$Jobs"
+    # `rustc` 未必在 PATH 上（cargo 是 rustup proxy，自己解析 toolchain），
+    # 故**不**裸调 `rustc --version`（在 CI 上会直接报错）。
+    $rustcCmd = Get-Command rustc -ErrorAction SilentlyContinue
+    if ($rustcCmd) {
+        Write-Host ("rustc: " + (& $rustcCmd.Source --version))
     }
-    Write-Host ''
-    Write-Host '===== ST SCENARIOS ====='
-    $sw = [System.Diagnostics.Stopwatch]::StartNew()
-    & $Cargo @cargoArgs
-    $testExit = $LASTEXITCODE
-    $sw.Stop()
-    Write-Host ("EXIT=$testExit  SECONDS=" + [math]::Round($sw.Elapsed.TotalSeconds, 1))
+    else {
+        Write-Host 'rustc: (不在 PATH 上；toolchain 由 cargo proxy 按 rust-toolchain.toml 解析)'
+    }
+
+    $testExit = 0
+
+    if (-not $AggregateOnly) {
+        # ---- 0. 先构建 uai-cli ----
+        # ST-AC-05 会**真的调用** `uai-cli` 二进制（`corrections` 子命令），
+        # 而 `cargo test -p uai-tests --test st_acceptance` **不会**构建
+        # 另一个包的二进制 ⇒ 必须显式构建，否则 ST 用例找不到二进制。
+        Write-Host ''
+        Write-Host '===== BUILD uai-cli ====='
+        & $Cargo build -p uai-cli -j $Jobs
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "构建 uai-cli 失败 (exit=$LASTEXITCODE)" -ForegroundColor Red
+            exit $LASTEXITCODE
+        }
+
+        # ---- 1. 执行 ST 场景 ----
+        # libtest 的过滤参数是**位置参数**且只接受一个 ⇒ 多场景时逐个执行。
+        $cargoArgs = @('test', '-p', 'uai-tests', '--test', 'st_acceptance', '-j', "$Jobs", '--', '--nocapture', '--test-threads=1')
+        Write-Host ''
+        Write-Host '===== ST SCENARIOS ====='
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        if ($Only.Count -gt 0) {
+            foreach ($scenario in $Only) {
+                Write-Host "--- scenario filter: $scenario ---"
+                & $Cargo @cargoArgs $scenario
+                if ($LASTEXITCODE -ne 0) { $testExit = $LASTEXITCODE }
+            }
+        }
+        else {
+            & $Cargo @cargoArgs
+            $testExit = $LASTEXITCODE
+        }
+        $sw.Stop()
+        Write-Host ("EXIT=$testExit  SECONDS=" + [math]::Round($sw.Elapsed.TotalSeconds, 1))
+    }
+    else {
+        Write-Host ''
+        Write-Host '===== ST SCENARIOS（跳过：-AggregateOnly）====='
+    }
 
     # ---- 2. 聚合分片 ----
     $reportDir = $env:UAI_ST_REPORT_DIR
@@ -115,6 +172,8 @@ try {
     $latencies = @($results | Where-Object { $null -ne $_.elapsed_ms } | ForEach-Object { [double]$_.elapsed_ms } | Sort-Object)
     $p50 = if ($latencies.Count -gt 0) { $latencies[[math]::Floor($latencies.Count * 0.5)] } else { 0.0 }
     $p95 = if ($latencies.Count -gt 0) { $latencies[[math]::Min($latencies.Count - 1, [math]::Ceiling($latencies.Count * 0.95) - 1)] } else { 0.0 }
+    # §7.5 的度量采集口径要求 `latency_p50/p95/p99` **三个**分位（此前只算到 p95）。
+    $p99 = if ($latencies.Count -gt 0) { $latencies[[math]::Min($latencies.Count - 1, [math]::Ceiling($latencies.Count * 0.99) - 1)] } else { 0.0 }
 
     $summary = [ordered]@{
         generated_by = 'scripts/run_st_acceptance.ps1'
@@ -126,6 +185,7 @@ try {
         acceptance_pass_rate = $rate
         latency_p50_ms = [math]::Round($p50, 2)
         latency_p95_ms = [math]::Round($p95, 2)
+        latency_p99_ms = [math]::Round($p99, 2)
         scenarios = @($results | ForEach-Object {
                 [ordered]@{
                     scenario_id = $_.scenario_id
@@ -138,6 +198,7 @@ try {
 
     $jsonPath = Join-Path $reportDir 'st-report.json'
     $mdPath = Join-Path $reportDir 'st-report.md'
+    New-Item -ItemType Directory -Force -Path $reportDir | Out-Null
     [System.IO.File]::WriteAllText(
         $jsonPath,
         ($summary | ConvertTo-Json -Depth 8),
@@ -148,7 +209,7 @@ try {
     $md += ''
     $md += "- 场景总数: **$total**（pass **$passed** ／ partial **$partial** ／ fail **$failed**）"
     $md += "- `acceptance_pass_rate`: **$rate**（partial **不计入**通过 —— 未闭合就是未闭合）"
-    $md += "- 延迟: p50 = **$([math]::Round($p50, 2)) ms** ／ p95 = **$([math]::Round($p95, 2)) ms**"
+    $md += "- 延迟: p50 = **$([math]::Round($p50, 2)) ms** ／ p95 = **$([math]::Round($p95, 2)) ms** ／ p99 = **$([math]::Round($p99, 2)) ms**"
     $md += ''
     $md += '| 场景 | 判定 | 耗时 (ms) | 说明 |'
     $md += '|---|---|---|---|'
@@ -166,6 +227,7 @@ try {
     Write-Host '===== ST REPORT ====='
     Write-Host "scenarios: $total  pass: $passed  partial: $partial  fail: $failed"
     Write-Host "acceptance_pass_rate: $rate"
+    Write-Host "latency_ms: p50=$([math]::Round($p50, 2))  p95=$([math]::Round($p95, 2))  p99=$([math]::Round($p99, 2))"
     Write-Host "report: $jsonPath"
     Write-Host "report: $mdPath"
 

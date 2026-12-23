@@ -48,6 +48,7 @@ use uai_core::api::{
     AssetType, CorrectRequest, RunStore, StatusRequest, SubmitRequest, SubmitStatus,
 };
 use uai_core::error::UaiError;
+use uai_core::experience::{CorrectionRecord, CorrectionTarget};
 use uai_core::fbx::skeleton_to_fbx;
 use uai_core::observability;
 use uai_core::pipeline::{run_pipeline_with, PipelineConfig, PipelineOutput, PipelineProviders};
@@ -185,6 +186,30 @@ enum Commands {
         /// run 存储根目录
         #[arg(long, default_value = DEFAULT_STORE)]
         store: PathBuf,
+        /// 以 JSON（三段式响应封装）输出
+        #[arg(long)]
+        json: bool,
+    },
+    /// 列出人工修正记录（IF-003 的**查询侧**；`AC-05` 的 CLI 入口）
+    Corrections {
+        /// run 存储根目录
+        #[arg(long, default_value = DEFAULT_STORE)]
+        store: PathBuf,
+        /// 只列出目标类别为 `joint` 或 `region` 的记录
+        #[arg(long, value_name = "KIND")]
+        kind: Option<String>,
+        /// 只列出被接受（成功案例）的记录
+        #[arg(long, conflicts_with = "rejected")]
+        accepted: bool,
+        /// 只列出被拒绝（失败案例）的记录
+        #[arg(long)]
+        rejected: bool,
+        /// 只列出目标标识等于该值的记录（Joint Candidate ID / Region ID）
+        #[arg(long, value_name = "ID")]
+        target_id: Option<String>,
+        /// 只列出记录 ID 等于该值的记录
+        #[arg(long, value_name = "ID")]
+        id: Option<u64>,
         /// 以 JSON（三段式响应封装）输出
         #[arg(long)]
         json: bool,
@@ -408,6 +433,23 @@ fn main() -> anyhow::Result<()> {
             store,
             json,
         } => cmd_batch_submit(&dir, &asset_type, &store, json),
+        Commands::Corrections {
+            store,
+            kind,
+            accepted,
+            rejected,
+            target_id,
+            id,
+            json,
+        } => cmd_corrections(CorrectionsArgs {
+            store,
+            kind,
+            accepted,
+            rejected,
+            target_id,
+            id,
+            json,
+        }),
     }
 }
 
@@ -660,6 +702,112 @@ fn cmd_correct(args: CorrectArgs) -> anyhow::Result<()> {
     println!("Correction: {}", response.correction_id);
     println!("  hypothesis:  {hypothesis_id}");
     println!("  accepted:    {}", response.accepted);
+    Ok(())
+}
+
+/// `corrections` 子命令的参数（聚合为结构体，仿 `CorrectArgs` 的仓风）
+struct CorrectionsArgs {
+    /// run 存储根目录
+    store: PathBuf,
+    /// 目标类别过滤（`joint` / `region`）
+    kind: Option<String>,
+    /// 只列被接受（成功案例）的记录
+    accepted: bool,
+    /// 只列被拒绝（失败案例）的记录
+    rejected: bool,
+    /// 目标标识过滤
+    target_id: Option<String>,
+    /// 记录 ID 过滤
+    id: Option<u64>,
+    /// 是否输出结构化 JSON
+    json: bool,
+}
+
+/// `corrections` 子命令的 JSON 数据体
+///
+/// `total` 是**过滤后**的条数，`store_total` 是**过滤前**存储内的总条数
+/// —— 两者并存可让调用方区分「没有记录」与「被过滤掉了」。
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CorrectionsPayload {
+    /// 过滤后命中的记录条数
+    pub total: usize,
+    /// 存储内的记录总条数（过滤前）
+    pub store_total: usize,
+    /// 命中的修正记录（恒按 `id` 升序）
+    pub records: Vec<CorrectionRecord>,
+}
+
+/// 解析 `--kind` 取值（`joint` / `region`）
+fn parse_correction_kind(raw: &str) -> Result<CorrectionTarget, UaiError> {
+    match raw {
+        "joint" => Ok(CorrectionTarget::JointCandidate),
+        "region" => Ok(CorrectionTarget::Region),
+        other => Err(UaiError::JsonSchemaError {
+            field: "kind".to_string(),
+            reason: format!("unsupported value '{other}' (supported: joint, region)"),
+        }),
+    }
+}
+
+/// `corrections` 子命令（IF-003 的**查询侧**：列出人工修正记录）
+///
+/// 只读路径：`RunStore::open` → `experience().records()`。
+/// **不需要任何 Provider**（列举不跑流水线），故与 `correct` 的写路径互不依赖。
+fn cmd_corrections(args: CorrectionsArgs) -> anyhow::Result<()> {
+    let CorrectionsArgs {
+        store,
+        kind,
+        accepted,
+        rejected,
+        target_id,
+        id,
+        json,
+    } = args;
+
+    let target_kind = match kind.as_deref() {
+        None => None,
+        Some(raw) => match parse_correction_kind(raw) {
+            Ok(k) => Some(k),
+            Err(err) => return fail(&error_response(&err, "corrections"), json),
+        },
+    };
+
+    let run_store = match RunStore::open(&store) {
+        Ok(s) => s,
+        Err(err) => return fail(&error_response(&err, "corrections"), json),
+    };
+    let all = run_store.experience().records();
+    let records: Vec<CorrectionRecord> = all
+        .iter()
+        .filter(|r| target_kind.is_none_or(|k| r.target_kind == k))
+        .filter(|r| !accepted || r.accepted)
+        .filter(|r| !rejected || !r.accepted)
+        .filter(|r| target_id.as_ref().is_none_or(|t| &r.target_id == t))
+        .filter(|r| id.is_none_or(|wanted| r.id == wanted))
+        .cloned()
+        .collect();
+    let payload = CorrectionsPayload {
+        total: records.len(),
+        store_total: all.len(),
+        records,
+    };
+
+    if json {
+        let envelope = ApiResponse::success(&payload);
+        println!("{}", serde_json::to_string_pretty(&envelope)?);
+        return Ok(());
+    }
+    println!("Corrections: {} / {}", payload.total, payload.store_total);
+    for record in &payload.records {
+        println!(
+            "  #{:<4} {:<14} {:<20} accepted={:<5} {}",
+            record.id,
+            format!("{:?}", record.target_kind),
+            record.target_id,
+            record.accepted,
+            record.condition_signature
+        );
+    }
     Ok(())
 }
 

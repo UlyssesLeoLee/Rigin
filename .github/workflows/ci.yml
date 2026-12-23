@@ -58,6 +58,36 @@ jobs:
       - run: cargo test --all-features --no-fail-fast
       - run: cargo test --doc
 
+  system-test:
+    name: ST (system acceptance AC-01~08)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assert rustc is 1.98.x
+        shell: bash
+        run: |
+          rustc --version | grep -q '^rustc 1\.98\.' \
+            || { echo "::error::本仓库要求 rustc 1.98.x, 实际: $(rustc --version)"; exit 1; }
+      - uses: Swatinem/rust-cache@v2
+      # `UAI-ST-001` §13：PR 推送时跑 **ST fast（AC-01~08）** 并**阻止 merge**。
+      # 形态为 `scripts/run_st_acceptance.ps1` —— §13 示例是 `st_runner.py`，
+      # 但本仓**无 Python**（15 个 `scripts/*.py` 全部不可复跑）⇒ 用其
+      # **PowerShell 等价物**（偏离已登记，审计 §7.29）。
+      # 该脚本会先 `cargo build -p uai-cli` —— `ST-AC-05` 要**真的调用**
+      # `uai-cli` 二进制（`corrections` 子命令），而 `cargo test -p uai-tests`
+      # **不会**构建另一个包的二进制。
+      # `pwsh` 在 ubuntu-latest runner 上预装；`-Jobs 0` = 用满核（CI 机器
+      # 内存充裕，本机才需要 `-j 1`）。
+      - name: ST fast (AC-01~08)
+        run: pwsh -File scripts/run_st_acceptance.ps1 -RepoRoot . -TargetDir "${{ github.workspace }}/target" -Jobs 0
+      # §13 要求产出 `reports/st/` artifact（示例用 upload-artifact@v3，
+      # 已弃用 ⇒ 用现行 v4，与 build job 同一写法）。
+      - uses: actions/upload-artifact@v4
+        with:
+          name: st-report
+          path: reports/st/
+          if-no-files-found: error
+
   docs:
     name: Docs
     runs-on: ubuntu-latest

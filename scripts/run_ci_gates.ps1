@@ -59,14 +59,37 @@ if ([string]::IsNullOrWhiteSpace($Cargo)) {
         $Cargo = $cmd.Source
     }
     else {
-        $Cargo = 'C:\Users\leo19\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\cargo.exe'
+        # ⚠️ 2026-12-23 第 30 轮修正：原先的 fallback 指向
+        # `C:\Users\leo19\.rustup\toolchains\stable-...\bin\cargo.exe` ——
+        # ① **绕过 `rust-toolchain.toml` 的 1.98 pin**（直接调 toolchain 目录里的
+        #    cargo.exe 用的是 stable）⇒ MSRV 门禁形同虚设；
+        # ② 路径**硬编码到单机**的 `C:\Users\leo19\.rustup`（本机真正的
+        #    RUSTUP_HOME 是 `E:\DevCache\rustup`）。
+        # 改为优先用 **rustup proxy**（`<CARGO_HOME>/bin/cargo.exe`）——
+        # proxy 按 `rust-toolchain.toml` 解析版本（本机实测 = cargo 1.98.0）。
+        $proxy = Join-Path $env:CARGO_HOME 'bin\cargo.exe'
+        if (-not [string]::IsNullOrWhiteSpace($env:CARGO_HOME) -and (Test-Path $proxy)) {
+            $Cargo = $proxy
+        }
     }
+}
+
+if ([string]::IsNullOrWhiteSpace($Cargo)) {
+    Write-Host 'cargo 未找到：PATH 上无 cargo，且 $CARGO_HOME\bin\cargo.exe 不存在。' -ForegroundColor Red
+    Write-Host '请显式传入 -Cargo <rustup proxy 的绝对路径>（proxy 按 rust-toolchain.toml 解析 1.98）。' -ForegroundColor Yellow
+    exit 2
 }
 
 if (-not (Test-Path $Cargo)) {
     Write-Host "cargo 未找到: $Cargo" -ForegroundColor Red
     Write-Host '可用工具链:' -ForegroundColor Yellow
-    Get-ChildItem 'C:\Users\leo19\.rustup\toolchains' -ErrorAction SilentlyContinue |
+    $toolchainRoot = if ([string]::IsNullOrWhiteSpace($env:RUSTUP_HOME)) {
+        Join-Path $env:USERPROFILE '.rustup\toolchains'
+    }
+    else {
+        Join-Path $env:RUSTUP_HOME 'toolchains'
+    }
+    Get-ChildItem $toolchainRoot -ErrorAction SilentlyContinue |
         ForEach-Object { Write-Host "  $($_.Name)" }
     exit 2
 }
@@ -94,7 +117,23 @@ try {
     Write-Host "REPO=$RepoRoot"
     Write-Host "HEAD=$head  dirty_entries=$dirty"
     Write-Host "CARGO=$Cargo  TARGET_DIR=$TargetDir  RUSTFLAGS=$env:RUSTFLAGS"
-    Write-Host ("rustc: " + (& rustc --version))
+    # ⚠️ 不要裸调 `rustc --version` —— rustc 常常不在 PATH 上（见 AGENTS.md §2），
+    # 裸调会抛 CommandNotFoundException（`$ErrorActionPreference = 'Continue'` 下
+    # 只是打印噪声，但会掩盖「用的是哪个 toolchain」这个关键信息）。
+    # 改为：先找 PATH 上的 rustc，再退回 `<CARGO_HOME>/bin/rustc.exe`（rustup proxy）。
+    $rustcCmd = Get-Command rustc -ErrorAction SilentlyContinue
+    if ($rustcCmd) {
+        Write-Host ("rustc: " + (& $rustcCmd.Source --version))
+    }
+    else {
+        $rustcProxy = Join-Path $env:CARGO_HOME 'bin\rustc.exe'
+        if (Test-Path $rustcProxy) {
+            Write-Host ("rustc: " + (& $rustcProxy --version) + '  (rustup proxy)')
+        }
+        else {
+            Write-Host 'rustc: 未找到（PATH 与 $CARGO_HOME\bin 均无）—— 本次门禁的 toolchain 未能自证'
+        }
+    }
 
     $gates = @(
         @{ Name = '1 fmt';     Args = @('fmt', '--all', '--', '--check') },

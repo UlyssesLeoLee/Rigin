@@ -27,6 +27,15 @@
 //! 复用 `pipeline_integration.rs` 的既有范式。**该偏离已如实登记**
 //! （见 `docs/14-gemarc-5d-atlas-v10.0/ADVERSARIAL_AUDIT.md` 第 28 轮章节）。
 //!
+//! **唯一的例外 —— CLI 子进程（`ST-AC-05`）**：上述「不装 Provider」的理由只对
+//! **跑流水线**的路径成立；而「查询修正记录」**不需要任何 Provider** ⇒
+//! `ST-AC-05` 会**真的调用** `uai-cli corrections` 子命令，断言 `AC-05` 的
+//! 「可查询」在**产品 CLI** 上成立（此前只在进程内 API 上成立 ⇒ 已登记为 **B-54**）。
+//! 二进制定位见 [`uai_cli_binary`]（不依赖 CWD / PATH）。
+//! ⚠️ `cargo test -p uai-tests --test st_acceptance` **不会**构建 `uai-cli` 的
+//! 二进制 ⇒ 须先 `cargo build -p uai-cli`
+//! （`scripts/run_st_acceptance.ps1` 已内置该步骤；CI 的 `system-test` job 同）。
+//!
 //! ## 断言纪律（**不硬造通过**）
 //!
 //! 每条 AC 的**可判定部分**写成本文件中的断言；**不可判定部分**
@@ -57,6 +66,27 @@ use uai_mock_providers::{
 // ============================================================
 // 公共设施
 // ============================================================
+
+/// 定位同 target 目录下的 `uai-cli` 可执行文件
+///
+/// `cargo test` 把测试可执行文件放在 `<target>/<profile>/deps/`，而 `uai-cli`
+/// 的二进制在 `<target>/<profile>/` ⇒ 从 `current_exe()` 上溯两级即可定位 ——
+/// **不依赖 CWD、不依赖 PATH、不依赖环境变量**（§5.6 的隔离要求）。
+///
+/// ⚠️ `cargo test -p uai-tests --test st_acceptance` **不会**构建另一个包的
+/// 二进制 ⇒ 调用方须先 `cargo build -p uai-cli`
+/// （`scripts/run_st_acceptance.ps1` 已内置该步骤；CI 的 `system-test` job 同）。
+fn uai_cli_binary() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let profile_dir = exe.parent()?.parent()?;
+    let name = if cfg!(windows) {
+        "uai-cli.exe"
+    } else {
+        "uai-cli"
+    };
+    let candidate = profile_dir.join(name);
+    candidate.is_file().then_some(candidate)
+}
 
 /// 夹具根目录（**不依赖当前工作目录**）
 fn fixture_root() -> PathBuf {
@@ -627,13 +657,15 @@ fn st_ac04_physics_verification_is_traceable_per_candidate() {
 /// ② 记录**落盘**（重开 store 后仍在 ⇒ 证明是「存储」而非仅内存）；
 /// ③ 记录字段完整：`corrected_value` / `reason_text` / `physics_score` /
 ///    `original_snapshot` 齐备（`AC-05` 的期望③）；
-/// ④ 可**查询**（`experience().records()` 取回并逐条核对）。
+/// ④ 可**查询**（`experience().records()` 取回并逐条核对）；
+/// ⑤ **CLI 查询入口成立** —— 真实调用 `uai-cli corrections` 子命令，
+///    该记录必须在**产品 CLI** 上可见（`AC-05` 的「可查询」不得只在
+///    进程内 API 上成立）。
 ///
-/// **本用例不覆盖**：CLI 层的「查询」入口 —— `uai-cli` 的子命令集合里
-/// **没有**「列出修正记录」的命令（`uai-cli/src/main.rs:74-196`）⇒
-/// 「查询」在**进程内 API** 上可执行，在 **CLI** 上不可执行（已登记为缺口）。
-/// 另：`physics_score` 在无物理报告时退化为中性先验 0.5
+/// **本用例不覆盖**：`physics_score` 在无物理报告时退化为中性先验 0.5
 /// （`uai-core/src/api.rs:756`）⇒ 只断言其 ∈ [0,1]，**不断言**其等于某具体物理值。
+/// `CorrectionTarget::Region` 在**产品路径上不可达**（CLI 的 `correct` 固定写
+/// `JointCandidate`）⇒ 本用例不覆盖 region 类别的记录（登记为 **B-60**）。
 #[test]
 fn st_ac05_human_correction_is_stored_and_queryable() {
     let started = Instant::now();
@@ -720,13 +752,48 @@ fn st_ac05_human_correction_is_stored_and_queryable() {
         .expect("the correction must be queryable by target");
     assert_eq!(found.corrected_value, "{\"joint_limit\": 0.35}");
 
+    // ⑤ CLI 查询入口：**真的调用** `uai-cli corrections` 子命令
+    //    （`AC-05` 的「可查询」必须在产品 CLI 上成立，不能只在进程内 API 上）
+    let cli = uai_cli_binary().unwrap_or_else(|| {
+        panic!(
+            "uai-cli binary must be built next to the test executable; \
+             run `cargo build -p uai-cli` first (scripts/run_st_acceptance.ps1 does it)"
+        )
+    });
+    let root_s = root.display().to_string();
+    let out = std::process::Command::new(&cli)
+        .arg("corrections")
+        .arg("--store")
+        .arg(&root_s)
+        .arg("--json")
+        .output()
+        .expect("uai-cli must be executable");
+    assert!(
+        out.status.success(),
+        "uai-cli corrections must exit 0: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let cli_body: serde_json::Value = serde_json::from_str(&String::from_utf8_lossy(&out.stdout))
+        .expect("corrections --json stdout must be valid JSON");
+    assert_eq!(cli_body["status"], "success");
+    assert_eq!(
+        cli_body["data"]["total"], 1,
+        "the CLI must list the stored correction"
+    );
+    assert_eq!(
+        cli_body["data"]["records"][0]["target_id"],
+        hypothesis_id.as_str(),
+        "the CLI-listed record must point at the same target"
+    );
+
     write_report(
         "ST-AC-05",
         "pass",
         started.elapsed().as_secs_f64() * 1000.0,
         &[
             "asserted: submit returns cor_* id and echoes accepted; record survives a reopen; fields complete; queryable in-process",
-            "NOT covered: CLI-side query entry point (uai-cli has no 'list corrections' subcommand)",
+            "asserted: queryable through the real uai-cli 'corrections' subcommand (CLI entry point exists)",
+            "NOT covered: CorrectionTarget::Region is unreachable in the product path (CLI writes JointCandidate) — B-60",
         ],
     );
 }

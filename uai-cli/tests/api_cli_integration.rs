@@ -918,3 +918,248 @@ fn test_submit_human_output_shows_run_id_and_status() {
     assert!(text.contains("run_id:"), "must print run_id: {text}");
     assert!(text.contains("accepted"), "must print status: {text}");
 }
+
+// ---------------------------------------------------------------------------
+// corrections —— IF-003 查询侧（`AC-05` 的 CLI 入口）
+// ---------------------------------------------------------------------------
+
+/// 提交一次并取回首个假设 ID（`correct` 的目标标识）
+fn first_hypothesis_id(store: &Path) -> String {
+    let run_id = submit_cube(store, true);
+    let status_out = run(&[
+        "status",
+        &run_id,
+        "--store",
+        &store.display().to_string(),
+        "--json",
+    ]);
+    assert!(
+        status_out.status.success(),
+        "status must exit 0: {}",
+        stderr_of(&status_out)
+    );
+    let status_body = parse_json(&stdout_of(&status_out), "status stdout");
+    status_body["data"]["hypotheses"][0]["id"]
+        .as_str()
+        .expect("must expose a hypothesis id")
+        .to_string()
+}
+
+/// 提交一条修正并回显 `correction_id`
+///
+/// `rejected` 决定该记录是失败案例（`accepted = false`）；
+/// 成功案例**必须**带至少一个非空原因标签（experience 录入口径）。
+fn correct_once(store: &Path, hypothesis_id: &str, rejected: bool, tag: &str) -> String {
+    let store_s = store.display().to_string();
+    let mut args: Vec<&str> = vec![
+        "correct",
+        hypothesis_id,
+        "--value",
+        "REVOLUTE axis=(0,0,1)",
+        "--reason-tag",
+        tag,
+        "--by",
+        "artist@example.com",
+        "--now",
+        "1700000000",
+        "--store",
+        store_s.as_str(),
+    ];
+    if rejected {
+        args.push("--rejected");
+    }
+    args.push("--json");
+    let out = run(&args);
+    assert!(
+        out.status.success(),
+        "correct must exit 0: {}",
+        stderr_of(&out)
+    );
+    parse_json(&stdout_of(&out), "correct --json stdout")["data"]["correction_id"]
+        .as_str()
+        .expect("correction_id must be a string")
+        .to_string()
+}
+
+/// 执行 `corrections --json` 并返回 `data`
+fn corrections_data(store: &Path, extra: &[&str]) -> serde_json::Value {
+    let store_s = store.display().to_string();
+    let mut args: Vec<&str> = vec!["corrections", "--store", store_s.as_str(), "--json"];
+    args.extend_from_slice(extra);
+    let out = run(&args);
+    assert!(
+        out.status.success(),
+        "corrections must exit 0: {}",
+        stderr_of(&out)
+    );
+    let body = parse_json(&stdout_of(&out), "corrections --json stdout");
+    assert_eq!(body["status"], "success");
+    body["data"].clone()
+}
+
+/// `corrections --json` 必须列出已落盘的修正记录（**跨进程**读取）。
+#[test]
+fn test_corrections_json_lists_records() {
+    let store = store_for("corrections_list");
+    let hypothesis_id = first_hypothesis_id(&store);
+    let correction_id = correct_once(&store, &hypothesis_id, false, "wrong_axis");
+
+    let data = corrections_data(&store, &[]);
+    assert_eq!(data["total"], 1);
+    assert_eq!(data["store_total"], 1);
+    let record = &data["records"][0];
+    assert_eq!(record["target_id"], hypothesis_id.as_str());
+    assert_eq!(record["target_kind"], "JointCandidate");
+    assert_eq!(record["accepted"], true);
+    assert_eq!(record["corrected_value"], "REVOLUTE axis=(0,0,1)");
+    assert_eq!(record["reason_tags"][0], "wrong_axis");
+    // 脱敏：邮箱形态的提交者标识不得明文落库（CASE-106）
+    let by = record["corrected_by"].as_str().unwrap_or_default();
+    assert!(!by.contains('@'), "submitted id must be masked, got {by}");
+    assert!(
+        by.starts_with("user_"),
+        "masked id must be prefixed, got {by}"
+    );
+    // 条件签名由存储重算 ⇒ 含目标标识与原因标签
+    let signature = record["condition_signature"].as_str().unwrap_or_default();
+    assert!(
+        signature.contains(&hypothesis_id),
+        "signature must carry the target id, got {signature}"
+    );
+    assert!(
+        signature.contains("wrong_axis"),
+        "signature must carry the reason tag, got {signature}"
+    );
+    // 记录 id（存储内自增序号）与修正回执的 `cor_*` 标识是**两个口径**
+    assert!(
+        record["id"].as_u64().is_some(),
+        "record id must be a number"
+    );
+    assert!(correction_id.starts_with("cor_"));
+}
+
+/// `--accepted` / `--rejected` 必须按成功/失败案例过滤；
+/// `store_total` 恒为**过滤前**的条数。
+#[test]
+fn test_corrections_filters_by_acceptance() {
+    let store = store_for("corrections_filter");
+    let hypothesis_id = first_hypothesis_id(&store);
+    correct_once(&store, &hypothesis_id, false, "wrong_axis");
+    correct_once(&store, &hypothesis_id, true, "too_many_joints");
+
+    let all = corrections_data(&store, &[]);
+    assert_eq!(all["total"], 2);
+    assert_eq!(all["store_total"], 2);
+
+    let accepted = corrections_data(&store, &["--accepted"]);
+    assert_eq!(accepted["total"], 1);
+    assert_eq!(
+        accepted["store_total"], 2,
+        "store_total must not be filtered"
+    );
+    assert_eq!(accepted["records"][0]["accepted"], true);
+
+    let rejected = corrections_data(&store, &["--rejected"]);
+    assert_eq!(rejected["total"], 1);
+    assert_eq!(rejected["records"][0]["accepted"], false);
+    assert_eq!(rejected["records"][0]["reason_tags"][0], "too_many_joints");
+}
+
+/// `--id` / `--target-id` 必须按记录标识与目标标识过滤；
+/// 未命中时 `total = 0` 而 `store_total` 不变。
+#[test]
+fn test_corrections_filters_by_id_and_target() {
+    let store = store_for("corrections_by_id");
+    let hypothesis_id = first_hypothesis_id(&store);
+    correct_once(&store, &hypothesis_id, false, "wrong_axis");
+
+    let by_target = corrections_data(&store, &["--target-id", &hypothesis_id]);
+    assert_eq!(by_target["total"], 1);
+
+    let missing = corrections_data(&store, &["--target-id", "no-such-target"]);
+    assert_eq!(missing["total"], 0);
+    assert_eq!(missing["store_total"], 1);
+
+    let all = corrections_data(&store, &[]);
+    let id = all["records"][0]["id"]
+        .as_u64()
+        .expect("record id must be a number");
+    let id_s = id.to_string();
+    let by_id = corrections_data(&store, &["--id", &id_s]);
+    assert_eq!(by_id["total"], 1);
+    assert_eq!(by_id["records"][0]["id"].as_u64(), Some(id));
+}
+
+/// 空存储必须返回**空列表**而不是错误。
+#[test]
+fn test_corrections_on_empty_store_returns_empty_list() {
+    let store = store_for("corrections_empty");
+    let data = corrections_data(&store, &[]);
+    assert_eq!(data["total"], 0);
+    assert_eq!(data["store_total"], 0);
+    assert_eq!(
+        data["records"].as_array().map(std::vec::Vec::len),
+        Some(0),
+        "records must be an empty array, not null"
+    );
+}
+
+/// 未知 `--kind` ⇒ `UAI-E-1021` ＋ `field = kind`。
+#[test]
+fn test_corrections_rejects_unknown_kind() {
+    let store = store_for("corrections_bad_kind");
+    let out = run(&[
+        "corrections",
+        "--kind",
+        "bogus",
+        "--store",
+        &store.display().to_string(),
+        "--json",
+    ]);
+    assert_eq!(out.status.code(), Some(2));
+    let body = parse_last_json_line(&stderr_of(&out), "bad kind stderr");
+    assert_eq!(body["error"]["code"], "UAI-E-1021");
+    assert_eq!(body["error"]["field"], "kind");
+}
+
+/// `--accepted` 与 `--rejected` 互斥（不得同时给出）。
+#[test]
+fn test_corrections_rejects_conflicting_acceptance_flags() {
+    let store = store_for("corrections_conflict");
+    let out = run(&[
+        "corrections",
+        "--accepted",
+        "--rejected",
+        "--store",
+        &store.display().to_string(),
+    ]);
+    assert!(!out.status.success(), "conflicting flags must fail");
+    let stderr = stderr_of(&out);
+    assert!(
+        stderr.contains("cannot be used with"),
+        "clap must report the conflict, got: {stderr}"
+    );
+}
+
+/// 人类可读模式必须逐条打印记录并给出「命中数 / 存储总数」。
+#[test]
+fn test_corrections_human_output_lists_records() {
+    let store = store_for("corrections_human");
+    let hypothesis_id = first_hypothesis_id(&store);
+    correct_once(&store, &hypothesis_id, false, "wrong_axis");
+    let out = run(&["corrections", "--store", &store.display().to_string()]);
+    assert!(
+        out.status.success(),
+        "corrections must exit 0: {}",
+        stderr_of(&out)
+    );
+    let text = stdout_of(&out);
+    assert!(
+        text.contains("Corrections: 1 / 1"),
+        "must print hit/total, got: {text}"
+    );
+    assert!(
+        text.contains(&hypothesis_id),
+        "human output must carry the target id, got: {text}"
+    );
+}
