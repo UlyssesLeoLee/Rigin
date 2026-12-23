@@ -3187,6 +3187,46 @@ ID 集合与「已关闭」桶**逐 ID 一致** —— 本轮**无关闭**）。
 ② 初稿把《日志设计》的子阶段写成 **48**（文档原文 `UAI-Log-Design.md:6` 为 **Phase 51**）；
 ③ 初稿漏列 `scripts/cargo-safe.ps1`（PowerShell 脚本共 **5** 个，非 4 个）。
 
+#### 7.30.4 合并 `dev` → `main` 与 tag `v0.3.0`（本地）
+
+| 步骤 | 命令 / 依据 | 结果 |
+|---|---|---|
+| 合并前检查 | `git merge-base --is-ancestor main dev` | **true**（exit 0）—— main 是 dev 的祖先 ⇒ **可 fast-forward** |
+| lane 合入 `dev` | `git -C D:\rigin-wt\dev merge --ff-only agent/quality-r6` | **Fast-forward** `588af34..99ad893`，12 个文件变更（**+416 / −69**），**零冲突** |
+| 合并到 `main` | `git -C D:\Rigin merge --ff-only dev` | **Fast-forward** `98b5be9..99ad893`，**39** 个文件变更（**+7578 / −244**），其中新建 `scripts/run_st_acceptance.ps1` / `uai-tests/tests/st_acceptance.rs` / `mock_contract.rs` / `provider_swap.rs` / `exit_002_counterexample.rs` / `uai-core/src/providers/{profile,registry}.rs` / `uai-mock-providers/src/registry.rs` / FIX-005 反例夹具 ＋ `fixtures.toml` / `.gitattributes` |
+| 一致性核验 | `git diff --stat main dev` | **空** —— main 与 dev 的树**逐字节一致** |
+| tag | `git tag -a v0.3.0 -F <msg> 99ad893` | **annotated tag**，指向 `99ad893`（＝ main tip ＝ dev tip ＝ lane tip）；仓库第 **2** 个 tag（`git tag -l` 实测 `v0.2.0` / `v0.3.0`） |
+| **`push`** | `git push origin main` ／ `git push origin v0.3.0` | **未执行** —— 见 §7.30.5 |
+
+**push 前的远端实测状态**：`origin/main` = `98b5be9`（＝ 0.2.0 的发布点，**未变**）、
+`origin/dev` = `d408d79`（**未变**）、`git ls-remote --tags origin` 仅返回 `v0.2.0`
+（**无 v0.3.0**）⇒ 远端**完全未受影响**。
+
+#### 7.30.5 **`push` 未执行**（授权边界）
+
+**为什么没推**：发版前发出的一次问卷（3 个选项：现在就发 0.3.0 ／ 只合 main 不 push ／
+等 BACKLOG 决策后再发）**60 秒超时自动选中**「现在就发 0.3.0」
+（`responseSource: automatic_timeout`，`explicitUserConfirmation: false`）——
+按本仓纪律，**自动选择 ≠ 用户确认**，且**自动选择不得触发公开不可逆动作**
+⇒ `push origin main` 与 `push origin v0.3.0` **均未执行**。
+
+**已执行的都是本地可回退动作**（合并可 `git reset`、tag 可 `git tag -d`）：
+版本升版、CHANGELOG 改写、README/AGENTS 事实校正、门禁执行器修复、
+`dev`→`main` 的 fast-forward 合并、annotated tag `v0.3.0` 的**本地**创建。
+
+**放行后要做的 2 步**（**待用户明确指示**才执行）：
+
+```powershell
+git -C D:\Rigin push origin main
+git -C D:\Rigin push origin v0.3.0
+```
+
+⇒ `v0.3.0` tag 触发 `.github/workflows/release.yml`（全量门禁 ＋
+`cargo publish --dry-run -p uai-core` ＋ 三平台构建 ＋ artifact 上传）。
+
+**同样未执行**（按既有裁定）：**crates.io 发布**（需 registry token ＋ **B-43** 的
+license 未对齐）、**license 处置**（维持现状）。
+
 #### 7.30.6 文档同步
 
 - `Cargo.toml`（根 ＋ 3 个成员 crate）：`version` 0.2.0 → **0.3.0**（含 **4 处** path 依赖字面量）。
