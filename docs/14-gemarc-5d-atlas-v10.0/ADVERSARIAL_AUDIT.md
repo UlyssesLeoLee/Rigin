@@ -2863,3 +2863,201 @@ Grammar / Motion 侧的联合判定仍缺 ⇒ 登记 **B-48**（见 §7.28.6）�
   本轮两个提交：代码 ＋ 资产 ＋ 夹具 `887c3f2`（`feat(joint): EXIT-002 …`）、
   文档（本提交，`docs(atlas): §7.28 …`）。
   **本轮未 `push`** —— 治理默认（`AGENTS.md` §5）；**未合入 `main`、未发版**（发布轮次未启动）。
+
+### 7.29 第 28 轮（2026-12-23）：AC-01~08 的 ST 验收执行器 ＋ 关节候选进入输出面
+
+#### 7.29.1 本轮口径（取仓库既有成文标准，不自造定义）
+
+**缺口来源**：前 27 轮把 `UAI-POC-EXIT-001~008` 全部闭合，但 **L2（`AC-01~08` 端到端验收）**
+在**执行层面**始终为 0 —— `docs/09-st-test-design/15-self-review.md:12` 的
+「AC-01~08 全部覆盖 ✅」指的是**设计覆盖**（§7 的 8 张用例卡），
+仓库里**没有任何 ST 执行器**（全仓 grep `ST-AC-0[0-9]` 只命中 `docs/` 追踪表，
+**代码侧零命中**）。本轮首次落地**执行器**。
+
+**规格依据**（全部为仓库既有成文标准）：
+
+| 来源 | 条款 | 本轮对应 |
+|---|---|---|
+| `docs/09-st-test-design/07-acceptance.md` | `AC-01~08`（`UAI-REQ-§37`） | 逐条落成可执行断言（**可判定部分**） |
+| `docs/09-st-test-design/10-environment.md:25` | 「建立 `tests/system/` 目录，与单元/集成测试隔离；ST 入口通过 `cargo test --test system` 或独立二进制（e.g. st-runner binary）触发」 | 取**前者**：`uai-tests/tests/st_acceptance.rs`（独立测试二进制 ⇒ 与 UT/IT 隔离；CI `test` job 自动覆盖） |
+| `docs/09-st-test-design/05-strategy.md:51` | 命名约定 `st_<scenario>_<variant>_<expected>` | 8 条用例全部遵循（如 `st_ac02_counterexample_confidence_far_below_real_joint`） |
+| `docs/09-st-test-design/14-traceability.md:16` | 场景编号 `acceptance (AC-01~08) → ST-AC-01~08` | 用例名与报告分片均以 `ST-AC-0N` 编号 |
+| `docs/09-st-test-design/05-strategy.md:55` | 测试隔离：每个用例独立 test env，不跨用例共享状态 | 每个用例独立 `temp_dir/uai-st/<场景编号>` 存储目录（**无随机数** ⇒ 可复现） |
+| `docs/09-st-test-design/13-cicd.md:26`~`:33` | CI 形态 `./scripts/st_runner.py --scenarios ...` ⇒ 产出 `reports/st/` artifact | `scripts/run_st_acceptance.ps1`（**PowerShell 而非 Python**，见 §7.29.5 偏离登记 ②） |
+| `docs/09-st-test-design/12-acceptance-kpi.md:45`~`:52` | 度量采集：`acceptance_pass_rate` / `latency_p50/p95/p99` / `throughput` | 聚合脚本产出 `acceptance_pass_rate` ＋ 延迟分位；吞吐写在 `ST-AC-04-metrics.json` |
+| `docs/09-st-test-design/12-acceptance-kpi.md:14` | 「CI 必过门禁：AC-01~AC-08 全部通过」 | 本轮给出**逐条判定**（pass / partial ＋ 缺口登记），**不**宣称 8/8 通过 |
+
+**本轮的口径边界（明确不主张的内容）**：本轮**只**闭合「AC 的**可执行部分**已可执行并有回归护栏」。
+凡受当前实现或规格缺口限制而**不可判定**的期望，一律**逐条登记为 BACKLOG**，
+**不**以「恒真断言」「场景级恒定结论」冒充通过。
+
+#### 7.29.2 取证：AC-01~08 在现有实现上的可执行性（**不改代码的只读取证**）
+
+取证方式：两个**只读**探查子代理（`explore`），逐问给出 `文件:行号` 依据，
+**未运行 cargo**（遵守本机内存约束）；结论由本轮**实测复核**，其中 **2 处表述已修正**（见本节末）。
+
+| AC | 判定 | 关键事实（含 `文件:行号`） | 缺口 |
+|---|---|---|---|
+| AC-01 | 部分 | `submit` **同步**执行（`api.rs:586`）⇒ 无需轮询；`--store` 可隔离（`main.rs:118`）；`StatusResponse` 含 `structural_part_graph` / `hypotheses` / `confidence_data`（`api.rs:230-249`） | ① `FIX-003` 资产**不存在**（无 `.obj`、无 `fixtures.toml` 条目）；② 全仓 grep `unknown category` 在 `uai-core` / `uai-cli` **零命中** ⇒ 代码无「类别」概念，该期望**恒真无判别力**；③ `RunState` 无 `PartiallyCompleted`（`api.rs:182`） |
+| AC-02 | **已闭合**（第 27 轮） | 见审计 §7.28 | — |
+| AC-03 | 部分 → **本轮补齐核心阻断** | `ConfidenceExplanation` **实为** `Explanation`（`confidence.rs:177`）；`alternatives_summary` 存在（`confidence.rs:185`）；`Region.triggering_rules` 存在（`partition.rs:260`） | **核心阻断**：`PipelineOutput` **无** `joint_candidates` 字段 ⇒ `joint_candidates` 只是 `pipeline.rs:354` 的局部变量 ⇒ `JointHypothesis.confidence` / `JointEvidence` 在**任何输出面**都不可见；`HypothesisSummary`（`api.rs:195-206`）**丢弃** `Hypothesis.source_rule_refs` |
+| AC-04 | 部分 | 19 个 `.obj` 资产（≥ 10 ✓）；`validations` 对**被验证的候选**一条（`pipeline.rs:252`、`:691`）；`overall_pass: Option<bool>` 可统计 | ① Mock 物理**场景级**（`physics.rs:44-49` 的 `simulate` **丢弃全部输入**）⇒ 通过率与资产**无关**；② 前置「Mock Physics 预置正常通过场景 ≥ 70%」实测 **1/7 ≈ 14%**（物理相关 1/2 = 50%）；③ 「失败案例写入 Experience Graph」**无写入路径**；④ CLI 路径无物理端口（`main.rs:303`）⇒ `overall_pass = None` |
+| AC-05 | 部分 | 提交（`main.rs:624` → `api.rs:746`）、存储（`api.rs:780` → `<store>/runs.json`）、查询（`api.rs:527` `experience()` → `records()`）均已实装 | ① **CLI 无查询子命令**（`main.rs:74-196`）；② `ExperienceStore` **无**按 ID / kind / accepted 的过滤方法；③ `CorrectionTarget::Region` 在产品路径**不可达**（`api.rs:750` 硬编码） |
+| AC-06 | **可执行** | `uai-core/src/` 23 个 `.rs` 承载全部核心域；全仓 15 个 `.py` **全在 `scripts/`**；全部 `Cargo.toml` 零 `python` / `pyo3` / `maturin` | 本机**无 Python** ⇒ 检查须用 Rust/PowerShell；`scripts/fix_mesh_parse.py` 是一次性源码修补器（**显式披露**） |
+| AC-07 | **不可执行** | 失败案例可造（`physics_fail` ⇒ `overall_pass = Some(false)`）；失败事实**已**留在 `PipelineOutput.validations` ＋ `warnings` | ① `CorrectionRecord` **无**结构化报告字段（只有标量 `physics_score`，`experience.rs:146-176`）；② `CorrectionTarget` 只有 `JointCandidate` / `Region`；③ `state.experience` 唯一写入点是**人工** `correct`（`api.rs:767`）；④ `PatternGraph::mine*` **生产调用者为 0**；⑤ 全候选否决时 run **仍是 `Completed`**（`pipeline.rs:710-726`）⇒ 判据「失败案例数 == Failed/PartiallyCompleted 数」**恒为 0** |
+| AC-08 | 基本可执行 | 阶段 1~10 全记录（`pipeline.rs:200-211`）；`ValidationReport` 含 MVP 三项（`validation.rs:44-59`） | `StageRecord` **无** per-stage 产出字段 ⇒ 「每阶段产出符合 §39」不可断言；`StatusResponse` **无** `skeleton` 字段 ⇒ 骨架须走 `rig --json` |
+
+**取证结论经本轮实测修正的 2 处表述**（如实登记，避免后人沿用错误口径）：
+
+| # | 取证原表述 | 实测事实 | 处置 |
+|---|---|---|---|
+| ① | 「`validations` 是**逐候选**一条」（`AC-04` / `AC-07` 行） | **不准确**：候选循环在第一个「物理通过 / 未参与」的候选处**即采用并返回**（`pipeline.rs:704`）⇒ **并非每个候选都必然有报告**；只有「全部候选被否决」时才验证完全部候选 | 本轮 ST 用例改用正确口径（报告数 ≤ 候选数 ＋ 报告的 `hypothesis_id` 归属真实候选）；**并**发现既有断言 `test_pipeline_succeeds_on_every_builtin_fixture` 的「`validations.len() == hypotheses.len()`」**依赖「`physics_fail` ⇒ 全否决 ⇒ 全验证」这一场景前提**（该前提成立 ⇒ 用例仍绿，但断言的**普遍性**不成立）⇒ 登记为 **B-58** |
+| ② | 「`source_rule_refs` 是 `Hypothesis` 上的规则引用」 | **不完整**：该字段**只对规则驱动（`RuleFallback`）的假设非空** —— LLM 产生的假设其 DSL 来自 Provider，**没有**规则引用 | 本轮 ST 用例改为「降级路径（无 Provider ⇒ 规则兜底）的每条假设必须携带规则引用」；「每个假设都带」是**错**的口径 |
+
+#### 7.29.3 本轮落地项（逐条附位置 ＋ 用例名）
+
+| # | 落地项 | 位置 | 可执行证据 |
+|---|---|---|---|
+| 1 | **关节候选进入管线输出面**（`AC-03` 核心阻断） | `uai-core/src/pipeline.rs:274` `PipelineOutput::joint_candidates`（候选生成 `:354`，构造落点 `:541`） | `st_acceptance.rs:354` `st_ac03_joint_candidates_carry_confidence_and_evidence` |
+| 2 | **`JointHypothesis` 可序列化** | `uai-core/src/joint.rs:175`（＋ `Serialize, Deserialize`）／`:176`（结构） | 同上 |
+| 3 | **规则引用回到输出契约**（`AC-03` 的 `triggering_rules` 引用） | `uai-core/src/api.rs:212` `HypothesisSummary::source_rule_refs`（＋ 构造点） | 同上（断言「降级路径的每条假设都带规则引用」） |
+| 4 | **API 状态响应暴露关节候选** | `uai-core/src/api.rs:263` `StatusResponse::joint_candidates` | 同上（断言 `status --json` 可见） |
+| 5 | **ST 验收执行器（`AC-01~08`）** | `uai-tests/tests/st_acceptance.rs`（8 条用例：`:158` / `:265` / `:354` / `:506` / `:638` / `:758` / `:873` / `:978`） | 实测 **8 passed / 0 failed**（66.70 s；脚本复跑 33.45 s） |
+| 6 | **ST 报告聚合器**（§13 的 `st_runner` 形态） | `scripts/run_st_acceptance.ps1` | 实测产出 `reports/st/st-report.json` ＋ `st-report.md`；`acceptance_pass_rate` = **0.625**（8 场景：pass **5** ／ partial **3** ／ fail **0**） |
+| 7 | **报告产物不入库**（`G5D10-GOV-001` §5 `generated_policy`） | `.gitignore` ＋ `/reports/` | 实测 `git status` 不含 `reports/` |
+
+**ST 场景逐条判定**（实测，判定由用例内的 `write_report` 写出，聚合脚本汇总）：
+
+| 场景 | 判定 | 可执行断言要点 | 明确**不**覆盖 |
+|---|---|---|---|
+| `ST-AC-01` | **partial** | 3 个非模板资产：`submit` 受理 ⇒ `status == Completed` ⇒ PartGraph 非空 ⇒ 假设非空且**恰 1** 主假设 ⇒ `confidence_data` 存在 | ① `FIX-003` 资产缺失；② `RunState` 无 `PartiallyCompleted`；③ 「不抛 unknown category」**恒真无判别力** |
+| `ST-AC-02` | **pass** | 差值 **> 0.3**；反例**全部**候选置信度 < 0.5 且**候选集为空**；正例存在 > 0.7 候选 | — |
+| `ST-AC-03` | **pass** | 每个关节候选：置信度 ∈ [0,1] ＋ **非零**关节性证据 ＋ 联合证据两个分量 ∈ [0,1] ＋ 联合置信度 == 假设置信度；降级路径每条假设带 `source_rule_refs`；`alternatives_summary` ≥ 1；`status --json` 可见关节候选与规则引用 | 候选级 `alternative`（现只有**管线级** `alternatives_summary`） |
+| `ST-AC-04` | **partial** | ≥ 10 资产；报告数 ≤ 候选数 ＋ 报告 `hypothesis_id` 归属真实候选 ＋ 未被跳过；`physics_pass` ⇒ 通过率 1.0、`physics_fail` ⇒ 0.0 且**全候选被验证** | **「≥60% 真实通过率」不可判定**（Mock 物理场景级 ⇒ 通过率与资产无关）；「失败案例写入 Experience Graph」无写入路径；前置「正常通过场景 ≥ 70%」实测 14% |
+| `ST-AC-05` | **pass** | 提交返回 `cor_*` 且回显 `accepted`；**重开后记录仍在**（落盘）；字段齐备（`corrected_value` / `original_snapshot` / `reason_text` / `physics_score ∈ [0,1]`）；可查询并逐条核对 | CLI 侧**无**查询子命令（查询走进程内 API） |
+| `ST-AC-06` | **pass** | 核心域 4 个目录**零** `.py`；全仓 `.py` **只**在 `scripts/`；任何 `Cargo.toml` 零 `python`/`pyo3`/`maturin`；13 个核心域模块齐备 | 「Python 仅存在于 `adapters/llm/`」**空洞满足**（本仓 Python 总量为零）；例外 `scripts/fix_mesh_parse.py` 已显式披露 |
+| `ST-AC-07` | **partial** | ≥ 5 个失败案例；每个 `overall_pass == Some(false)`（**非** `None` —— `None` 表示「跳过」）；报告归属真实候选；可从**落盘** run 产物取回 | 「写入 Experience Graph」无写入路径；判据「失败案例数 == `Failed`/`PartiallyCompleted` 数」**恒为 0**；「Pattern Mining Worker 扫描」无生产调用者 |
+| `ST-AC-08` | **pass** | `Completed`；阶段 **1~10** 全记录；PartGraph / 假设 / 验证报告非空且恰 1 主假设；MVP 三项指标归一且与场景预置一致；关节候选出现在输出面 | 「每阶段产出符合 §39」不可断言（`StageRecord` 无 per-stage 产出字段） |
+
+**语义变更登记**（本轮改动对既有断言的影响，逐条）：
+
+| # | 变更 | 既有断言是否变红 | 依据 |
+|---|---|---|---|
+| ① | `PipelineOutput` 新增 `joint_candidates` ⇒ `rig --json` 的 `data` 多一个键 | **否** | `cli_integration.rs:118-135` 断言的是「**必须含**这 10 键」（**包含型**，非「恰好 10 键」）⇒ 多键不影响 |
+| ② | `HypothesisSummary` 新增 `source_rule_refs` ⇒ `status`/`result --json` 的 `hypotheses[i]` 多一个键 | **否** | `api_cli_integration.rs:285-297` / `:828-840` 断言的是「6 个键**非 null**」（包含型） |
+| ③ | `StatusResponse` 新增 `joint_candidates` ⇒ `status`/`result --json` 多一个键 | **否** | 同上（包含型） |
+| ④ | **既有断言的场景依赖被发现**（非本轮引入） | 否（当前仍绿） | `pipeline_integration.rs:333-337` / `:74-82` 的「`validations.len() == hypotheses.len()`」依赖「`physics_fail` ⇒ 全否决 ⇒ 全验证」；实测 `physics_pass` 场景下 FIX-005 为 **1 份报告 vs 2 条候选** ⇒ 该断言的**普遍性**不成立 ⇒ 登记 **B-58**，**不改**该断言（其前提在当前场景成立） |
+
+#### 7.29.4 未闭合项（本轮**未**赋予新判定语）与新登记 BACKLOG
+
+| 缺口 | 性质 | 根因（实测） | 本轮处置 |
+|---|---|---|---|
+| **`AC-04` 主判据不可判定** | 设计级 | Mock 物理**场景级**（`physics.rs:44-49` 丢弃全部输入）⇒ 通过率与资产无关；且唯一 `overall_pass = true` 的场景仅占 1/7 ≈ 14%（< 70% 前置） | ST 用例只断言「场景预置 ⇒ 结论」这一**函数化**事实；**不**宣称 `AC-04` 主判据闭合 ⇒ **B-50** |
+| **`AC-07` 的 Experience Graph 写入路径缺失** | 规格级 | `CorrectionRecord` 无结构化报告字段；`CorrectionTarget` 无失败类别；`submit` 不写 `experience`；`mine*` 无生产调用者 | ST 用例降格为「失败案例在**落盘 run 产物**内可查询」⇒ **B-51** |
+| **`AC-07` 判据与实现语义冲突** | 规格级 | 全候选否决 ⇒ run 仍 `Completed`；`RunState` 无 `PartiallyCompleted` ⇒ 判据等式恒为 0 | 如实登记，不改实现 ⇒ **B-52** |
+| **`AC-01` 前置资产缺失 ＋ 无「类别」概念** | 规格级 | `FIX-003` 无 `.obj`、无 `fixtures.toml` 条目；代码无 `unknown category` 路径 ⇒ 该期望恒真 | ST 用例改用 3 个非模板资产 ⇒ **B-53** |
+| **`AC-05` 的 CLI 查询入口缺失** | 设计级 | `uai-cli` 无「列出修正记录」子命令；`ExperienceStore` 无过滤方法 | ST 用例走**进程内 API** 路径并登记偏离 ⇒ **B-54** |
+| **ST 未接入 CI 独立 job ＋ UC-01~09 缺位** | 体系级 | §13 要求 PR 跑 ST fast 并阻止 merge ＋ 上传 `reports/st/` artifact | 本轮 ST 由现有 `test` job **间接**覆盖 ⇒ **B-55** |
+| **`StageRecord` 无 per-stage 产出** | 规格级 | 只有 `stage_id`/`status`/`warnings` ⇒ 「每阶段产出符合 §39」不可断言 | 如实登记 ⇒ **B-56** |
+| **接口契约文档未同步新增字段** | 过程级 | `08-interface-design.md:34` 描述的响应字段集不含本轮新增的两项；拆分产物须由 `scripts/split_docs.py` 重生成，而**本机无 Python** | **不改规格原文**（拆分产物不可手工编辑）⇒ **B-57** |
+| **验证报告口径的普遍性未澄清** | 过程级 | 「每候选一条报告」只在「全否决」场景成立（实测 `physics_pass` 下 1 vs 2） | 既有断言**不改**，语义差异登记 ⇒ **B-58** |
+
+**新登记 BACKLOG 9 件**（**B-50 ~ B-58**，全部**待决策**；逐条正文见 `BACKLOG.md`）：
+`B-50` `AC-04` 主判据不可判定 ＋ 前置 14% ／ `B-51` `AC-07` Experience Graph 写入路径 ／
+`B-52` `AC-07` 判据与 `RunState` 语义冲突 ／ `B-53` `AC-01` 的 `FIX-003` 资产与类别概念 ／
+`B-54` `AC-05` 的 CLI 查询入口 ／ `B-55` ST 的 CI job 与 UC-01~09 ／
+`B-56` `StageRecord` 的 per-stage 产出 ／ `B-57` 接口契约文档同步 ／
+`B-58` 验证报告口径的场景依赖。
+汇总随之重算：**待决策 21 → 30、合计 49 → 58**（其余 8 桶**逐格不变**，
+已用脚本按逐条状态列重算并与汇总表逐格对齐）；「关闭记录」**不变**（仍 **15 行**，
+ID 集合与「已关闭」桶**逐 ID 一致** —— 本轮**无关闭**）。
+
+#### 7.29.5 门禁实证（本轮最终代码）
+
+执行环境：`HEAD = ae4510c`（lane 分支 `agent/quality-r5`，**改动未提交**），rustc **1.98.0**，
+`RUSTFLAGS="-D warnings"`、`RUSTDOCFLAGS="-D warnings"`，`-j 1`，私有 `CARGO_TARGET_DIR`
+（`E:\DevCache\cargo\target-rigin-q5`），执行器 `scripts/run_ci_gates.ps1`：
+
+| 门禁 | 命令 | 对应 CI job | 退出码 | 耗时 | 判定 |
+|---|---|---|---|---|---|
+| ① fmt | `cargo fmt --all -- --check` | `lint` | **0** | 2.7 s | ✅ 通过 |
+| ② clippy | `cargo clippy --all-targets --all-features -j 1 -- -D warnings` | `lint` | **0** | 3.5 s | ✅ 通过（0 warn） |
+| ③ test | `cargo test --all-features --no-fail-fast -j 1` | `test` | **0** | 159.3 s | ✅ 通过（**409 passed / 0 failed / 0 ignored**） |
+| ④ doc | `cargo test --doc -j 1` | `test`（第 2 步） | **0** | 7.5 s | ✅ 通过 |
+| ⑤ release | `cargo build --release --workspace -j 1` | `build` | **0** | 1.8 s | ✅ 通过 |
+| ⑥ doc-build | `cargo doc --no-deps --workspace -j 1` ＋ `RUSTDOCFLAGS="-D warnings"` | **`docs`** | **0** | 3.8 s | ✅ 通过 |
+| | | | | | **6 / 6 全绿** |
+
+**逐二进制用例计数**（同一 HEAD、同一 target 目录下**单独重跑**并逐 `test result:` 行抓取）：
+`uai-cli` 8 ／ `api_cli_integration` 19 ／ `cli_integration` 10 ／ `uai-core` 281 ／
+`uai-mock-providers` 22 ／ `exit_002_counterexample` 3 ／ `integration_test` 29 ／
+`mock_contract` 9 ／ `pipeline_integration` 11 ／ `provider_swap` 8 ／
+**`st_acceptance` 8** ＝ **408**，另 doc-test **1**（`uai_core`）＋ **0**（`uai_mock_providers`）
+＝ **409**。（较第 27 轮的 **400**（同口径，不含 doc-test）＋ **8** ＝ 本轮新增的 8 条 ST 场景。）
+
+**本轮门禁不是一次就绿（如实记录）**：
+
+| 轮次 | 失败项 | 处置 |
+|---|---|---|
+| 第 1 轮 | ② clippy 失败 **1** 项：`clippy::doc_markdown` @ `api.rs:210`（`triggering_rules` 未加反引号） | 标识符补反引号（**改实现，不加 `allow`**） |
+| 第 2 轮 | ② clippy 失败 **3** 项：`clippy::float_cmp` @ `st_acceptance.rs:393` ／ `clippy::uninlined_format_args` @ `:770` ／ `clippy::doc_markdown` @ `:859`（`ValidationReport`） | 浮点改 **1e-6 容差比较**（对 `[0,1]` 分值不削弱断言强度）＋ format 参数内联 ＋ 标识符补反引号 |
+| 第 3 轮 | ③ test **EXIT=101** —— `link.exe` **LNK1104** | **环境级**链接失败（详见下），**非代码问题** |
+| 第 4 轮 | — | **6 / 6 全绿**（单次完整复跑） |
+
+⚠️ **LNK1104 的环境级性质（如实登记，不推给代码）**：第 3 轮门禁的 ③ 在链接
+`api_cli_integration` 可执行文件时失败，报 `link.exe` exit 1104 /
+`LNK1104 无法打开文件 "E:\DevCache\cargo\target-rigin-q5\debug\deps\api_cli_integration-3f8610914e698db5.exe"`。
+同期实测本机有**他方项目**（`gvpe-runtime` 的 `cargo bench`）在并行编译，空闲物理内存多次低于
+**4 GB**（本轮另有一次 `cargo` 进程卡在近零 CPU 不动，即等待包缓存锁）。
+**同一 HEAD、同一 target 目录**下重跑即 **EXIT=0（409 passed / 0 failed）**，随后**单次**完整
+6 道门禁全绿 ⇒ 判定为**环境资源竞争**，**非代码缺陷**。
+（处置：等待后重跑；**未**擅杀他方进程。）
+
+**偏离登记**（本轮 2 处，§7.29.1 已引用此处）：
+
+| # | 偏离 | 理由（实测） |
+|---|---|---|
+| ① | **ST 入口用 Rust 进程内测试二进制，而非 CLI 子进程** | `uai-cli` 只依赖 `uai-core`（`UAI-API-Reference:67`）⇒ 不装配任何 Provider ⇒ 物理端口缺失、`overall_pass = None`，`AC-04` 不可度量；且 `batch-submit` 的 `read_dir` **不递归** |
+| ② | **`scripts/run_st_acceptance.ps1` 用 PowerShell，而非规格示例的 `st_runner.py`** | 本机**无 Python**（实测 `python` / `py` 均 NOT FOUND）⇒ `scripts/*.py` 全部不可复跑 |
+
+#### 7.29.6 文档同步
+
+- `BACKLOG.md`：**新增 9 件** —— **B-50**（`AC-04` 主判据不可判定 ＋ 前置 14% < 70%）、
+  **B-51**（`AC-07` 的 Experience Graph 写入路径缺失）、
+  **B-52**（`AC-07` 判据与 `RunState` 语义冲突）、
+  **B-53**（`AC-01` 的 `FIX-003` 资产缺失 ＋ 无「类别」概念）、
+  **B-54**（`AC-05` 的 CLI 查询入口缺失）、
+  **B-55**（ST 未接入 CI 独立 job ＋ UC-01~09 缺位）、
+  **B-56**（`StageRecord` 无 per-stage 产出字段）、
+  **B-57**（接口契约文档未同步本轮新增字段）、
+  **B-58**（验证报告口径的场景依赖），
+  均**待决策**；汇总随之重算（`待决策` 21 → **30**、`合计` 49 → **58**，
+  其余 8 桶**逐格不变**，已用脚本按逐条状态列重算并与汇总表逐格对齐）；
+  「关闭记录」**不变**（本轮**无关闭**）。
+- `ADVERSARIAL_AUDIT.md`：本节（§7.29，含 §7.29.1~§7.29.6）。
+- `G5D10-SRC-001`（来源台账）：v10.10 → **v10.11**，§0.1 改訂履歴追加 1 行；
+  §2.2.3 的 `BACKLOG.md` / `ADVERSARIAL_AUDIT.md` 自身行按第 21~27 轮先例**不回改**
+  （两者版本号仍为 v10.0）。
+- `docs/09-st-test-design/*`：**未改动** —— 本轮落地的是**执行器**，
+  ST **设计原文**（§5 命名约定 / §7 验收卡 / §10.2 入口 / §13 CI 形态）**一字未改**；
+  `AC` 判据与实现的冲突（`B-52` 等）**登记在 BACKLOG**，不改设计原文。
+- `docs/04-poc-plan/05-exit-criteria.md`：**未改动**（`UAI-POC-001 §5` 的原文）。
+- `docs/03-detailed-design/UAI-Data-Dictionary.md` ＋ `08-interface-design.md`：**未改动** ——
+  本轮新增了两个输出字段（`joint_candidates` / `source_rule_refs`），
+  接口契约文档的同步**登记为 B-57**：拆分产物须由 `scripts/split_docs.py` 幂等重生成，
+  而**本机无 Python**（实测 `python` / `py` 均 NOT FOUND）⇒ 无法复跑 ⇒ **不手工编辑拆分产物**。
+- `docs/06-mock-testing/*`：**未改动** —— 本轮未新增/修改 Mock 契约字段
+  （`MockPhysicsProvider` 的场景级预置缺陷登记为 **B-50**，**未**改 YAML：
+  改它会影响 `mock_contract.rs` 的 7 场景断言）。
+- `docs/02-basic-design/17-traceability-matrix.md`：**未改动** —— §17.1.2 变异统计**不变**
+  （本轮**未**新增变异证据，B-32 ⑤ 仍在）。
+- `scripts/run_ci_gates.ps1`：**未改动**（沿用第 25 轮的 6 道门禁，本轮**未新增**）。
+- `scripts/run_st_acceptance.ps1`：**新增**（§13 的 `st_runner` 形态，**PowerShell** 实现）。
+- `uai-tests/tests/st_acceptance.rs`：**新增**（ST 验收执行器，8 条场景）。
+- `.gitignore`：**新增** `/reports/`（ST 报告产物按 `G5D10-GOV-001` §5 `generated_policy` 不入库）。
+- `CHANGELOG.md`：**未改动** —— 本轮为**未发布**的 `dev` 侧改动。
+- `Cargo.toml` / `Cargo.lock`：**零改动**（本轮**未**新增任何外部依赖）。
+- **分支状态**：lane 分支 `agent/quality-r5` **fast-forward 合入 `dev`**
+  （合并前 `dev` = `ae4510c`＝第 27 轮收尾点，**无分叉**）。
+  **本轮未 `push`** —— 治理默认（`AGENTS.md` §5）；**未合入 `main`、未发版**。
+
