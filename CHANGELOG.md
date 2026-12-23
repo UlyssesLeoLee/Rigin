@@ -10,6 +10,17 @@
 
 > 当前 draft。下一版本号待定。
 
+## [0.3.1] - 2026-12-23
+
+> workspace 版本号 `0.3.1`（根 `Cargo.toml` `[workspace.package] version`，4 个成员 crate 经
+> `version.workspace = true` 继承）。发布 tag：`v0.3.1`。
+> 该版本**未发布到 crates.io** —— `release.yml` 只做 `cargo publish --dry-run` 打包校验，
+> 真正的 `cargo publish` 需 registry token 并由 maintainer 本地执行；
+> 且根 `LICENSE`（AGPL-3.0）与 `Cargo.toml` 的 `MIT OR Apache-2.0` 声明仍不一致
+> （**B-43**，经 owner 裁定维持现状）。
+> `Cargo.lock` **仅 4 个成员条目** `version` 联动（实测 `cargo update --workspace --offline
+> --verbose` ⇒ **53 个第三方依赖全部 `Unchanged`**，零新增 / 零移除 / 零降级）。
+
 ### Added
 
 - **`uai-cli corrections` 子命令**（CLI 的第 **10** 个）：列出人工修正记录 ——
