@@ -10,6 +10,85 @@
 
 > 当前 draft。下一版本号待定。
 
+## [0.3.0] - 2026-12-23
+
+> workspace 版本号 `0.3.0`（根 `Cargo.toml` `[workspace.package] version`，4 个成员 crate 经
+> `version.workspace = true` 继承）。发布 tag：`v0.3.0`。
+> 该版本**未发布到 crates.io** —— `release.yml` 只做 `cargo publish --dry-run` 打包校验，
+> 真正的 `cargo publish` 需 registry token 并由 maintainer 本地执行；
+> 且根 `LICENSE`（AGPL-3.0）与 `Cargo.toml` 的 `MIT OR Apache-2.0` 声明仍不一致
+> （**B-43**，经 owner 裁定维持现状）。
+
+### Added
+
+- **ST 验收执行器**（`AC-01~08` 的**可执行部分**）：新增 `uai-tests/tests/st_acceptance.rs`
+  （8 条场景，命名遵循 `docs/09-st-test-design/05-strategy.md:51`，隔离按 `:55`）与
+  `scripts/run_st_acceptance.ps1`（报告聚合器，产出 `reports/st/`）。
+  实测 **8 passed / 0 failed**，`acceptance_pass_rate` = **0.625**
+  （8 场景：pass 5 ／ partial 3 ／ fail 0；partial = `AC-01` / `04` / `07`）（证据 `1c2f8be`）。
+- **关节候选进入输出面**：`PipelineOutput::joint_candidates`、`StatusResponse::joint_candidates`、
+  `HypothesisSummary::source_rule_refs`，`JointHypothesis` 加 `Serialize` / `Deserialize`
+  —— 此前 `joint_candidates` 只是管线内的局部变量，关节置信度与关节性证据**在任何输出面都不可见**（证据 `1c2f8be`）。
+- **Provider「仅配置切换」装配层**（EXIT-008）：`ProviderProfile` ＋ `ProviderRegistry` ＋
+  `PipelineProviders::from_profile`；4 端口全部换独立实现后**整条流水线产物逐字段相等**
+  （证据 `a28fc80`）。
+- **EXIT-004 的物理否决候选降级与重排**：候选循环改为「物理否决的候选**不被采用**」，
+  使「物理失败 ⇒ 排序变化」在架构上成为可能（证据 `6e136ec`）。
+- **EXIT-002 的关节性联合证据**：置信度由「瓶颈强度」改为**瓶颈证据 × 关节性证据**；
+  折角（相邻面法向最大夹角）作为候选条件；关节轴改**局部** 2-环邻域 PCA；
+  反例资产 `FIX-005_hinged_two_segment.obj`（176 顶点 / 320 三角形，PowerShell 确定性生成器，
+  重跑 SHA256 一致）⇒ 反例与正例置信度差 **0.78 > 0.3**（证据 `887c3f2`）。
+- **反例夹具确定性生成器**：`scripts/gen_counterexample_fixtures.ps1`（证据 `887c3f2`）。
+
+### Changed
+
+- **版本号升至 `0.3.0`**：根 `[workspace.package] version` 与 **4 处**成员间 path 依赖的
+  `version` 同步更新（`uai-cli` → `uai-core`、`uai-mock-providers` → `uai-core`、
+  `uai-tests` → `uai-core` / `uai-mock-providers`）；`Cargo.lock` 仅 4 个成员条目联动
+  （**53 个第三方依赖零变动**，实测 `cargo update --workspace --offline` 输出
+  `Locking 4 packages` ＋ `53 unchanged dependencies`）。
+- **README「当前实现状态」节以现状重写**（基准 `588af34`，逐行带测试名 / `file:line` 实证）；
+  原基线 `d31549e` 的表**保留在折叠块内不删改**。`AGENTS.md` 同步补正
+  （docs 地图 **15 个子目录 / 272 份 md**、本机无 Python 的事实、版本号）。
+- **退出准则补断言**：EXIT-001 由「仅覆盖 `cube.obj`」扩到**全部内置 `.obj` 夹具**逐个跑完整链路；
+  EXIT-003 新增 Mock LLM 超时的**整链路**降级断言（真实阻塞后返回 `LlmError::Timeout`）；
+  EXIT-006 的阶段 5 在**无向量端口**时由恒记 `Success` 改为 `Skipped`（证据 `371186d`）。
+- **CASE-121 / 122 / 124 断言强化**：请求字段落盘回读、字段形状逐项断言（不再只断言「非 null」）、
+  批量提交 10 个互异 `run_id` 且损坏资产不阻塞其余（证据 `371186d`）。
+- **`topology::principal_axes` 符号规范化**（**B-42** 关闭）：判定分量 = 绝对值最大者、
+  并列取索引最小；为纯函数，不影响既有的输入序无关性（证据 `371186d`）。
+
+### Fixed
+
+- **CI `docs` job 既有缺陷 ＋ 本地门禁补入第 6 道**：`scripts/run_ci_gates.ps1` 增加
+  `cargo doc --no-deps --workspace` ＋ `RUSTDOCFLAGS="-D warnings"`，与 CI 的 **6 个 job**
+  真正对齐；此前本地只跑 5 道，**掩盖**了一个真实的 rustdoc 断链缺陷（证据 `ce810bc`）。
+- **clippy 门禁清零**：本轮末次复跑 `cargo clippy --all-targets --all-features -- -D warnings`
+  **0 warn**；末段 4 处修复均为**机械性**（标识符补反引号、浮点改 1e-6 容差比较、
+  format 参数内联），未加 `allow`、未改断言语义。
+- **EXIT-006 阶段轨迹语义修正**：见上「Changed」（证据 `371186d`）。
+
+### Known issues
+
+- 根 `LICENSE` 是 **AGPL-3.0**，而根 `Cargo.toml` 声明 `license = "MIT OR Apache-2.0"`，
+  两者不是同一套授权。**经 owner 裁定维持现状不改** ⇒ **0.3.0 同样不发布到 crates.io**。
+  登记为 **B-43**（待决策，优先级高）—— 真正发布前必须由 license owner 对齐。
+- `AC-01` / `AC-04` / `AC-07` 仅为 **partial**：`AC-01` 缺 `FIX-003` 资产与代码里的「类别」概念
+  （**B-53**）；`AC-04` 的主判据（真实通过率）**不可判定** —— Mock 物理为**场景级**预置，
+  通过率与资产无关，且「正常通过场景 ≥ 70%」前置实测仅 **14%**（**B-50**）；
+  `AC-07` 缺 Experience Graph 写入路径、且判据与 `RunState` 无 `PartiallyCompleted` 的语义冲突
+  （**B-51** / **B-52**）。连同 `AC-05` 的 CLI 查询入口缺失（**B-54**）、ST 未接入 CI 独立 job
+  （**B-55**）、`StageRecord` 无 per-stage 产出（**B-56**）、接口契约文档未同步（**B-57**）、
+  验证报告口径的场景依赖（**B-58**），共 **B-50 ~ B-58** 九件**待决策**。
+- EXIT-002 的折角判据**不识别分支型关节**（Y 形分叉实测最大折角 **31°** < 60° ⇒ 0 候选，
+  **B-47**）；**锐边一律成候选**，真伪关节的最终判别仍缺 Grammar / Motion / Physics 侧证据
+  （**B-48**）；`min_degree` / `curvature_threshold` 与实现量纲不一致（**B-49**）。
+- Mock 物理契约无 per-candidate 维度 —— 场景级预置无法区分候选，契约扩展属规格变更（**B-46**）。
+- CASE-121 / 122 / 123 / 124 / 128 **仍无变异证据**（仅 CASE-126 有 M-API-1）（**B-32** ⑤）。
+- **覆盖率未接入 CI**：无 `cargo-tarpaulin`、CI 无覆盖率 job（安装需联网编译并新增本机工具面）。
+
+---
+
 ## [0.2.0] - 2026-12-20
 
 > workspace 版本号 `0.2.0`（根 `Cargo.toml` `[workspace.package] version`，4 个成员 crate 经

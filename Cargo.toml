@@ -9,7 +9,7 @@ members = [
 
 # Workspace-wide dependencies (optional, for version unification)
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 rust-version = "1.98"      # MSRV 1.98 (per Ulysses 2026-08-26 17:03 JST 指令,两个仓库统一升 1.98)
 license = "MIT OR Apache-2.0"

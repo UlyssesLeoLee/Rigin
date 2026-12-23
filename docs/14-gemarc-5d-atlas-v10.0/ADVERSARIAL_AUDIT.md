@@ -3061,3 +3061,86 @@ ID 集合与「已关闭」桶**逐 ID 一致** —— 本轮**无关闭**）。
   （合并前 `dev` = `ae4510c`＝第 27 轮收尾点，**无分叉**）。
   **本轮未 `push`** —— 治理默认（`AGENTS.md` §5）；**未合入 `main`、未发版**。
 
+### 7.30 第 29 轮（2026-12-23）：0.3.0 发布准备（升版 ＋ CHANGELOG ＋ README/AGENTS 事实校正）
+
+#### 7.30.1 本轮口径与授权边界
+
+**本轮性质**：**发布**轮 —— 把第 24~28 轮累积在 `dev` 上的领先内容（`main` → `dev` 共 **14** 个提交）
+按仓库既有发布流程（0.2.0 的先例，见审计 §7.24）产出 **0.3.0**。
+
+**授权边界（必须先读）**：
+
+| 项 | 状态 | 依据 |
+|---|---|---|
+| 升 workspace 版本 ＋ 同步 **4 处** path 依赖 `version` ＋ `Cargo.lock` 的 4 个成员条目联动 | **已执行** | 用户 2026-12-20 的「确保所有领先内容OK后合并到main，发布新版本」指令；0.2.0 先例同此路径（§7.24.2）。`Cargo.lock` 仅 4 个成员条目变动，**53 个第三方依赖零变动** |
+| 合并 `dev` → `main`（本地 fast-forward）＋ 打 annotated tag `v0.3.0` | **已执行** | 同上；**本地动作，可回退**（`git reset` / `git tag -d`） |
+| **`push origin main` / `push origin v0.3.0`** | **未执行** | 见 §7.30.5 |
+| **crates.io 发布** | **不执行** | 需 registry token ＋ license 未对齐（**B-43**，经 owner 裁定维持现状）；0.2.0 亦未发布 |
+| **license 处置** | **不动** | **B-43**：根 `LICENSE` 实为 AGPL-3.0 vs `Cargo.toml` 的 `MIT OR Apache-2.0`；0.2.0 已裁定维持现状，本轮沿用 |
+
+⚠️ **本轮的问卷结果不是用户答复**：发版前发过一次问卷（3 个选项：现在就发 / 只合 main 不 push /
+等 BACKLOG 决策后再发），**60 秒超时自动选中**「现在就发 0.3.0」
+（`responseSource: automatic_timeout`，`explicitUserConfirmation: false`）。
+按安全规则，**自动选择不得触发公开不可逆动作** ⇒ 本轮照做全部**本地可回退**的发布准备，
+**`push` 保留不执行**（§7.30.5）。若用户另行指示，本节与 §7.30.5 的处置**可回退重做**。
+
+#### 7.30.3 README 与 AGENTS.md 的事实校正（HEAD 对照，不溯及改写）
+
+**缺口来源**：`README.md` 的「当前实现状态（诚实声明）」节整体停留在基线 `d31549e`（2026-10-02）——
+该节称「Pipeline 编排无条件返回 `EmptyMesh` 错误」「`topology.rs` 无任何 pub 项」
+「4 个 Mock Provider 全文 16 行」「测试合计 64 项」「CI 门禁当前为红」「5 crate」。
+实测 HEAD `588af34` 的事实与之**全面背离**（十段管线实装 ＋ 409 项测试 ＋ 6 job 全绿 ＋ **4** crate）。
+`AGENTS.md` §1 的「README 与现实背离」警告、§6 的「12 个子目录 / ~200 份 md」同样过期。
+
+**处置（HEAD 对照，不溯及改写）**：
+
+| 文件 | 处置 | 依据 |
+|---|---|---|
+| `README.md`「当前实现状态」节 | **以现状重写**：15 行「已经能用」＋ 8 行「还不存在」，**每行带测试名 / `file:line` 实证** | 见下表 |
+| `README.md` 原基线表 | **原文保留**在 `<details>` 折叠块内，标注「历史基线 `d31549e`，保留不删改」 | 「不溯及改写」原则 |
+| `README.md`「已知 CI 问题（⚠️ 门禁当前为红）」 | 改写为「CI 现状（6 job，门禁实测全绿）」 | `.github/workflows/ci.yml` 实测 6 个 job ＋ `dtolnay/rust-toolchain@1.98.0` ＋ `RUSTFLAGS: -D warnings` |
+| `README.md`「项目状态」 | 数字由「5 crate / 64 项测试 / 核心算法空壳」更新为「**4** crate / **409** 项测试 / 核心闭环已实装」 | 实测 |
+| `README.md`「文档目录结构」 | 树补 `13-gemarc-5d-atlas-v9.0/` ＋ `14-gemarc-5d-atlas-v10.0/`；总览由「12 个子文件夹 / ~200 个拆分文件」改为实测「**15 个子目录 / 272 份 md**」 | `Get-ChildItem docs` 实测 |
+| `AGENTS.md` §1 | 「已知文档/现实背离」警告 → 改记为「**已消解**（本轮重写 README）」＋ 保留「以代码与 `git log` 为准」原则 | 本轮 README 重写 |
+| `AGENTS.md` §1 | `version = "0.2.0"` → `"0.3.0"`；path 依赖例外说明追加本轮实测（`Locking 4 packages` ＋ `53 unchanged dependencies`） | 本轮实测 |
+| `AGENTS.md` §2.4 | 追加「**本机无 Python**（`python` / `py` / `python3` 均 NOT FOUND）⇒ `scripts/` 下 **15 个 `.py` 全部不可复跑** ⇒ `docs/` 拆分产物不可手工编辑」＋ 列出 **5** 个**不依赖 Python** 的 PowerShell 脚本 | 本机实测 |
+| `AGENTS.md` §6 | 文档地图由「12 个子目录 / ~200 份 md」改为「**15 个子目录 / 272 份 md**」＋ 补 `13-` / `14-` 两行 | 实测 |
+
+**README 新表逐行证据**（全部实测，**无一条凭印象**）：
+
+| README 声称 | 实证 |
+|---|---|
+| n-gon 扇心展开（`n - 2` 个三角形） | `uai-core/src/mesh.rs:19` |
+| 三角形计数 | `uai-core/src/mesh.rs:300` |
+| `UaiError` **27** 个变体 | `uai-core/src/error.rs:51`（脚本枚举得 27 个变体名） |
+| 十段管线 | `uai-core/src/pipeline.rs` ＋ `st_ac08_mvp_pipeline_runs_end_to_end_with_all_stages`（阶段 1~10 全记录） |
+| 拓扑特征引擎 **29** 个 pub 项 | `uai-core/src/topology_features.rs`（脚本计数） |
+| Rig 编译链 **47** 个 pub 项 | `uai-core/src/rig_compiler.rs`（脚本计数） |
+| CLI **9** 个子命令 | `uai-cli/src/main.rs:74`（`enum Commands` 逐项枚举） |
+| Mock Provider **6** 模块 | `uai-mock-providers/src/`（脚本清点） |
+| **409** 条测试、逐二进制拆分 | 门禁 ③ 实测（§7.30.2） |
+| EXIT-001~008 全闭合 | 审计 §7.25~§7.29 的逐条取证 |
+| Mock 物理**场景级**预置 | `uai-mock-providers/src/physics.rs:44`（`fn simulate` 的输入参数带 `_` 前缀 ⇒ 全部丢弃） |
+| CLI 不装配 Provider | `uai-cli/src/main.rs:301` |
+| `scripts/` **15** 个 `.py` ＋ **5** 个 `.ps1` | 脚本清点 |
+
+**本轮自查纠正的 3 处自身口径错误**（如实登记，避免沿用）：
+① 初稿把 `scripts/` 的 `.py` 数写成 **17**（实测 **15**）；
+② 初稿把《日志设计》的子阶段写成 **48**（文档原文 `UAI-Log-Design.md:6` 为 **Phase 51**）；
+③ 初稿漏列 `scripts/cargo-safe.ps1`（PowerShell 脚本共 **5** 个，非 4 个）。
+
+#### 7.30.6 文档同步
+
+- `Cargo.toml`（根 ＋ 3 个成员 crate）：`version` 0.2.0 → **0.3.0**（含 **4 处** path 依赖字面量）。
+- `Cargo.lock`：**仅 4 个成员条目** `version` 联动（**53 个第三方依赖零变动**）。
+- `CHANGELOG.md`：`[Unreleased]` 段按仓库既有规则改写为 **`[0.3.0] - 2026-12-23`**，
+  新建空的 `[Unreleased]`；`[0.2.0]` 段的旧 Known issues **不溯及改写**。
+- `README.md`：见 §7.30.3。
+- `AGENTS.md`：见 §7.30.3（**HEAD 对照更新**，非审计台账）。
+- `BACKLOG.md`：**无新增、无关闭**；「关闭记录」**不变**（仍 **15 行**）；汇总**逐格不变**
+  （待决策 **30** ／ 合计 **58**）。**B-43** 追加 HEAD 对照注记（0.3.0 同样不发布到 crates.io）。
+- `ADVERSARIAL_AUDIT.md`：本节（§7.30）。
+- `G5D10-SRC-001`（来源台账）：v10.11 → **v10.12**，§0.1 改訂履歴追加 1 行。
+- 规格原文（`docs/04-poc-plan/05-exit-criteria.md`、`docs/09-st-test-design/*`、
+  `docs/03-detailed-design/*`、`docs/06-mock-testing/*` 等）：**未改动**。
+

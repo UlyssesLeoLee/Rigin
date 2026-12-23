@@ -17,8 +17,10 @@ Universal Rig 表示，经物理验证闭环形成可自我修正的结果。Ske
 - 运行时语言：**Rust 为核心**，Python 仅作隔离适配层（不承载核心领域逻辑）。
 - 阶段：**PoC（最小闭环）**。目标 G1–G8 见 [`docs/01-requirements/06-goals.md`](docs/01-requirements/06-goals.md)；
   总体目标与阅读顺序见 [`README.md`](README.md)。
-- ⚠️ **已知文档/现实背离**：`README.md` 末段仍写"尚未进入 PoC 与代码实现阶段"，但仓库已存在 4 个 crate 的实际代码。
-  两者不一致，引用项目阶段时**以代码与 `git log` 为准**，并把该背离作为待修正项上报，不要在文档里替任一方圆场。
+- ✅ **已消解的文档/现实背离（HEAD 对照，2026-12-23 第 29 轮发布）**：此前 `README.md` 末段写
+  "尚未进入 PoC 与代码实现阶段"，与仓库已有的 4 个 crate 实际代码背离。**本轮已按现状重写
+  `README.md` 的「当前实现状态」节**（基准 `588af34`，逐行带测试名 / `file:line` 实证），
+  原基线表保留在折叠块内**不删改**。引用项目阶段仍**以代码与 `git log` 为准**。
 
 ### Workspace 结构（4 个成员 crate）
 
@@ -27,9 +29,9 @@ Universal Rig 表示，经物理验证闭环形成可自我修正的结果。Ske
 | `uai-core` | 核心领域逻辑（mesh / skeleton / joint / evidence / pipeline / topology 等模块） |
 | `uai-cli` | 命令行入口（`[[bin]] name = "uai-cli"`，`src/main.rs`） |
 | `uai-mock-providers` | LLM / Physics / Vector / Graph 四类外部依赖的可配置 Mock 实现 |
-| `uai-tests` | 集成测试 crate |
+| `uai-tests` | 集成测试 crate ＋ **ST 验收执行器**（`tests/st_acceptance.rs`） |
 
-根 `Cargo.toml` 通过 `[workspace.package]` 统一 `version = "0.2.0"` / `edition = "2021"` / `rust-version = "1.98"`；
+根 `Cargo.toml` 通过 `[workspace.package]` 统一 `version = "0.3.0"` / `edition = "2021"` / `rust-version = "1.98"`；
 4 个子 crate 均以 `xxx.workspace = true` + `[lints] workspace = true` 继承，因此**根配置改一次即全 workspace 生效**。
 
 ⚠️ **唯一的例外 —— 成员间 path 依赖的 `version` 是硬编码字面量，不随 `[workspace.package]` 继承**：
@@ -37,7 +39,9 @@ Universal Rig 表示，经物理验证闭环形成可自我修正的结果。Ske
 （共 4 处）。**升 workspace 版本时必须同步这 4 处**，否则 `cargo` 解析阶段直接失败
 （实测：workspace `0.2.0` ＋ 依赖仍写 `0.1.0` ⇒ `failed to select a version for the requirement
 `uai-core = "^0.1.0"`` / `candidate versions found which didn't match: 0.2.0`）。
-同步后 `Cargo.lock` 中 4 个成员条目会随之联动（**第三方依赖不动**）。
+同步后 `Cargo.lock` 中 4 个成员条目会随之联动（**第三方依赖不动** ——
+2026-12-23 第 29 轮实测 `cargo update --workspace --offline` 输出
+`Locking 4 packages` ＋ `53 unchanged dependencies`）。
 
 ---
 
@@ -93,6 +97,15 @@ $env:RUSTFLAGS="-D warnings"
 python scripts/split_docs.py        # 重新按 ## 拆分
 python scripts/generate_index.py    # 重新生成各目录 README 索引
 ```
+
+⚠️ **本机无 Python**（2026-12-23 实测：`python` / `py` / `python3` 均 NOT FOUND）⇒
+`scripts/` 下 **15 个 `.py` 全部不可复跑** ⇒ **`docs/` 的拆分产物不可手工编辑**，
+规格原文与拆分产物的同步**只能登记为缺口**（本仓先例：BACKLOG **B-57**）。
+**不依赖 Python** 的脚本（PowerShell）：`scripts/run_ci_gates.ps1`（6 道 CI 门禁）、
+`scripts/run_st_acceptance.ps1`（ST 验收执行器 ＋ 报告聚合）、
+`scripts/gen_counterexample_fixtures.ps1`（反例夹具确定性生成）、
+`scripts/validate_atlas_architecture.ps1`（图集模型独立校验器）、
+`scripts/cargo-safe.ps1`。**新写自动化脚本一律用 PowerShell 或 Rust**。
 
 ---
 
@@ -171,9 +184,9 @@ crates.io 发布须分两轮（`uai-core` 先于其余 crate 存在）。
 
 ---
 
-## 6. 文档地图（`docs/`，12 个阶段目录，不含 `10-*`）
+## 6. 文档地图（`docs/`，15 个子目录，不含 `10-*`）
 
-`docs/` 实测共 12 个子目录、~200 份 md。各目录一句话职责，找东西从这里进：
+`docs/` 实测共 **15 个子目录 / 272 份 md**（2026-12-23 第 29 轮实测）。各目录一句话职责，找东西从这里进：
 
 | 目录 | 管什么 |
 |---|---|
@@ -189,6 +202,8 @@ crates.io 发布须分两轮（`uai-core` 先于其余 crate 存在）。
 | `09-st-test-design/` | 系统测试设计书（端到端业务场景 / 验收 / 性能安全兼容） |
 | `11-migration/` | 迁移计划（V1+ 骨架） |
 | `12-maintenance/` | 维护计划（V1+ 骨架） |
+| `13-gemarc-5d-atlas-v9.0/` | 图集 v9（**已被 v10 取代**；其 15 份文件无文档 ID ⇒ 不纳入 ID 级版本治理，见 BACKLOG B-35） |
+| `14-gemarc-5d-atlas-v10.0/` | 图集 v10 —— **对抗式审计**（`ADVERSARIAL_AUDIT.md`，§7.1~§7.30 逐轮实证）、**未决项台账**（`BACKLOG.md`）、**来源台账**（`00-source/Source-and-Revision-Ledger.md`） |
 
 入口文件：
 - [`README.md`](README.md) —— 文档总表 + 推荐阅读顺序（需求 → 基本设计 → 技术选型 → 详细设计 → PoC 配套 → 测试设计）
