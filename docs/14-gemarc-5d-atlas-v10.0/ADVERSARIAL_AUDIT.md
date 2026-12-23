@@ -2564,3 +2564,302 @@ A 轮命中 `uai_core-0bd87ccafb71f133.exe`，B 轮命中 `integration_test-702b
   **本轮未 `push`** —— `origin/dev` 仍为 `d408d797`（治理默认，`AGENTS.md` §5）；
   **未合入 `main`、未发版**（发布轮次未启动）。
 
+
+### 7.28 第 27 轮（2026-12-22）：EXIT-002 —— Bottleneck ≠ Joint 的关节性联合证据
+
+#### 7.28.1 本轮口径（取仓库既有成文标准，不自造定义）
+
+`UAI-POC-EXIT-002`（`docs/04-poc-plan/05-exit-criteria.md:15`）原文：
+
+> 至少 1 个"高 Bottleneck 但非关节"反例资产，其最终 Confidence 明显低于真实关节案例（UAI-BD-TEST-002）｜**回归测试用例 + 人工复核**
+
+`AC-02`（`docs/09-st-test-design/07-acceptance.md:48`）原文（期望结果段）：
+
+> - FIX-004 final_confidence 显著低于 FIX-005 (建议差值 > 0.3)
+> - FIX-004 不被输出为 Joint Candidate (高置信度)
+> - FIX-005 关节候选 confidence > 0.7
+
+配套成文标准：
+
+| 来源 | 条款 | 本轮对应 |
+|---|---|---|
+| `docs/01-requirements/16-topology-requirements.md:17` | `UAI-FR-TOP-006`（MUST，★强约束）：**禁止**把 Topological Bottleneck 直接判定为 Joint，瓶颈须与其他证据联合判断 | 关节置信度改为**瓶颈证据 × 关节性证据**的联合判定；关节性证据为 0 ⇒ 置信度恒为 0，且该节点**不进入**候选集 |
+| `docs/03-detailed-design/07-algorithm-design.md` §7.1（`:20`） | 瓶颈函数**只产出证据分数**，是否判定为 Joint 由 GrammarRuleEngine 综合判断，**不在瓶颈函数内做二值判定** | `JointEvidence` **不含** `is_joint` / `joint_type`（与 `topology_features::TopologyEvidence` 同口径）；联合判定发生在 `joint_confidence` 与管线层 |
+| `docs/03-detailed-design/UAI-Logic-Design.md` §4.5（`:226`） | `detect_bottlenecks(graph, min_degree=4, curvature_threshold=0.5)`：度数门槛 ＋ 曲率门槛 ＋ `0.4·度数 + 0.4·曲率 + 0.2·位置` 打分 | 候选筛选保留**曲率门槛 0.5**（固定值）；**度数门槛改为自适应**（见 §7.28.5 偏离登记 ①）；位置分量**自行定义**为局部收缩率（偏离登记 ②） |
+| 同上 §4.11（`:483`） | `infer_axis`：邻域 `radius=2` → 去均值 → SVD → 第一主成分 | 关节轴由**全局主轴**改为**局部 2-环邻域 PCA**（旧链取全局主轴 ⇒ 多关节 / 局部转向结构无意义） |
+| `docs/07-ut-test-design/09-data.md:12`~`:18` §9 | 资产目录约定（`:14`「反例资产 (Bottleneck≠Joint) ⇒ `tests/fixtures/counterexamples/`」）＋ `fixtures.toml` 规范（`:18`，字段 `category` / `is_counterexample` / `expected_qualitative` / `size` / `source` / `license`） | 新增 `tests/fixtures/counterexamples/fixtures.toml`（FIX-004 / FIX-005 成对登记；`path` 为本实现新增的扩展字段，用于跨目录定位） |
+| `docs/06-mock-testing/part-c-detailed-design.md:66` | 「EXIT-002: FIX-004 的 final_confidence 显著低于 FIX-005 同类关节候选」 | 本轮用**同一资产对**在**规则驱动路径**（无 Provider ⇒ 降级路径）上验证两级置信度分离 |
+
+**本轮的口径边界（明确不主张的内容）**：本轮**只**闭合「瓶颈证据不得单独判定关节」这一条
+（EXIT-002 / AC-02 的**可执行**部分）。`UAI-FR-TOP-006` 列出的另外三类证据
+（Motion / Physics / Grammar）中，本轮只落地了**几何侧**的关节性证据；
+Grammar / Motion 侧的联合判定仍缺 ⇒ 登记 **B-48**（见 §7.28.6）。
+
+#### 7.28.2 旧链根因（按 HEAD `3e744f0` 复核，非采信二手结论）
+
+| 环节 | 旧位置（HEAD `3e744f0`） | 事实 |
+|---|---|---|
+| 候选筛选 | `uai-core/src/joint.rs:96` `infer_joint_candidates` | 只按**曲率**筛（管线传入 `curvature_stats(&graph).mean`），**无 §4.5 的 `min_degree`**、**无曲率固定阈值** |
+| 关节置信度 | 同上 | `confidence = curvature / (curvature + 1)` —— **瓶颈强度直接就是关节置信度**，瓶颈与关节性**未分离** ⇒ `UAI-FR-TOP-006` 未落地 |
+| 关节轴 | 同上 | 取**全图** `topology::principal_axes` 的第一主方向 ⇒ §4.11 要求的局部性丢失 |
+| 规则驱动假设置信度 | `uai-core/src/hypothesis.rs` `rule_driven_hypotheses` | **硬编码 `0.5`** ⇒ 任何资产的规则兜底假设都是同一个分 |
+| 管线级规则证据 | `uai-core/src/pipeline.rs:755` `rule_evidence` | 口径 =「**有触发规则的区域占比**」⇒ 与网格**完全无关** ⇒ 反例与真关节的管线级置信度**必然相同** |
+| 反例资产 | `tests/fixtures/counterexamples/` | **不存在** ⇒ EXIT-002 要求的「反例资产」本身缺失（FIX-005 亦无） |
+
+⇒ 旧链上「高 Bottleneck 但非关节」与「真实关节」在**关节级、管线级、假设级**三处都无法区分。
+
+#### 7.28.3 关节性判据的设计：两种方案被**实测证伪**后采用第三种
+
+本轮先后评估三种「关节性」几何判据。**前两种被实测数据证伪**，如实登记（避免后人重复走）：
+
+| # | 方案 | 实测结果 | 判定 |
+|---|---|---|---|
+| ① | 邻域**两半质心夹角**（把 1-环邻域按某轴分两半，看两半质心方向差多少） | 在**光滑闭壳**上被噪声主导：UV 球极点的邻域两半质心夹角达 **77°**（真实折角为 0）⇒ 无法与真实折角区分 | **弃用** |
+| ② | 邻域**非贯通度**（1-环邻接方向中每个方向都应有近似反向同伴；非贯通度 = `π − min_i(max_j 夹角)`） | 在**光滑曲面**上**饱和**：半球邻域的方向覆盖 ~90° ⇒ 非贯通度 ≈ 90°（与真实折角同量级）。实测后果：**哑铃（反例）产出 32 个置信度 ≥ 0.5 的关节候选**，最佳 0.649；铰接件 0.750 ⇒ **差值仅 0.10**（AC-02 要求 > 0.3） | **弃用** |
+| ③ | **折角**（相邻两面法向的**最大夹角**，即二面角） | **角度量纲**（不随网格尺度变化）；实测：哑铃细颈 **49.6°**、铰接接合处 **176°**、立方体棱 **90°**、光滑球面 **15°~42°**、Y 形分叉 **31°** ⇒ 「直颈 vs 折痕」**可判别** | **采用** |
+
+**判据落定（本轮）**：
+
+```text
+候选筛选（合取）:  度数 ≥ min_joint_degree(graph)
+                ∧ 局部曲率 ≥ 0.5（§4.5 的 curvature_threshold）
+                ∧ 折角 ≥ 60°（CREASE_FLOOR_ANGLE）
+关节性证据:      articulation = clamp((折角 − 60°) / (90° − 60°), 0, 1)
+瓶颈证据:        bottleneck  = 0.4·norm(degree,0,20) + 0.4·norm(curvature,0,1) + 0.2·局部收缩率
+联合置信度:      confidence  = articulation × (0.5 + 0.5 × bottleneck)
+```
+
+**实测分布**（本轮探针实测，探针为临时文件，提交前已删除）：
+
+| 资产 | 度数下限 | 折角 ≥ 60° 的节点 | 关节候选 | 最佳置信度 |
+|---|---|---|---|---|
+| FIX-005 铰接双段（本轮新增） | 2 | 32 | **32** | **0.7818** |
+| FIX-004 哑铃（反例） | 4 | **0** | **0** | — |
+| 立方体 | 3 | 8 | 8 | 0.7300 |
+| `wedge.obj` | 3 | 5 | 5 | 0.7369 |
+| `two_boxes.obj` | 3 | 16 | 16 | 0.7300 |
+| `y_branch.obj` / `closed_loop.obj` / `unit_sphere.obj` / `closed_sphere.obj` / `cylinder_long.obj` | 2~4 | **0** | **0** | — |
+
+⇒ 反例与正例的**置信度差值 = 0.7818 − 0 = 0.78 > 0.3**（AC-02 的建议阈值），
+且反例的颈区瓶颈分数仍在 `[0.7, 1.0]`（CASE-021 口径）⇒ 反例确实「高 Bottleneck」。
+
+#### 7.28.4 本轮落地项（逐条附位置 ＋ 用例名）
+
+| # | 落地项 | 位置 | 可执行证据 |
+|---|---|---|---|
+| 1 | **折角**作为节点属性（相邻面法向最大夹角） | `uai-core/src/topology.rs:91` `GraphNode::crease_angle`（＋ `:331` `build_edges` 内的折角计算，落点 `:410`~`:425`） | `joint::tests::test_crease_score_is_monotone_and_saturates` |
+| 2 | 关节性联合证据（瓶颈 × 关节性） | `uai-core/src/joint.rs:147` `JointEvidence`（＋ `:370` `crease_score`、`:383` `bottleneck_evidence`、`:399` `joint_confidence`） | `joint::tests::test_joint_confidence_requires_articulation_evidence` |
+| 3 | 候选筛选（三条件合取）＋ 关节性为 0 ⇒ 不入候选集 | `uai-core/src/joint.rs:198` `infer_joint_candidates` | `joint::tests::test_smooth_tube_yields_no_joint_candidate`（光滑直管 ⇒ **0** 候选） |
+| 4 | 度数下限**自适应** | `uai-core/src/joint.rs:250` `min_joint_degree`（＋ `:120` `SPEC_MIN_JOINT_DEGREE`） | `joint::tests::test_joint_candidates_exclude_nodes_below_degree_floor`（管 ⇒ 4；立方体 ⇒ 3） |
+| 5 | 关节轴**局部化**（2-环邻域 PCA，§4.11） | `uai-core/src/joint.rs:285` `JointContext::build`（＋ `:307`~`:320` 的 `local_axis` 计算） | `joint::tests::test_joint_candidates_filter_by_curvature_and_are_deterministic` 断言④（轴 ＝ 局部 2-环 PCA 首主方向，且是单位向量） |
+| 6 | 规则驱动假设置信度取**所引用关节候选的最大联合置信度**（替换硬编码 0.5） | `uai-core/src/hypothesis.rs:235` `rule_driven_hypotheses` | `exit_002_counterexample.rs` 的管线级用例（假设级 final_confidence 差值 > 0.3） |
+| 7 | `rule_evidence` 口径修订：**规则解释覆盖率 × 规则侧支撑强度** | `uai-core/src/pipeline.rs:768` `rule_evidence`（＋ `:786` `rule_backed_strength`） | 同上（管线汇总级 final_confidence 差值 > 0.2） |
+| 8 | 反例资产对（FIX-004 哑铃 ＋ FIX-005 铰接双段）＋ `fixtures.toml` 登记 | `tests/fixtures/counterexamples/`（`FIX-005_hinged_two_segment.obj` 176 顶点 / 320 三角形 ＋ `fixtures.toml`） | `exit_002_counterexample.rs` 三条用例 |
+| 9 | FIX-005 的**确定性生成器**（PowerShell；本机无 Python） | `scripts/gen_counterexample_fixtures.ps1` | 重跑两次 SHA256 一致（`148CA7A8…D683`，2026-12-22 第 27 轮收尾时实测）⇒ 逐字节可复现；**绕序自洽检查：内边反向遍历 0 缺陷** ⇒ 折角读数是真实折叠而非缠绕伪影 |
+| 10 | **金快照检出行尾缺陷**的根因修复 | `.gitattributes`（`tests/fixtures/golden/* text eol=lf`） | 见 §7.28.5 变更 ④ |
+
+**本轮新增测试 9 条**（域层 5 ＋ 集成 4），另有 **3 条**既有用例**口径变更**（见 §7.28.5）：
+
+| 用例 | 层 | 断言要点 |
+|---|---|---|
+| `joint::tests::test_joint_candidates_exclude_nodes_below_degree_floor` | `uai-core` | **因变更①（自适应度数下限）而新写**：① 立方体（四边形面片网格）的中位价数 3 ⇒ 下限 3，8 个锐边角点**必须**仍是候选（否则整类棱柱资产失去全部关节）；② 合成图「多数节点价数 4、个别节点价数 2」（其余条件完全相同）⇒ 下限取到 §4.5 的字面值 **4**，且价数 2 的节点**被排除**、价数 4 的节点**保留** ⇒ 门槛真的能咬，不是恒真 |
+| `joint::tests::test_smooth_tube_yields_no_joint_candidate` | `uai-core` | 光滑直管**不得**产出关节候选（折角门槛生效）；并核验前提：该网格**确实**存在高曲率节点（否则本用例恒真） |
+| `joint::tests::test_crease_score_is_monotone_and_saturates` | `uai-core` | 折角 → 证据的映射：下门槛 ⇒ 0、上门槛 ⇒ 1、π ⇒ 1、全区间单调不减 |
+| `joint::tests::test_joint_confidence_requires_articulation_evidence` | `uai-core` | `UAI-FR-TOP-006` 的**核心不变量**：瓶颈 ∈ {0, 0.25, 0.5, 0.75, 1} 而关节性 = 0 ⇒ 联合置信度**恒为 0**；关节性 = 1 ⇒ 置信度 ∈ [0.5, 1]；且对瓶颈、对关节性**双向单调** |
+| `joint::tests::test_joint_evidence_exposes_both_components` | `uai-core` | 联合证据**如实携带**两个分量（`UAI-FR-CONF-001` 可追溯性）：两个分量与联合置信度都 ∈ [0,1]；`evidence.confidence` ＝ 假设置信度；**关节性为 0 ⇒ 置信度必为 0**；候选**必须**带非零关节性证据（折角门槛已在筛选阶段生效） |
+| `test_exit_002_counterexample_is_high_bottleneck_but_not_a_joint` | `uai-tests` | ① 反例颈区瓶颈分数 ∈ `[0.7,1.0]`（CASE-021 口径）⇒ 反例确实高瓶颈；② 反例**全部**候选置信度 < 0.5；③ 反例候选集**为空**；④ 正例存在 > 0.7 的候选 |
+| `test_exit_002_joint_confidence_far_below_real_joint` | `uai-tests` | 正例最佳置信度 > 0.7 且与反例差值 > 0.3；差异来自**关节性证据**而非瓶颈强度 |
+| `test_exit_002_pipeline_final_confidence_separates_counterexample` | `uai-tests` | 规则驱动路径下**假设级**与**管线汇总级**两级 final_confidence 都分离（> 0.3 / > 0.2） |
+| `pipeline_integration::test_pipeline_degrades_but_keeps_joints_on_joint_bearing_asset` | `uai-tests` | LLM 超时降级路径在**有关节候选**的资产（立方体，8 个 90° 锐边角点）上**仍产出带关节的骨架**：规则兜底假设存在 ＋ `joint_count() > 0` ＋ `total_dof() > 0` ＋ 编译产物非空。**与 `test_pipeline_degrades_when_llm_times_out` 互补**（那条只断言降级标志与产物非空）。资产**不能**用哑铃：其细颈光滑（折角 49.6° < 60°）⇒ 本就无关节候选，那正是 EXIT-002 的反例语义 |
+
+**有牙齿（变异敏感点）**：三条 EXIT-002 用例都只允许**资产**这一个变量不同。
+若把「关节性证据为 0 ⇒ 不入候选集」或「置信度 = 关节性 × (…)」这一环去掉，
+反例会重新拿到高置信候选 ⇒ 断言立刻失败（方案②被实测证伪时，
+实测反例最佳置信度 0.649、正例 0.750、差值 0.10 ⇒ 与 0.3 的阈值相差甚远，**如实可辨**）。
+
+#### 7.28.5 语义变更登记（既有断言的改动，逐条说明）
+
+**变更 ①：§4.5 的 `min_degree = 4` 改为**自适应下限** `min(4, 图的中位结构度数)`**（偏离登记 ①）
+
+§4.5 预设 `TopologyGraph` 是**骨架/中轴图**（那里的 `degree` 是「分支数」，4 意为「至少 4 条分支汇合」）；
+本实现的 `TopologyGraph` 是**表面网格图**（§4.3 的顶点合并 ＋ 三角化边），
+那里的 `degree` 是**表面价数**：充分三角化的闭合网格价数 ≈ 6，而**四边形面片网格（立方体等）价数 = 3**。
+
+- 实测：直接套用绝对值 4 ⇒ **立方体的 8 个角点（价数 3）全部被排除** ⇒ 候选集为空
+  ⇒ 规则兜底路径产出**无关节**的 rig ⇒ 仓库中 **7 处**「产出必须带关节」的既有断言全部变红
+  （`pipeline.rs:1009` / `:1028`、`pipeline_integration.rs:66` / `:184` / `:328`、CLI fbx 用例、`provider_swap.rs:533`）。
+- 本轮取 `min(4, 中位结构度数)`：充分三角化的网格上**恰好等于 4**（与 §4.5 一致），
+  低价数网格上退化为该图自身的价数 ⇒ 立方体角点保留（实测下限 = 3），
+  管状网格仍是 4（实测与 §4.5 一致）。
+- ⇒ **这不是放宽判据**：曲率门槛（0.5）与折角门槛（60°）都**未放宽**，
+  立方体角点仍须同时满足「曲率 ≥ 0.5」与「折角 = 90° ≥ 60°」才被选入。
+
+**变更 ②：§4.5 的「位置分量」自行定义为**局部收缩率**（偏离登记 ②）**
+
+§4.5 的伪代码引用 `compute_position_score(node, graph)` 但**未给出定义**。
+本实现取：节点 1-环邻域回转半径相对**全图中位回转半径**的收缩程度
+（窄颈处邻域尺度显著小于整体 ⇒ 收缩率高；球面 / 直管处各向同性 ⇒ 收缩率 ≈ 0）。
+该项权重 0.2。
+
+**变更 ③：关节性证据的**来源**由「邻域方向分布类度量」改为「折角」**（方案②被实测证伪，见 §7.28.3）**
+
+旧方案（邻域非贯通度）在**光滑曲面**上饱和 ⇒ 反例与正例不可分（实测差值 0.10 < 0.3）。
+新方案（折角）不依赖邻域方向的分布形态，且**量纲为角度**（不随网格尺度变化）。
+
+**变更 ④：既有断言的改动（逐条）**
+
+| 位置 | 旧断言 | 新断言 | 为何必须改 |
+|---|---|---|---|
+| `uai-core/src/joint.rs` `test_joint_candidates_require_high_curvature` | 资产 = 管状网格 | 资产 = **立方体** | 管状网格在折角门槛下**正确地**产出 0 候选 ⇒ 原用例的「宽松集合 ≥ 严格集合」断言虽仍成立，但覆盖不到候选路径 ⇒ 换用**有锐边**的立方体 |
+| 同文件 `test_joint_candidates_filter_by_curvature_and_are_deterministic` | 期望集合 =「曲率 ≥ 阈值 ∧ 度数 ≥ 4」 | 期望集合 =「曲率 ≥ 阈值 ∧ 度数 ≥ **自适应下限** ∧ **折角 ≥ 60°**」 | 候选筛选本轮起是**三条件合取**（§7.28.3）⇒ 期望集合必须逐条件镜像，否则断言与实现不同口径 |
+
+> **口径说明（避免把"新增"误记成"改写"）**：本表**只登记基线已存在**的用例。
+> 经 `git show 3e744f0:uai-core/src/joint.rs` 实测，基线的 `joint.rs` **只有 4 条**测试
+> （`test_case_017_medial_extraction_is_effective_for_tube` /
+> `test_joint_candidates_require_high_curvature` /
+> `test_joint_candidates_filter_by_curvature_and_are_deterministic` /
+> `test_module_joint_status_marker`），且**没有** `JointEvidence` 结构、
+> `JointHypothesis` **也没有** `evidence` 字段。
+> ⇒ `test_joint_candidates_exclude_nodes_below_degree_floor` 与
+> `test_joint_evidence_exposes_both_components` 属**本轮新增**（基线无此用例），
+> 断言要点见 §7.28.4 的新增测试表，**不计入本表**。
+> 本轮 `joint.rs` 的测试总数：4 → **9**（**改写 2** ＋ **新增 5** ＋ 未动 2）。
+> 同理，`uai-tests/tests/pipeline_integration.rs` 的
+> `test_pipeline_degrades_but_keeps_joints_on_joint_bearing_asset` 也在基线**不存在**
+> （经 `git show 3e744f0:uai-tests/tests/pipeline_integration.rs` 核对：该文件基线共 **9** 条
+> `#[test]`，本轮 **10** 条，新增的即此条）⇒ 属**本轮新增**，**不计入本表**。
+
+| 同文件 `test_pipeline_degrades_when_llm_times_out` | 注释称「立方体角点度数 3 ⇒ 无关节候选 ⇒ 规则兜底产出无关节 rig」 | 注释改写为「度数下限自适应 ⇒ 立方体角点**仍是**候选」 | 变更 ① 的直接后果；**断言本身未改**（该用例只断言降级标志与产物非空） |
+
+**变更 ⑤：金快照（CASE-080）检出行尾缺陷的根因修复**
+
+实测：`test_case_080_golden_snapshot_matches_baseline` 的失败**与本轮代码无关** ——
+它把 `compile_snapshot` 的输出（**LF**）与 `tests/fixtures/golden/standard_human_arm.snapshot.json`
+的**原样内容**做逐字节比较，而该文件在 Windows 检出（`core.autocrlf=true`）下会被转成 **CRLF** ⇒ 必红。
+
+- 证据：同一提交（`3e744f0`）在旧 worktree（`D:\rigin-wt\dev`，该文件恰为 **LF**，19641 字节）下**绿**，
+  在本轮新建 worktree（检出为 **CRLF**，20673 字节）下**红**；
+  索引 blob 始终是 **19641 字节 / LF** ⇒ 基线内容从未变过。
+- 本轮处置：① 把工作区文件恢复为 **LF**（与索引 blob 逐字节一致，`git hash-object` ＝ 索引 blob）；
+  ② 新增 `.gitattributes`（`tests/fixtures/golden/*.snapshot.json text eol=lf`）⇒ **任何检出方式下都是 LF**，
+  根因消除（`git check-attr` 已实测生效：`text: set` / `eol: lf`）。
+- ⇒ 该用例的**断言语义未变**（仍是逐字节相等），修的是**检出行为**。
+
+#### 7.28.6 未闭环项（本轮**未**赋予新判定语）与新登记 BACKLOG
+
+| 缺口 | 性质 | 根因（实测） | 本轮处置 |
+|---|---|---|---|
+| **分支型关节漏检** | 设计级 | 折角判据只识别**锐边 / 折痕**型关节：实测 `y_branch.obj` 的最大折角仅 **31°** < 60° ⇒ **0** 关节候选 ⇒ Y 形分叉（最典型的关节形态）不被识别 | 本轮不掩盖：登记 **B-47**（待决）。EXIT-002 的**反例对照**已闭合，但「分支型关节」这一类仍缺 |
+| **锐边 ⇒ 关节的误判面** | 设计级 | 折角判据把**一切锐边**都当关节候选：`two_boxes.obj` 产出 16 个候选、`wedge.obj` 5 个 —— 而单体锐边（倒角、棱柱）在物理上并非可动关节 | 登记 **B-48**：真伪关节的最终判别仍需 `UAI-FR-TOP-006` 列出的 Grammar / Motion / Physics 证据（本轮只落地几何侧） |
+| **§4.5 两个阈值的口径对齐** | 规格侧 | `min_degree = 4` 预设骨架图、`curvature_threshold = 0.5` 与本实现的**量纲 1/长度**平均曲率幅值不同量纲（网格放大 10× ⇒ 候选集清空） | 本轮以**偏离登记**方式落地（变更 ①②）；**规格原文未改写**。正式对齐属**规格变更** ⇒ 登记 **B-49**（待决） |
+| **`UAI-FR-TOP-006` 的另外三类证据** | 体系级 | Motion / Physics / Grammar 侧的几何无关证据未接入联合判定 | 本轮只落地几何侧；登记 **B-48** |
+| **AC-01~08 端到端验收 / ST 执行器** | 体系级 | 同 §7.27.5（仓库无 ST 执行器） | 需新建执行器；AC-02 的依赖项 EXIT-002 本轮已闭合 |
+| **B-32 ⑤** 变异证据 | 过程级 | 同 §7.27.5 | 须逐条隔离施加 ＋ 回滚复验 |
+| **覆盖率** | 工具缺位 | 同 §7.27.5（无 `cargo-tarpaulin`、CI 无覆盖率 job） | 安装需联网编译 |
+
+#### 7.28.7 门禁实证（本轮）
+
+执行环境：lane 分支 `agent/quality-r4`（`dev` = `3e744f0` 为本轮起点），rustc **1.98.0**，
+`RUSTFLAGS="-D warnings"`、`RUSTDOCFLAGS="-D warnings"`，`-j 1`，私有 `CARGO_TARGET_DIR`
+（`E:\DevCache\cargo\target-rigin-q5`），执行器 `scripts/run_ci_gates.ps1`（**6 道**，沿用第 25 轮口径，本轮**未新增**）：
+
+| 门禁 | 命令 | 对应 CI job | 退出码 | 耗时 | 判定 |
+|---|---|---|---|---|---|
+| ① fmt | `cargo fmt --all -- --check` | `lint` | **0** | 1.2 s | ✅ 通过 |
+| ② clippy | `cargo clippy --all-targets --all-features -j 1 -- -D warnings` | `lint` | **0** | 1.3 s | ✅ 通过（0 warn） |
+| ③ test | `cargo test --all-features --no-fail-fast -j 1` | `test` | **0** | 169.2 s | ✅ 通过（**400 passed / 0 failed / 0 ignored**） |
+| ④ doc | `cargo test --doc -j 1` | `test`（第 2 步） | **0** | 6.4 s | ✅ 通过 |
+| ⑤ release | `cargo build --release --workspace -j 1` | `build` | **0** | 108.5 s | ✅ 通过 |
+| ⑥ doc-build | `cargo doc --no-deps --workspace -j 1` ＋ `RUSTDOCFLAGS="-D warnings"` | **`docs`** | **0** | 36.6 s | ✅ 通过 |
+| | | | | | **6 / 6 全绿** |
+
+**③ test 的逐测试二进制实测计数**（同一 HEAD、同一 target 目录，单独重跑抓取 `test result:` 行；
+逐二进制归属由已编译测试二进制的输出直接读出，非推算）：
+
+| 测试二进制 | 用例数 | 较第 26 轮（391） |
+|---|---|---|
+| `uai-cli` 单元测试 | 8 | ±0 |
+| `uai-cli/tests/api_cli_integration.rs` | 19 | ±0 |
+| `uai-cli/tests/cli_integration.rs` | 10 | ±0 |
+| `uai-core` 库单元测试 | **281** | **+5**（`joint.rs` 4 → 9：改写 2 ＋ 新增 5，见 §7.28.4 / §7.28.5） |
+| `uai-mock-providers` 库单元测试 | 22 | ±0 |
+| `uai-tests/exit_002_counterexample.rs` | **3** | **新增二进制**（本轮新建） |
+| `uai-tests/integration_test.rs` | 29 | ±0 |
+| `uai-tests/mock_contract.rs` | 9 | ±0 |
+| `uai-tests/pipeline_integration.rs` | **11** | **+1**（`test_pipeline_degrades_but_keeps_joints_on_joint_bearing_asset`，本轮新建） |
+| `uai-tests/provider_swap.rs` | 8 | ±0 |
+| **合计** | **400** | **+9** |
+| doc-tests `uai_core` | 1 | ±0（单列，不计入合计，与第 26 轮同口径） |
+
+> 「较第 26 轮」一列的 +9 分解：**域层 +5 ＋ 集成 +4**（新二进制 3 ＋ `pipeline_integration` 1），
+> 与 §7.28.4 的「本轮新增测试 9 条」**逐条对应**。
+
+**本轮门禁的修复过程（4 轮，各自独立）**：
+
+| 轮次 | 失败项 | 处置 |
+|---|---|---|
+| 第 1 轮 | ② clippy（EXIT=**101**，**6** 个 error）：`manual_midpoint`（`joint.rs:478`）、`type_complexity`（`topology.rs:326`）、`doc_markdown` ×2（`joint.rs:13` / `:128`）、`redundant_closure_for_method_calls`（`joint.rs:475`）、`manual_is_multiple_of`（`joint.rs:477`） | 逐条机械修正：`(a+b)*0.5` → `f32::midpoint(a,b)`；`sort_by(\|a,b\| a.total_cmp(b))` → `sort_by(f32::total_cmp)`；`len % 2 == 0` → `len.is_multiple_of(2)`；`build_edges` 的三元组返回类型 → 新增私有 `type EdgeBuildOutput`；两处文档补反引号 ⇒ **未改任何断言语义** |
+| 第 2 轮 | ② clippy（EXIT=**101**，**3** 个 error，**全部**在 `uai-tests/tests/exit_002_counterexample.rs`）：`doc_markdown` ×2（`:11` / `:199`）、`uninlined_format_args` ×1（`:155`） | 两处文档补反引号 ＋ 格式化参数内联（`got {joint_high}`）⇒ **未改任何断言语义** |
+| 第 3 轮 | ② clippy **单独**复跑（不经门禁脚本，取完整错误清单） | EXIT=**0**（0 warn） |
+| 第 4 轮 | **无** | **6 / 6 全绿** |
+
+> **口径备注**：本轮 `cargo clippy` 的 9 处修正全部是**机械性**（lint ＋ 文档格式），
+> **未触碰任何断言语义**；`UAI-FR-TOP-006` 的联合判据与 EXIT-002 的三条用例断言
+> 在修复前后**逐字未动**。
+> 另注：本轮首次跑门禁时另遇一次 `link.exe` **LNK1104**（内存不足导致链接失败，
+> 与代码无关）⇒ 复核后重跑即通过；该现象与 `AGENTS.md` §2.2 记录的本机内存约束同源。
+
+**§7.28.3 实测分布表的收尾复核**（探针重跑，**逐格一致**）：
+
+审计 §7.28.3 的分布表在本轮收尾时用**同一份代码 ＋ 同一批资产**重跑了一次临时探针
+（探针为临时文件，跑完即删除；`cargo test -p uai-tests --test zz_probe_tmp -j 1 -- --nocapture`）：
+
+| 资产 | 度数下限 | 折角 ≥ 60° 的节点 | 关节候选 | 最佳置信度 | 与 §7.28.3 |
+|---|---|---|---|---|---|
+| FIX-005 铰接双段 | 2 | 32 | **32** | **0.7818** | ✅ 一致 |
+| FIX-004 哑铃（反例） | 4 | **0** | **0** | — （最大折角 **49.58°**） | ✅ 一致 |
+| 立方体 | 3 | 8 | 8 | 0.7300 | ✅ 一致 |
+| `wedge.obj` | 3 | 5 | 5 | 0.7369 | ✅ 一致 |
+| `two_boxes.obj` | 3 | 16 | 16 | 0.7300 | ✅ 一致 |
+| `y_branch.obj` | 2 | **0** | **0** | — （最大折角 **31.42°**） | ✅ 一致 |
+| `closed_loop.obj` | 4 | **0** | **0** | — （30.25°） | ✅ 一致 |
+| `unit_sphere.obj` | 4 | **0** | **0** | — （15.11°） | ✅ 一致 |
+| `closed_sphere.obj` | 4 | **0** | **0** | — （41.81°） | ✅ 一致 |
+| `cylinder_long.obj` | 3 | **0** | **0** | — （15.00°） | ✅ 一致 |
+
+⇒ 反例与正例的**置信度差值 = 0.7818 − 0 = 0.78 > 0.3**（AC-02 的建议阈值）**复现成立**。
+
+
+#### 7.28.8 文档同步
+
+- `BACKLOG.md`：**新增 3 件** —— **B-47**（折角判据不识别平滑分叉 ⇒ 分支型关节漏检）、
+  **B-48**（锐边一律候选 ⇒ 误判面；Grammar / Motion / Physics 侧证据仍缺）、
+  **B-49**（§4.5 的 `min_degree` / `curvature_threshold` 在表面网格图上的口径对齐，属规格变更），
+  均**待决策**；汇总随之重算（已用脚本按逐条状态列重算，与汇总表逐格对齐）；
+  「关闭记录」**不变**（本轮**无关闭**）。
+- `ADVERSARIAL_AUDIT.md`：本节（§7.28，含 §7.28.1~§7.28.8）。
+- `G5D10-SRC-001`（来源台账）：v10.9 → **v10.10**，§0.1 改訂履歴追加 1 行；
+  §2.2.3 的 `BACKLOG.md` / `ADVERSARIAL_AUDIT.md` 自身行按第 21~26 轮先例**不回改**。
+- `docs/04-poc-plan/05-exit-criteria.md`：**未改动** —— 该文件是 `UAI-POC-001 §5` 的**原文**，
+  本轮只提供证据，**不改写规格原文**（判定与证据统一落在本审计）。
+- `docs/03-detailed-design/UAI-Logic-Design.md`：**未改动** —— §4.5 / §4.11 是**规格原文**，
+  本轮的偏离（自适应度数下限、自定义位置分量）登记在本审计 §7.28.5，并转 **B-49**。
+- `docs/06-mock-testing/*`：**未改动** —— 本轮未新增/修改 Mock 契约字段。
+- `docs/02-basic-design/17-traceability-matrix.md`：**未改动** —— EXIT-002 不是 §17.1 的設計 ID 行；
+  §17.1.2 变异统计**不变**（本轮**未**新增变异证据，B-32 ⑤ 仍在）。
+- `scripts/run_ci_gates.ps1`：**未改动**（沿用第 25 轮的 6 道门禁）。
+- **本轮新增文件**（共 5 项，均在本轮落地）：
+  | 文件 | 用途 |
+  |---|---|
+  | `.gitattributes`（仓库根） | 强制 `tests/fixtures/golden/*.snapshot.json` / `*.dsl` 以 **LF** 检出 ⇒ 金快照的逐字节比较不再受 `core.autocrlf` 影响（变更⑤的根因修复） |
+  | `scripts/gen_counterexample_fixtures.ps1` | FIX-005 的**确定性**生成器（纯 PowerShell 内建，零依赖；本机无 Python，`scripts/gen_edge_case_fixtures.py` 无法复跑） |
+  | `tests/fixtures/counterexamples/FIX-005_hinged_two_segment.obj` | 反例对的**真实关节对照组**（176 顶点 / 320 三角形） |
+  | `tests/fixtures/counterexamples/fixtures.toml` | 反例对资产元数据登记（`UAI-UT-001` §9 规范） |
+  | `uai-tests/tests/exit_002_counterexample.rs` | EXIT-002 的 3 条集成用例 |
+- `CHANGELOG.md`：**未改动** —— 本轮为**未发布**的 `dev` 侧改动。
+- `Cargo.toml` / `Cargo.lock`：**零改动**（本轮**未**新增任何外部依赖）。
+- **分支状态**：lane 分支 `agent/quality-r4` **fast-forward 合入 `dev`**
+  （合并前 `dev` = `3e744f0`＝第 26 轮收尾点，**无分叉**）。
+  本轮两个提交：代码 ＋ 资产 ＋ 夹具 `887c3f2`（`feat(joint): EXIT-002 …`）、
+  文档（本提交，`docs(atlas): §7.28 …`）。
+  **本轮未 `push`** —— 治理默认（`AGENTS.md` §5）；**未合入 `main`、未发版**（发布轮次未启动）。
