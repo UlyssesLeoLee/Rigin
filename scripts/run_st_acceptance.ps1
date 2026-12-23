@@ -208,7 +208,10 @@ try {
     $md += '# ST 验收报告（`UAI-ST-001` §7 AC-01~08）'
     $md += ''
     $md += "- 场景总数: **$total**（pass **$passed** ／ partial **$partial** ／ fail **$failed**）"
-    $md += "- `acceptance_pass_rate`: **$rate**（partial **不计入**通过 —— 未闭合就是未闭合）"
+    # ⚠️ 反引号在 PowerShell 的双引号字符串里是**转义字符**：`` `a `` 会变成 BEL（U+0007）
+    # ⇒ 原写法 ``"- `acceptance_pass_rate`: ..."`` 把首字母 `a` 吃掉了，报告里渲染成
+    # "cceptance_pass_rate"。Markdown 代码跨度须用**双反引号**转义。
+    $md += "- ``acceptance_pass_rate``: **$rate**（partial **不计入**通过 —— 未闭合就是未闭合）"
     $md += "- 延迟: p50 = **$([math]::Round($p50, 2)) ms** ／ p95 = **$([math]::Round($p95, 2)) ms** ／ p99 = **$([math]::Round($p99, 2)) ms**"
     $md += ''
     $md += '| 场景 | 判定 | 耗时 (ms) | 说明 |'
