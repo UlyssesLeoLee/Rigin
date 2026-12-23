@@ -28,6 +28,12 @@ Thumbs.db
 /mutations.log
 /benchmark-results/
 
+# ST 验收报告（生成物：scripts/run_st_acceptance.ps1 的产物）
+# 按 `G5D10-GOV-001` §5 `generated_policy`「默认不 commit 构建产物」处理；
+# 报告内容逐条落档在审计文档（`docs/14-gemarc-5d-atlas-v10.0/ADVERSARIAL_AUDIT.md`），
+# 原始产物不入库。
+/reports/
+
 # Python (build scripts)
 /scripts/__pycache__/
 *.pyc

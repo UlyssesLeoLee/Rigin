@@ -164,7 +164,15 @@ pub struct JointEvidence {
 ///
 /// 活动范围不在本类型内 —— 关节类型与缺省活动范围分别由
 /// [`crate::rig_types::JointType`] 与 [`crate::rig::RangeOfMotion`] 给出。
-#[derive(Debug, Clone, PartialEq)]
+///
+/// **可序列化**（2026-12-23 第 28 轮）：`AC-03` 要求「每个 Joint Candidate
+/// 携带 confidence / evidence / alternative」，而在此之前
+/// `JointHypothesis` **只**作为管线内局部变量存在
+/// （`PipelineOutput` 无该字段）⇒ 联合置信度与联合证据
+/// 在**任何输出面**都不可见。本轮把它接入
+/// [`crate::pipeline::PipelineOutput`] 与
+/// [`crate::api::StatusResponse`]，故需 `Serialize` / `Deserialize`。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct JointHypothesis {
     /// 关节 ID
     pub id: u64,

@@ -260,6 +260,18 @@ pub struct PipelineOutput {
     pub warnings: Vec<String>,
     /// 阶段执行轨迹：模块 1-10 各一条（`UAI-POC-EXIT-006` / `UAI-DD-NFR-003`）
     pub stage_timeline: Vec<StageRecord>,
+    /// 关节候选（含**联合置信度**与**联合证据**，`UAI-FR-TOP-006`）
+    ///
+    /// 2026-12-23 第 28 轮新增：`AC-03` 要求「每个 Joint Candidate 携带
+    /// confidence / evidence / alternative」，而在此之前 `joint_candidates`
+    /// **只是管线内的局部变量**（只喂给 `HypothesisGenerator::generate`）
+    /// ⇒ 关节候选的置信度与证据在**任何输出面**都不可见
+    /// （`submit` / `status` / `result` / `rig --json` 全部看不到）。
+    ///
+    /// 本字段把关节候选提升为**一等输出**：消费方可据此核对
+    /// 「瓶颈证据 × 关节性证据」的联合判定，并按候选粒度审计
+    /// `UAI-FR-TOP-006`（禁止把 Bottleneck 直接判定为 Joint）。
+    pub joint_candidates: Vec<crate::joint::JointHypothesis>,
 }
 
 impl PipelineOutput {
@@ -526,6 +538,7 @@ pub fn run_pipeline_with(
         degraded_modes,
         warnings,
         stage_timeline,
+        joint_candidates,
     })
 }
 

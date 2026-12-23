@@ -203,6 +203,13 @@ pub struct HypothesisSummary {
     pub is_primary: bool,
     /// 排序名次
     pub rank: Option<u32>,
+    /// 触发该假设的规则引用（`AC-03` 的 `triggering_rules` 引用）
+    ///
+    /// 2026-12-23 第 28 轮新增：在此之前 `HypothesisSummary` **丢弃**了
+    /// `Hypothesis::source_rule_refs` ⇒ `status` / `result --json` 的消费方
+    /// 看不到任何规则引用，`AC-03` 的「evidence 列表（含 `triggering_rules` 引用）」
+    /// 在输出面**不可验证**。本字段把它补回输出契约。
+    pub source_rule_refs: Vec<String>,
 }
 
 /// 处理运行视图（`UAI-DD-DATA §3.7` `ProcessingRun`）
@@ -246,6 +253,14 @@ pub struct StatusResponse {
     pub reject_reason: Option<String>,
     /// 处理运行记录（含 `stage_timeline` 阶段执行轨迹）
     pub processing_run: ProcessingRunRecord,
+    /// 关节候选（含**联合置信度**与**联合证据**，`UAI-FR-TOP-006`）
+    ///
+    /// 2026-12-23 第 28 轮新增：`AC-03` 要求「每个 Joint Candidate 携带
+    /// confidence / evidence / alternative」。在此之前关节候选**只**是
+    /// 管线内的局部变量 ⇒ `submit` / `status` / `result` 的消费方
+    /// **完全看不到**关节候选，无法按候选粒度审计
+    /// 「瓶颈证据不得单独判定关节」这一 ★强约束。
+    pub joint_candidates: Vec<crate::joint::JointHypothesis>,
 }
 
 // ============================================================================
@@ -662,30 +677,47 @@ impl RunStore {
                 reason: "unknown run_id".to_string(),
             })?;
 
-        let (part_graph, hypotheses, validations, confidence, degraded, stage_timeline) =
-            match &record.output {
-                Some(out) => (
-                    Some(out.part_graph.clone()),
-                    out.hypotheses
-                        .iter()
-                        .map(|h| HypothesisSummary {
-                            id: h.id.clone(),
-                            origin: h.origin,
-                            confidence: h.confidence,
-                            is_primary: h.is_primary,
-                            rank: h.rank,
-                        })
-                        .collect(),
-                    out.validations.clone(),
-                    Some(out.confidence.clone()),
-                    out.degraded_modes
-                        .iter()
-                        .map(|m| m.as_str().to_string())
-                        .collect(),
-                    out.stage_timeline.clone(),
-                ),
-                None => (None, Vec::new(), Vec::new(), None, Vec::new(), Vec::new()),
-            };
+        let (
+            part_graph,
+            hypotheses,
+            validations,
+            confidence,
+            degraded,
+            stage_timeline,
+            joint_candidates,
+        ) = match &record.output {
+            Some(out) => (
+                Some(out.part_graph.clone()),
+                out.hypotheses
+                    .iter()
+                    .map(|h| HypothesisSummary {
+                        id: h.id.clone(),
+                        origin: h.origin,
+                        confidence: h.confidence,
+                        is_primary: h.is_primary,
+                        rank: h.rank,
+                        source_rule_refs: h.source_rule_refs.clone(),
+                    })
+                    .collect(),
+                out.validations.clone(),
+                Some(out.confidence.clone()),
+                out.degraded_modes
+                    .iter()
+                    .map(|m| m.as_str().to_string())
+                    .collect(),
+                out.stage_timeline.clone(),
+                out.joint_candidates.clone(),
+            ),
+            None => (
+                None,
+                Vec::new(),
+                Vec::new(),
+                None,
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+            ),
+        };
 
         Ok(StatusResponse {
             run_id: record.run_id.clone(),
@@ -704,6 +736,7 @@ impl RunStore {
             },
             degraded_mode_flags: degraded,
             reject_reason: record.reject_reason.clone(),
+            joint_candidates,
         })
     }
 

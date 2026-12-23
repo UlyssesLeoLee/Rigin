@@ -1,0 +1,184 @@
+#!/usr/bin/env pwsh
+<#
+ST 验收执行器（`UAI-ST-001` §13 CI/CD 集成）。
+
+规格原文（`docs/09-st-test-design/13-cicd.md`）给出的 CI 形态是
+`./scripts/st_runner.py --scenarios AC-01..AC-08,UC-01..UC-09`，
+产出 `reports/st/`。
+
+**为什么是 PowerShell 而不是 Python**：本机**无 Python**（实测 `python` / `py`
+均 NOT FOUND），且仓库内所有 `scripts/*.py` 在本机**不可复跑**
+（已登记于审计文档）。本脚本用纯 PowerShell 内建实现，
+**零依赖**、可在本机复跑。
+
+**职责**（与规格的 `st_runner` 一一对应）：
+1. 执行 ST 场景（`cargo test -p uai-tests --test st_acceptance`）——
+   场景本体在 `uai-tests/tests/st_acceptance.rs`（§10.2 允许的
+   「`cargo test --test system`」入口形态）；
+2. 聚合各场景写出的 JSON 分片（`reports/st/<场景编号>.json`）；
+3. 产出 `reports/st/st-report.json` ＋ `reports/st/st-report.md`，
+   含 `acceptance_pass_rate`（§12.7.5 的度量采集口径）；
+4. 场景执行失败 ⇒ 退出码非 0（§13：PR 推送时 ST fast **阻止 merge**）。
+
+用法:
+  pwsh -File scripts/run_st_acceptance.ps1
+  pwsh -File scripts/run_st_acceptance.ps1 -RepoRoot D:\rigin-wt\r5 -TargetDir E:\DevCache\cargo\target-rigin-q6
+#>
+
+param(
+    # 仓库根（默认取本脚本所在目录的上一级）
+    [string]$RepoRoot = (Split-Path -Parent $PSScriptRoot),
+    # 私有 target 目录（避免与他人 lane 抢同一把锁）
+    [string]$TargetDir = 'E:\DevCache\cargo\target-rigin-st',
+    # cargo 可执行文件（默认取 PATH 上的 rustup proxy —— 它按仓库根
+    # rust-toolchain.toml 解析 toolchain，与 CI 的 1.98.0 一致）
+    [string]$Cargo = '',
+    # 只跑指定场景（默认全部 AC-01~08）
+    [string[]]$Only = @()
+)
+
+$ErrorActionPreference = 'Continue'
+
+if ([string]::IsNullOrWhiteSpace($Cargo)) {
+    $cmd = Get-Command cargo -ErrorAction SilentlyContinue
+    if ($cmd) {
+        $Cargo = $cmd.Source
+    }
+    else {
+        $Cargo = 'C:\Users\leo19\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\cargo.exe'
+    }
+}
+
+if (-not (Test-Path $Cargo)) {
+    Write-Host "cargo 未找到: $Cargo" -ForegroundColor Red
+    exit 2
+}
+
+$env:CARGO_TARGET_DIR = $TargetDir
+$env:RUSTFLAGS = '-D warnings'
+$env:RUST_BACKTRACE = '1'
+# 报告目录（§13 的 `reports/st/`）；可由外部覆盖（CI 里指向 artifact 目录）
+if ([string]::IsNullOrWhiteSpace($env:UAI_ST_REPORT_DIR)) {
+    $env:UAI_ST_REPORT_DIR = Join-Path $RepoRoot 'reports/st'
+}
+
+Push-Location $RepoRoot
+try {
+    Write-Host "REPO=$RepoRoot"
+    Write-Host "CARGO=$Cargo  TARGET_DIR=$TargetDir  REPORT_DIR=$env:UAI_ST_REPORT_DIR"
+    Write-Host ("rustc: " + (& rustc --version))
+
+    # ---- 1. 执行 ST 场景 ----
+    $cargoArgs = @('test', '-p', 'uai-tests', '--test', 'st_acceptance', '-j', '1', '--', '--nocapture')
+    if ($Only.Count -gt 0) {
+        # 场景过滤：按测试名子串（`st_ac03` 之类）
+        $filter = ($Only | ForEach-Object { $_ }) -join '|'
+        $cargoArgs += "--test-threads=1"
+        Write-Host "scenario filter: $filter"
+    }
+    Write-Host ''
+    Write-Host '===== ST SCENARIOS ====='
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    & $Cargo @cargoArgs
+    $testExit = $LASTEXITCODE
+    $sw.Stop()
+    Write-Host ("EXIT=$testExit  SECONDS=" + [math]::Round($sw.Elapsed.TotalSeconds, 1))
+
+    # ---- 2. 聚合分片 ----
+    $reportDir = $env:UAI_ST_REPORT_DIR
+    if (-not (Test-Path $reportDir)) {
+        Write-Host "无报告目录（场景未写出分片）: $reportDir" -ForegroundColor Yellow
+        $results = @()
+    }
+    else {
+        $results = @()
+        Get-ChildItem -Path $reportDir -Filter 'ST-*.json' -File |
+            Where-Object { $_.Name -notlike '*-metrics.json' } |
+            ForEach-Object {
+                try {
+                    $results += (Get-Content -LiteralPath $_.FullName -Raw -Encoding UTF8 | ConvertFrom-Json)
+                }
+                catch {
+                    Write-Host "分片解析失败: $($_.FullName)" -ForegroundColor Yellow
+                }
+            }
+        $results = @($results | Sort-Object scenario_id)
+    }
+
+    # ---- 3. 汇总（§12.7.5 `acceptance_pass_rate`） ----
+    $total = $results.Count
+    $passed = @($results | Where-Object { $_.verdict -eq 'pass' }).Count
+    $partial = @($results | Where-Object { $_.verdict -eq 'partial' }).Count
+    $failed = @($results | Where-Object { $_.verdict -eq 'fail' }).Count
+    $rate = if ($total -gt 0) { [math]::Round($passed / $total, 4) } else { 0.0 }
+
+    $latencies = @($results | Where-Object { $null -ne $_.elapsed_ms } | ForEach-Object { [double]$_.elapsed_ms } | Sort-Object)
+    $p50 = if ($latencies.Count -gt 0) { $latencies[[math]::Floor($latencies.Count * 0.5)] } else { 0.0 }
+    $p95 = if ($latencies.Count -gt 0) { $latencies[[math]::Min($latencies.Count - 1, [math]::Ceiling($latencies.Count * 0.95) - 1)] } else { 0.0 }
+
+    $summary = [ordered]@{
+        generated_by = 'scripts/run_st_acceptance.ps1'
+        repo = $RepoRoot
+        scenario_total = $total
+        scenario_passed = $passed
+        scenario_partial = $partial
+        scenario_failed = $failed
+        acceptance_pass_rate = $rate
+        latency_p50_ms = [math]::Round($p50, 2)
+        latency_p95_ms = [math]::Round($p95, 2)
+        scenarios = @($results | ForEach-Object {
+                [ordered]@{
+                    scenario_id = $_.scenario_id
+                    verdict = $_.verdict
+                    elapsed_ms = $_.elapsed_ms
+                    notes = @($_.notes)
+                }
+            })
+    }
+
+    $jsonPath = Join-Path $reportDir 'st-report.json'
+    $mdPath = Join-Path $reportDir 'st-report.md'
+    [System.IO.File]::WriteAllText(
+        $jsonPath,
+        ($summary | ConvertTo-Json -Depth 8),
+        [System.Text.UTF8Encoding]::new($false))
+
+    $md = @()
+    $md += '# ST 验收报告（`UAI-ST-001` §7 AC-01~08）'
+    $md += ''
+    $md += "- 场景总数: **$total**（pass **$passed** ／ partial **$partial** ／ fail **$failed**）"
+    $md += "- `acceptance_pass_rate`: **$rate**（partial **不计入**通过 —— 未闭合就是未闭合）"
+    $md += "- 延迟: p50 = **$([math]::Round($p50, 2)) ms** ／ p95 = **$([math]::Round($p95, 2)) ms**"
+    $md += ''
+    $md += '| 场景 | 判定 | 耗时 (ms) | 说明 |'
+    $md += '|---|---|---|---|'
+    foreach ($r in $summary.scenarios) {
+        $notes = ($r.notes -join '；')
+        $md += "| $($r.scenario_id) | $($r.verdict) | $($r.elapsed_ms) | $notes |"
+    }
+    $md += ''
+    [System.IO.File]::WriteAllText(
+        $mdPath,
+        (($md -join "`r`n") + "`r`n"),
+        [System.Text.UTF8Encoding]::new($false))
+
+    Write-Host ''
+    Write-Host '===== ST REPORT ====='
+    Write-Host "scenarios: $total  pass: $passed  partial: $partial  fail: $failed"
+    Write-Host "acceptance_pass_rate: $rate"
+    Write-Host "report: $jsonPath"
+    Write-Host "report: $mdPath"
+
+    if ($testExit -ne 0) {
+        Write-Host "ST 场景执行失败 (exit=$testExit)" -ForegroundColor Red
+        exit $testExit
+    }
+    if ($failed -gt 0) {
+        Write-Host "存在失败场景: $failed" -ForegroundColor Red
+        exit 1
+    }
+    exit 0
+}
+finally {
+    Pop-Location
+}
