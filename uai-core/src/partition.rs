@@ -1179,6 +1179,7 @@ mod tests {
                     degree: 0,
                     normal: None,
                     curvature: None,
+                    crease_angle: None,
                 },
             );
         }

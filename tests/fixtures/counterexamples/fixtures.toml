@@ -1,0 +1,28 @@
+# 反例资产元数据（`UAI-UT-001` §9 `fixtures.toml` 规范）
+#
+# 用途：`UAI-POC-EXIT-002` / `AC-02`（`UAI-FR-TOP-006` ★强约束）
+# ——「存在瓶颈但非关节」的反例与「真实关节」对照组的成对登记。
+#
+# 规范字段（`docs/07-ut-test-design/09-data.md` §9 示例）：
+#   category / is_counterexample / expected_qualitative / size / source / license
+# 扩展字段：`path` —— 资产文件的相对路径（示例未给，但反例对跨目录，必须可定位）。
+
+[FIX-004]
+category = "dumbbell_rigid_body"
+is_counterexample = true
+expected_qualitative = "low_confidence_joint_candidate"
+size = "medium"
+source = "synthetic"
+license = "internal"
+path = "../edge_cases/dumbbell.obj"
+note = "哑铃形单一刚体（两端椭球 + 细颈）：细颈是光滑的，实测最大二面角（折角）49.6° < 60° 门槛 ⇒ 关节性证据为 0 ⇒ 无关节候选。颈区瓶颈分数仍在 [0.7, 1.0]（CASE-021 口径）⇒ 仍是高瓶颈反例。文件与 CASE-021 夹具共用（生成器 scripts/gen_edge_case_fixtures.py）"
+
+[FIX-005]
+category = "hinged_two_segment"
+is_counterexample = false
+expected_qualitative = "high_confidence_joint_candidate"
+size = "small"
+source = "synthetic"
+license = "internal"
+path = "FIX-005_hinged_two_segment.obj"
+note = "铰接双段结构（主干段沿 +z 半径 0.25，活动段沿 +x 销轴半径 0.15，经斜接带成 90° 折角）：接合处实测折角 176° ≥ 90° ⇒ 关节性证据饱和；销轴比主干细 ⇒ 接合处同时是高瓶颈 ⇒ 联合置信度 0.78 > 0.7。绕序自洽（内边反向遍历，0 缺陷）⇒ 折角是真实折叠而非伪影。生成器 scripts/gen_counterexample_fixtures.ps1（确定性，重跑逐字节一致）"

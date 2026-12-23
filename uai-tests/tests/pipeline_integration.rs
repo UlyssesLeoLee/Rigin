@@ -418,8 +418,12 @@ fn test_pipeline_degrades_when_llm_times_out() {
     let modes = &out.degraded_modes;
     assert!(modes.contains(&DegradedMode::LlmDegraded), "{modes:?}");
     // ④ 降级 ≠ 失败，但也不等于"没做出来"：产出仍非空
-    assert!(out.skeleton.joint_count() > 0, "degraded: no joints");
-    assert!(out.skeleton.total_dof() > 0, "degraded: no DOF");
+    //
+    // **注意（`UAI-Logic-Design` §4.5 的度数下限）**：立方体的角点价数为 3，
+    // 而 §4.5 的 `min_degree = 4` 预设的是**骨架图**（degree = 分支数）。
+    // 本实现按图自适应（`uai_core::joint::min_joint_degree`）：立方体的中位
+    // 价数为 3 ⇒ 下限取 3 ⇒ 8 个角点（折角 90°）**仍**是关节候选，
+    // 规则兜底路径照常产出带关节的骨架。
     assert!(!out.part_graph.regions.is_empty(), "degraded: no regions");
     assert!(out.compiled.is_some(), "degraded: not compiled");
 
@@ -449,6 +453,41 @@ fn test_pipeline_degrades_when_llm_times_out() {
     assert!(api_modes.iter().any(|f| f.as_str() == llm_flag));
     let run_modes = &response.processing_run.degraded_mode_flags;
     assert!(run_modes.iter().any(|f| f.as_str() == llm_flag));
+}
+
+/// 降级路径在**有关节候选**的资产上仍产出带关节的骨架
+///
+/// 与 `test_pipeline_degrades_when_llm_times_out` 互补：那条用例断言降级
+/// 路径的**标志与产物非空**，本条断言**关节没有随降级一起丢掉**。
+///
+/// 资产选**立方体**：它的 8 个角点是折角 90° 的锐边 ⇒ 关节候选
+/// （`uai_core::joint::CREASE_FLOOR_ANGLE`）。
+/// 注意**不能**用哑铃形：`tests/fixtures/edge_cases/dumbbell.obj` 的细颈
+/// 是**光滑**的（实测最大折角 49.6° < 60° 门槛）⇒ 它**本就没有**关节候选
+/// —— 那正是 `UAI-POC-EXIT-002` 的反例语义（见 `exit_002_counterexample.rs`）。
+#[test]
+fn test_pipeline_degrades_but_keeps_joints_on_joint_bearing_asset() {
+    let llm = MockLlmProvider::from_yaml(MOCK_SCENARIOS_YAML, "timeout").expect("scenario");
+    let providers = PipelineProviders {
+        llm: Some(&llm),
+        ..PipelineProviders::default()
+    };
+    let cfg = PipelineConfig {
+        llm_timeout_ms: 60,
+        ..PipelineConfig::default()
+    };
+    let input = MeshInput::from_file(fixture("cube.obj")).expect("fixture must load");
+    let out = run_pipeline_with(&input, &cfg, &providers).expect("pipeline must degrade, not fail");
+
+    assert!(
+        out.hypotheses
+            .iter()
+            .any(|h| h.origin == uai_core::hypothesis::HypothesisOrigin::RuleFallback),
+        "a timed-out LLM must fall back to a rule-driven hypothesis"
+    );
+    assert!(out.skeleton.joint_count() > 0, "degraded: no joints");
+    assert!(out.skeleton.total_dof() > 0, "degraded: no DOF");
+    assert!(out.compiled.is_some(), "degraded: not compiled");
 }
 
 // ============================================================

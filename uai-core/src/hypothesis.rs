@@ -256,6 +256,10 @@ fn rule_driven_hypotheses(
     let mut dsl = String::from("STRUCTURE rule_fallback @rule-fallback {\n");
     let mut parts_emitted = 0usize;
     let mut rule_refs: Vec<String> = Vec::new();
+    // 规则驱动假设的置信度 = **所引用关节候选的最大联合置信度**
+    // （`UAI-FR-TOP-006`：瓶颈/规则证据必须与关节性证据联合判断；
+    //   硬编码 0.5 会让「高瓶颈但非关节」与「真实关节」拿到同一个分数）
+    let mut joint_confidence = 0.0f32;
 
     for region in part_graph.regions.values() {
         // 取该区域内曲率最高的关节候选节点
@@ -273,6 +277,9 @@ fn rule_driven_hypotheses(
         let Some(best) = best else {
             continue;
         };
+        if best.confidence > joint_confidence {
+            joint_confidence = best.confidence;
+        }
         let node_id = best.id;
         let region_refs: Vec<String> = region
             .triggering_rules
@@ -317,7 +324,7 @@ fn rule_driven_hypotheses(
     Ok(vec![Hypothesis {
         id: "rule-fallback".to_string(),
         dsl,
-        confidence: 0.5,
+        confidence: joint_confidence,
         is_primary: true,
         source_rule_refs: rule_refs,
         origin: HypothesisOrigin::RuleFallback,

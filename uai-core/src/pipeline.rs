@@ -335,8 +335,12 @@ pub fn run_pipeline_with(
     ));
 
     // 阶段 7: 结构假设 (FUNC-005 / MOD-007) —— 失败自动降级
-    let curvature_mean = topology::curvature_stats(&graph).mean;
-    let joint_candidates = crate::joint::infer_joint_candidates(&graph, curvature_mean);
+    //
+    // 关节候选的阈值取 `UAI-Logic-Design` §4.5 的**固定值**
+    // （`min_degree = 4` ＋ `curvature_threshold = 0.5`），**不是**曲率均值：
+    // 开放网格的边界边二面角接近 π，会把均值拉高到排除全部真实候选。
+    let joint_candidates =
+        crate::joint::infer_joint_candidates(&graph, crate::joint::MIN_JOINT_CURVATURE);
     let generator =
         HypothesisGenerator::new(providers.llm, config.llm_timeout_ms, config.max_hypotheses);
     let mut hypotheses =
@@ -465,7 +469,7 @@ pub fn run_pipeline_with(
         .and_then(ValidationReport::physics_score);
 
     let inputs = ConfidenceInputs {
-        rule_evidence: rule_evidence(&part_graph),
+        rule_evidence: rule_evidence(&part_graph, &used),
         retrieval_similarity,
         llm_self_confidence: llm_confidence,
         physics_score,
@@ -750,9 +754,18 @@ fn pick_least_bad(
 
 /// 规则证据强度（`[0, 1]`）
 ///
-/// 口径：**有触发规则的区域占比** —— 衡量"结构被规则解释了多少"。
-/// 全部区域都有规则 → 1.0；都没有 → 0.0。
-fn rule_evidence(part_graph: &StructuralPartGraph) -> f32 {
+/// 口径：**有触发规则的区域占比**（衡量"结构被规则解释了多少"）×
+/// **规则侧支撑强度**（该假设的规则证据能站住多少）。
+/// 全部区域都有规则 → 覆盖率 1.0；都没有 → 0.0。
+///
+/// **规则侧支撑强度**按假设来源区分：
+/// - **规则驱动**（`RuleFallback`）：其规则证据**就是**关节性证据
+///   （规则指向的关节候选的联合置信度）⇒ 乘以该值。
+///   这是 `UAI-FR-TOP-006` 的落地：结构被规则解释得再充分，若规则所指向的
+///   节点站不住（高瓶颈但非关节），规则证据强度也**必须**低。
+/// - **LLM 假设**：LLM 自报置信度已在 `llm_self_confidence` 分量计入，
+///   此处**不重复计**（同一证据计两次会虚报置信度）。
+fn rule_evidence(part_graph: &StructuralPartGraph, adopted: &Hypothesis) -> f32 {
     if part_graph.regions.is_empty() {
         return 0.0;
     }
@@ -764,7 +777,19 @@ fn rule_evidence(part_graph: &StructuralPartGraph) -> f32 {
         .values()
         .filter(|r| r.triggering_rules.iter().any(|t| t.confidence > 0.0))
         .count();
-    crate::numeric::count_to_f32(explained) / crate::numeric::count_to_f32(part_graph.regions.len())
+    let coverage = crate::numeric::count_to_f32(explained)
+        / crate::numeric::count_to_f32(part_graph.regions.len());
+    coverage * rule_backed_strength(adopted)
+}
+
+/// 假设的**规则侧支撑强度**（`[0, 1]`）
+fn rule_backed_strength(adopted: &Hypothesis) -> f32 {
+    match adopted.origin {
+        // 规则驱动假设：置信度即关节性联合置信度（`UAI-FR-TOP-006`）
+        HypothesisOrigin::RuleFallback => adopted.confidence.clamp(0.0, 1.0),
+        // LLM 假设：自报置信度另计于 `llm_self_confidence` 分量，此处不重复计
+        HypothesisOrigin::Llm => 1.0,
+    }
 }
 
 /// 依次尝试候选假设，返回**被采用者**、编译结果、首个错误与被拒告警

@@ -1,0 +1,12 @@
+# 金快照夹具（`UAI-UT-CASE-080`）：**按字节比对**，行尾必须是 LF
+#
+# `tests/fixtures/golden/*.snapshot.json` 由 `UAI_UPDATE_GOLDEN=1` 生成（LF），
+# 而用例把它与 `compile_snapshot` 的输出（LF）做**逐字节相等**比较。
+# 若被 `core.autocrlf=true` 转换为 CRLF，比较必然失败 ——
+# 该失败与代码无关，纯粹由**检出时的行尾**决定（新 worktree 必红、
+# 旧 worktree 可能恰好是 LF 而绿）。
+#
+# 强制 LF ⇒ 任何检出方式下都一致。详见
+# `docs/14-gemarc-5d-atlas-v10.0/ADVERSARIAL_AUDIT.md` §7.28。
+tests/fixtures/golden/*.snapshot.json text eol=lf
+tests/fixtures/golden/*.dsl text eol=lf

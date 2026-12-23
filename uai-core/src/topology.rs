@@ -72,6 +72,23 @@ pub struct GraphNode {
     pub normal: Option<Vec3>,
     /// 节点曲率（见模块文档的定义）
     pub curvature: Option<f32>,
+    /// **折角**：该节点处相邻两面法向的**最大夹角**（弧度，`[0, π]`）
+    ///
+    /// 口径：节点每条**恰有 2 个相邻面**的边，取该边两侧面法向的夹角
+    /// （`acos(n₁·n₂)`），节点取其最大值。
+    ///
+    /// - 平滑曲面（球 / 柱 / 圆环）：相邻面法向夹角很小 ⇒ 折角 ≈ 0；
+    /// - 锐边（立方体的棱、铰接处的 90° 折角）：夹角 ≈ 90° ⇒ 折角显著；
+    /// - **共面缝**（三角化产物）夹角 ≈ 0，不抬高折角 ⇒ 与结构边口径一致。
+    ///
+    /// 该量是**角度**（无量纲），与 [`Self::curvature`] 的曲率幅值
+    /// （量纲 1/长度）不同：折角**不随网格尺度变化**，
+    /// 因此可直接用作阈值判据（见 [`crate::joint`] 的关节性证据）。
+    ///
+    /// 已知局限：相邻两面若**缠绕方向相反**（网格法向不一致），
+    /// 夹角会趋近 π 而被误读为折角 —— 这属于网格质量问题，
+    /// 不是几何上的真实折角。
+    pub crease_angle: Option<f32>,
 }
 
 /// 拓扑图边
@@ -246,9 +263,9 @@ pub fn build_topology_graph(mesh: &Mesh, merge_eps: f32) -> crate::error::Result
     }
 
     let (mut nodes, position_to_id) = build_nodes(mesh, merge_eps);
-    let (edges, node_normals) = build_edges(mesh, merge_eps, &position_to_id);
+    let (edges, node_normals, crease_angles) = build_edges(mesh, merge_eps, &position_to_id);
     let (adjacency, structural) = build_adjacency(&edges);
-    assign_node_attributes(&mut nodes, &structural, &node_normals);
+    assign_node_attributes(&mut nodes, &structural, &node_normals, &crease_angles);
 
     let mut graph = TopologyGraph {
         nodes,
@@ -286,6 +303,7 @@ fn build_nodes(
                 degree: 0,
                 normal: None,
                 curvature: None,
+                crease_angle: None,
             },
         );
     }
@@ -294,15 +312,27 @@ fn build_nodes(
 
 /// 边构建 + 面邻接计数
 ///
-/// 返回 `(边表, 节点 → 邻接面法向列表)`。
+/// 返回 `(边表, 节点 → 邻接面法向列表, 节点 → 折角)`。
 ///
 /// **共面缝判定（移植自 dev 7d3011d）**：边表记录每条边相邻的**面下标**（而非仅计数），
 /// 只有拿到具体面才能算二面角，进而把"三角化共面缝"与"真实结构边"区分开。
+///
+/// **折角**：每条恰有 2 个相邻面的边，其两侧面法向的夹角即该边的二面角；
+/// 节点取其所有边的最大值。共面缝的二面角 ≈ 0，不抬高折角。
+/// `build_edges` 的返回类型
+///
+/// 三元组：`(边表, 节点邻面法向表, 节点折角表)`。
+type EdgeBuildOutput = (
+    BTreeMap<EdgeId, GraphEdge>,
+    BTreeMap<NodeId, Vec<Vec3>>,
+    BTreeMap<NodeId, f32>,
+);
+
 fn build_edges(
     mesh: &Mesh,
     merge_eps: f32,
     position_to_id: &BTreeMap<PositionKey, NodeId>,
-) -> (BTreeMap<EdgeId, GraphEdge>, BTreeMap<NodeId, Vec<Vec3>>) {
+) -> EdgeBuildOutput {
     let mut edges: BTreeMap<EdgeId, GraphEdge> = BTreeMap::new();
     let mut edge_key_to_id: BTreeMap<(NodeId, NodeId), EdgeId> = BTreeMap::new();
     let mut edge_faces: BTreeMap<EdgeId, Vec<usize>> = BTreeMap::new();
@@ -377,7 +407,27 @@ fn build_edges(
             _ => EdgeKind::NonManifold,
         };
     }
-    (edges, node_normals)
+    // 折角：节点处相邻两面法向的最大夹角
+    let mut crease_angles: BTreeMap<NodeId, f32> = BTreeMap::new();
+    for (eid, faces) in &edge_faces {
+        if faces.len() != 2 {
+            continue; // 边界边（1 面）/ 非流形边（>2 面）不参与折角
+        }
+        let (Some(a), Some(b)) = (unit_normals[faces[0]], unit_normals[faces[1]]) else {
+            continue; // 退化面无向
+        };
+        let angle = a.dot(&b).clamp(-1.0, 1.0).acos();
+        let Some(edge) = edges.get(eid) else {
+            continue;
+        };
+        for node in [edge.source, edge.target] {
+            let slot = crease_angles.entry(node).or_insert(0.0);
+            if angle > *slot {
+                *slot = angle;
+            }
+        }
+    }
+    (edges, node_normals, crease_angles)
 }
 
 /// 由边表导出邻接表
@@ -423,11 +473,13 @@ fn assign_node_attributes(
     nodes: &mut BTreeMap<NodeId, GraphNode>,
     structural: &BTreeMap<NodeId, BTreeSet<NodeId>>,
     node_normals: &BTreeMap<NodeId, Vec<Vec3>>,
+    crease_angles: &BTreeMap<NodeId, f32>,
 ) {
     for (id, node) in &mut *nodes {
         node.degree = structural
             .get(id)
             .map_or(0u32, |s| u32::try_from(s.len()).unwrap_or(u32::MAX));
+        node.crease_angle = crease_angles.get(id).copied();
         node.normal = node_normals.get(id).and_then(|ns| {
             let mut acc = Vec3::zeros();
             for n in ns {
