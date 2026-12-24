@@ -22,9 +22,9 @@ path = "src/main.rs"
 # `version` 必填：`cargo package` 会剥掉 `path` 并改从 crates.io 解析 ——
 # 只写 `path` 而不写 `version` 的**成员间**依赖会让 `cargo package` 直接失败
 # （见 dev `d52602c` fix(packaging): add version to inter-member path deps）。
-# 版本号与根 `Cargo.toml` 的 `[workspace.package] version = "0.3.1"` 对齐，
+# 版本号与根 `Cargo.toml` 的 `[workspace.package] version = "0.3.2"` 对齐，
 # 写法与 `uai-mock-providers` / `uai-tests` 保持一致。
-uai-core = { path = "../uai-core", version = "0.3.1" }
+uai-core = { path = "../uai-core", version = "0.3.2" }
 
 clap = { workspace = true }
 anyhow = { workspace = true }
