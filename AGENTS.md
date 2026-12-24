@@ -22,6 +22,11 @@ Universal Rig 表示，经物理验证闭环形成可自我修正的结果。Ske
   `README.md` 的「当前实现状态」节**，原基线表保留在折叠块内**不删改**。
   **第 30 轮再次按 HEAD 对照更新**（基准 `588af34` → **`1836ae4`**：CLI 9 → **10** 个子命令、
   测试 409 → **416** 条、CI 6 → **7** job、BACKLOG 58 → **60** 件），同样**不删改**历史基线。
+  **第 31 轮（2026-12-23）**：**Rust 代码零改动**（测试仍 **416** 条、CLI 仍 **10** 个子命令）——
+  新增 2 个 **Python-free** 文档工具（`scripts/split_docs.ps1` 拆分器 ＋ `scripts/generate_index.ps1`
+  目录索引生成器）＋ CI 第 **8** 个 job **`docs-drift`**（拆分产物 / 目录索引与源**逐字节**一致）；
+  BACKLOG 60 → **62** 件（**B-57 关闭**、**B-61 / B-62 新增**）；`docs/` 的拆分产物与目录索引
+  **从本轮起可重生成**（此前因本机无 Python 而**不可自愈**）。
   引用项目阶段仍**以代码与 `git log` 为准**。
 
 ### Workspace 结构（4 个成员 crate）
@@ -203,7 +208,7 @@ commit 前确认 `git diff --stat` 里没有越界文件（`*.rs` / `docs/**` / 
 
 ### CI 现状
 
-`.github/workflows/ci.yml`，**7 个 job**（`lint` / `test` / `system-test` / `docs` / `msrv` / `windows` / `build`），
+`.github/workflows/ci.yml`，**8 个 job**（`lint` / `test` / `system-test` / `docs` / **`docs-drift`** / `msrv` / `windows` / `build`），
 全部使用 `dtolnay/rust-toolchain@1.98.0`，全局 `RUSTFLAGS: "-D warnings"`：
 
 | job | 职责 | 命令 |
@@ -212,6 +217,7 @@ commit 前确认 `git diff --stat` 里没有越界文件（`*.rs` / `docs/**` / 
 | `test` | 测试 | `cargo test --all-features --no-fail-fast`、`cargo test --doc` |
 | `system-test` | **ST fast（`AC-01~08`）** ＋ `reports/st/` artifact | `pwsh -File scripts/run_st_acceptance.ps1 -RepoRoot . -TargetDir "${{ github.workspace }}/target" -Jobs 0` ＋ `actions/upload-artifact@v4`（`if-no-files-found: error`） |
 | `docs` | 文档构建（**已收紧** `RUSTDOCFLAGS: -D warnings`，断链已修） | `cargo doc --no-deps --workspace` |
+| **`docs-drift`** | **文档产物漂移门禁**（第 31 轮新增）：拆分产物与目录索引必须与源**逐字节一致** | `pwsh -File scripts/split_docs.ps1 -Check`、`pwsh -File scripts/generate_index.ps1 -Check` |
 | `msrv` | MSRV 实证 | `rustup toolchain install 1.98.0` ＋ `cargo +1.98.0 build --workspace` |
 | `windows` | Windows 构建 ＋ 测试 | `cargo build --workspace`、`cargo test --workspace --no-fail-fast`、`cargo test --doc` |
 | `build` | 发布构建 ＋ 产物上传 | `cargo build --release --workspace` → upload `target/release/uai-cli`（Linux，`if-no-files-found: error`）；Windows 产物由 `windows` / `release.yml` 覆盖 |
@@ -219,6 +225,12 @@ commit 前确认 `git diff --stat` 里没有越界文件（`*.rs` / `docs/**` / 
 ⚠️ `system-test` 与 `test` **存在重复执行**（`cargo test --all-features` 已含 `st_acceptance` 的 8 条用例）。
 保留重复的理由：`system-test` 额外产出 `reports/st/` artifact，且 ST 失败时 **job 名直接指向 ST**。
 （消除重复属 CI 结构变更，**须**与 `UAI-ST-001` §13 的门禁口径一并裁定。）
+
+⚠️ `docs-drift` **跨平台可用的前提**（第 31 轮实测后补正，勿回退）：
+① 脚本内的路径一律用**正斜杠**拼接 —— 若把 `/` 换成 `\`，Linux 上会「源文档不存在 ⇒
+静默跳过 ⇒ 假绿」；② 换行用 `[Environment]::NewLine]`（Linux ⇒ LF，与入库 blob 一致）；
+③ 目录索引的「大小」列必须按 **LF 归一后的字节数**计（否则 Windows CRLF 工作树与
+Linux LF 检出给出两个数 ⇒ 误报漂移）。
 
 触发分支：`push` 与 `pull_request` 均覆盖 `main` + `dev`；`concurrency` 组只在 PR 上取消过期 run
 （`main` / `dev` 的 push run 一律跑完，不误伤发布前验证）。

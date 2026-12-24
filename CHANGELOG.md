@@ -10,6 +10,80 @@
 
 > 当前 draft。下一版本号待定。
 
+## [0.3.2] - 2026-12-23
+
+> workspace 版本号 `0.3.2`（根 `Cargo.toml` `[workspace.package] version`，4 个成员 crate 经
+> `version.workspace = true` 继承）。发布 tag：`v0.3.2`。
+> 该版本**未发布到 crates.io** —— `release.yml` 只做 `cargo publish --dry-run` 打包校验，
+> 真正的 `cargo publish` 需 registry token 并由 maintainer 本地执行；
+> 且根 `LICENSE`（AGPL-3.0）与 `Cargo.toml` 的 `MIT OR Apache-2.0` 声明仍不一致
+> （**B-43**，经 owner 裁定维持现状）。
+> `Cargo.lock` **仅 4 个成员条目** `version` 联动（实测 `cargo update --workspace --offline
+> --verbose` ⇒ **53 个第三方依赖全部 `Unchanged`**，零新增 / 零移除 / 零降级）。
+> **本版本无 Rust 代码变更** —— 产物为 2 个 PowerShell 脚本 ＋ 1 个 `.py` 修正 ＋ 文档。
+
+### Added
+
+- **`scripts/split_docs.ps1`**（Python-free 拆分器）：`split_docs.py` 的逐条移植 ——
+  按 §N 一节一文件生成 `docs/**` 的拆分产物。`SOURCES` 数据表**仍只存于 `split_docs.py`**
+  （唯一真源），本脚本**当文本解析**、**不执行** Python ⇒ 两边不可能漂移。
+  附 `-Check` 模式（只校验漂移不落盘，有差异 exit 1）。证据 `bf72460`。
+- **`scripts/generate_index.ps1`**（Python-free 目录索引生成器）：`generate_index.py` 的
+  等价移植 —— `version` / `purpose` / `summary` 取自 `generate_index.py`、
+  slug ↔ 文件名映射取自 `split_docs.py`（**不使用** `generate_index.py` 里那份重复的
+  `SLUGS` 复制品）。新增「**自由区保留**」规则：模板之外的手工补记（如
+  `06-mock-testing/README.md` 的「⚠️ 实现状态提示」块）重生成时**原样保留**。
+  附 `-Check` 模式。证据 `bf72460`。
+
+### Fixed
+
+- **拆分器的回链口径缺陷 ⇒ 产物不可复现**：`split_docs.py` 的 `render_header` 收了
+  `out_dir` 参数却**从未使用**，把「返回原文」链接写成 `../{src}`（`src` 相对 docs 根）
+  ⇒ 对**嵌套子目录** 的 `out_dir`（`02-basic-design/20-technology-selection`）生成
+  **失效链接**。该源 **21** 份产物的链接曾被手工修正（`d4131bd`）而**生成器未同步**
+  ⇒ 重跑即回退。修正口径 ＝ `../` ＋ 源文件相对「**`out_dir` 父目录**」的路径
+  （`.ps1` 与 `.py` **两侧同步**）。证据 `bf72460`。
+- **拆分产物的换行口径**：输出改用 `[Environment]::NewLine]`（平台原生），与 Python
+  `Path.write_text()` 的默认换行翻译语义一致（Windows → CRLF / Linux → LF）
+  ⇒ 在 Linux CI 上「checkout（LF）＝ 生成（LF）」⇒ `-Check` 可作 CI 漂移门禁。
+- **拆分器 / 索引生成器的 3 处平台相关缺陷**（为把漂移检查变成 CI 门禁而修正）：
+  ① 路径把 `/` 替换成 `\` ⇒ POSIX 上源文件「不存在」⇒ **静默跳过 ⇒ 漂移检查假绿**
+  ⇒ 改为正斜杠拼接；② 换行硬编码 CRLF ⇒ 改为平台原生；
+  ③ 索引「大小」列取**原始字节数**（Windows CRLF 工作树 vs Linux LF 检出 ⇒ 同一文件两个数）
+  ⇒ 改为按 **LF 归一后的字节数**计（`.ps1` ＋ `.py` 两侧同步），该口径亦**回到历史生成口径**。
+- **同名目标被写两遍 ⇒ 每次都报假漂移**：6 份源文档的 `## 0.` 顶级标题各重复 2 次
+  ⇒ 两个 section 映射到同一目标文件。拆分器改为**按目标路径折叠、以最后一次为准**
+  （与 Python 版落盘结果一致），并打印 `[dup] 同名目标被覆盖` 告警。证据 `bf72460`。
+
+### Changed
+
+- **`docs/02-basic-design/17-traceability-matrix.md` 的 §17.1 实现状态矩阵（122 行）
+  归位到源文档** `docs/02-basic-design/UAI-Basic-Design.md` §17 末尾 ——
+  该内容此前**只存在于拆分产物**、源文档全文 0 处 "17.1" ⇒ 重新生成会**摧毁**它。
+  处置为**原样搬回**（逐字节搬运、不改一字）⇒ 重新生成后产物与已入库版本**逐字节一致**。
+  证据 `77add4c`。
+- **接口契约文档与实现同步（BACKLOG B-57 关闭）**：`docs/03-detailed-design/UAI-Detailed-Design.md`
+  §8.2 补齐**字段级**响应口径 —— `joint_candidates`（`List<JointHypothesis>`，含联合置信度与
+  联合证据，`UAI-FR-TOP-006`）与 `HypothesisSummary.source_rule_refs`（`AC-03` 的
+  `triggering_rules` 引用），并新增 `HypothesisSummary` / `JointHypothesis` / `JointEvidence`
+  三张字段表；§8.4 CLI 映射表补齐**现行 10 个子命令**并更正 `export` 的入参为
+  **mesh 文件路径**。拆分产物 `08-interface-design.md` 由工具幂等重生成。证据 `77add4c`。
+- **CI 第 8 个 job `docs-drift`**：`.github/workflows/ci.yml` 新增 —— 拆分产物与目录索引
+  必须与源**逐字节一致**（`pwsh -File scripts/split_docs.ps1 -Check` ＋
+  `pwsh -File scripts/generate_index.ps1 -Check`）⇒ 「改了源文档却忘了重生成」从此是**红灯**。
+  跨平台可用的 3 个前提（正斜杠路径 / 平台原生换行 / LF 归一的大小口径）见审计 §7.32.4.1。
+- **目录索引的陈旧项自愈**：`docs/**/README.md` 补列 **6** 份漏列文档
+  （`03-detailed-design` 目录）＋ 刷新 4 份文件的过期大小。证据 `77add4c`。
+- **MSRV 口径回正**：2 份 tech-selection 拆分产物（`04-preconditions-constraints.md` /
+  `06-core-language.md`）的 MSRV 由 **1.75** 更正为 **1.98**（与源文档一致）。证据 `77add4c`。
+
+### 文档
+
+- 审计追加 **§7.32**（第 31 轮：文档工具链的 Python-free 化 ＋ 拆分产物可复现性）；
+  BACKLOG **60 → 62** 件（**B-57 关闭**、**B-61 / B-62 新增**）；
+  来源台账 **v10.13 → v10.14**；`AGENTS.md` §2.4 更新为「拆分产物**可以**重生成，
+  但必须走 PowerShell 工具」并登记两处「内容只存在于产物」的陷阱。证据 `f5c7d63`。
+
 ## [0.3.1] - 2026-12-23
 
 > workspace 版本号 `0.3.1`（根 `Cargo.toml` `[workspace.package] version`，4 个成员 crate 经

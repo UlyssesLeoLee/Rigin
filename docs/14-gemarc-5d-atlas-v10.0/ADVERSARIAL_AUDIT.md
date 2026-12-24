@@ -3588,7 +3588,8 @@ git -C D:\Rigin push origin v0.3.1
 | 已入库产物与源不一致 | **改源**（归位 / 同步）；**产物不手改** —— 由工具幂等重生成 |
 | 产物里被手工加进去的内容 | **原样搬回源文档**，**一个字都不改写**（只搬家、不创作） |
 | `.py` 本轮的改动 | **无法执行验证** ⇒ 登记 **⏳**，由 `.ps1` 的实测产物背书 |
-| Rust 代码 / `Cargo.lock` / 外部依赖 | **零改动**（本轮产物为 2 个 PowerShell 脚本 ＋ 1 个 `.py` 修正 ＋ 10 份文档） |
+| CI 结构 | **新增第 8 个 job `docs-drift`**（漂移检查变门禁）—— 只增不改既有 7 个 job |
+| Rust 代码 / `Cargo.lock` / 外部依赖 | **零改动**（本轮产物为 2 个 PowerShell 脚本 ＋ 1 个 `.py` 修正 ＋ 1 处 CI 增补 ＋ 10 份文档） |
 
 **不在本轮范围**：`scripts/` 下其余 **13** 个 `.py` 的 Python-free 化（体量大、且多数是
 「一次性修复脚本」）⇒ 登记为 **B-61**；源文档里重复的 `## 0.` 顶级标题本身 ⇒ 登记为 **B-62**；
@@ -3606,6 +3607,7 @@ git -C D:\Rigin push origin v0.3.1
 | 6 | **B-57 remediation**（接口契约字段级同步） | `docs/03-detailed-design/UAI-Detailed-Design.md` §8.2 / §8.4 | 见 §7.32.3 ② |
 | 7 | **索引陈旧项自愈**（补列 6 份漏列文档 ＋ 刷新 4 份文件大小） | `docs/**/README.md`（**4** 份变更） | `git diff --stat` |
 | 8 | **索引自由区保留**（不抹除模板外的手工补记） | `.ps1` `New-IndexContent` | `06-mock-testing/README.md` **逐字节不变** |
+| 9 | **CI 第 8 个 job `docs-drift`**（拆分产物 / 目录索引与源**逐字节**一致 ⇒ 漂移即红） | `.github/workflows/ci.yml` | `pwsh -File scripts/split_docs.ps1 -Check` ＋ `pwsh -File scripts/generate_index.ps1 -Check`（本地 exit 0；CI 上由该 job 执行） |
 
 **移植的对应关系（逐条，不写「大致相同」）**：
 `parse_section_number_and_title()` → `Get-SectionKeyAndTitle`；
@@ -3692,6 +3694,34 @@ git -C D:\Rigin push origin v0.3.1
 `Path.write_text()` 的默认换行翻译语义一致（Windows → CRLF / Linux → LF）
 ⇒ 在 Linux CI 上「checkout（LF）＝ 生成（LF）」⇒ `-Check` 可作 CI 漂移门禁。
 
+#### 7.32.4.1 为把 `-Check` 变成 CI 门禁而修正的 3 处平台相关缺陷
+
+第 31 轮要把「漂移检查」变成**CI 门禁**（新增第 **8** 个 job `docs-drift`），
+必须先让脚本在 **Linux runner** 上行为正确。实测发现并修正 **3** 处平台相关缺陷
+（**其中第 ① 处若不修，CI 会「假绿」**）：
+
+| # | 缺陷 | 若不修的后果 | 修法 |
+|---|---|---|---|
+| ① | 路径把 `/` 替换成了 `\`（`Join-Path $Root ($Spec.Src -replace '/', '\')`） | POSIX 上 `\` 只是普通字符 ⇒ 源文件「不存在」⇒ 脚本**静默跳过全部源文档** ⇒ 漂移检查 **exit 0 假绿** | 路径一律用**正斜杠**拼接（.NET 在 Windows 上同时接受 `/` 与 `\`） |
+| ② | 换行硬编码 CRLF | Linux 上生成 CRLF 而入库 blob 是 LF ⇒ 必然报漂移 | 改用 `[Environment]::NewLine]`（**平台原生**） |
+| ③ | 索引的「大小」列取**原始字节数** | Windows 工作树是 CRLF（+1 字节/行）、Linux 检出是 LF ⇒ **同一个文件两个数** ⇒ 索引无法跨平台校验 | 改按 **LF 归一后的字节数**计（`.ps1` ＋ `.py` **两侧同步**） |
+
+**③ 的实测证据**（同一文件，两个平台两个数）：
+
+| 文件 | 入库 blob（LF） | Windows 工作树（CRLF） | 旧索引值（历史生成口径） | 本轮修正后（LF 归一） |
+|---|---|---|---|---|
+| `UAI-Architecture-Decision-Records.md` | 12 489 B ⇒ **12.2 KB** | 12 897 B ⇒ 12.6 KB | 12.2 KB | **12.2 KB**（回到历史口径） |
+| `UAI-Operations-Runbook.md` | 6 268 B ⇒ **6.1 KB** | 6 499 B ⇒ 6.3 KB | 6.1 KB | **6.1 KB**（回到历史口径） |
+| `UAI-Technology-Selection.md` | 38 559 B ⇒ **37.7 KB** | 39 570 B ⇒ 38.6 KB | 38.5 KB（文件此后增长） | **37.7 KB** |
+
+⇒ 修正后的口径**既跨平台可比，又回到历史生成口径**（旧值本就是 LF 基准 ——
+第 29/30 轮在 Windows 上重生成时曾把它改成 CRLF 基准，本轮予以更正）。
+
+**入库 blob 的行尾实测**：`git grep -l -F --text <CR> HEAD -- docs/` ⇒ **0 命中**
+（273 份 `.md` 的 blob **全部是 LF**）⇒ Linux 检出即 LF ⇒ 与生成端一致 ✓。
+（此前「含 CR 273 份」的读数是**工作树**层的 —— `core.autocrlf=true` 的检出转换，
+不是入库内容；两者必须分开测，否则会把工作树特征误当成入库事实。）
+
 #### 7.32.5 同名目标覆盖（`## 0.` 重复顶级标题）
 
 **事实**：**6** 份源文档的 `## 0. 文档管理信息` 各出现 **2** 次
@@ -3718,10 +3748,44 @@ Python 版「顺序 `write_text`，后者覆盖前者」⇒ **第一段内容被
 | 回链一致性 | 重新生成 tech-selection 全部产物 | **21** 份**全部**与已入库版本一致（`git status` 中一份都不出现） |
 | 手工补记保全 | 重新生成 `06-mock-testing/README.md` | **逐字节不变**（`git diff` 为空） |
 | §17.1 归位 | 重新生成 `17-traceability-matrix.md` | 与**已入库版本逐字节一致**（`git status` 中该文件消失） |
+| **CI 门禁形态** | 新增 job `docs-drift`：`pwsh -File scripts/split_docs.ps1 -Check` ＋ `pwsh -File scripts/generate_index.ps1 -Check` | 本地 **exit 0**（两个 `-Check`）；Linux runner 上的行为按 §7.32.4.1 的 **3** 处修正保证 —— **本机无 Linux 环境，未能在 Linux 上实跑** ⇒ 登记 **⏳**（不虚报「已在 CI 验证」） |
 
 #### 7.32.7 门禁取证
 
-见 §7.32.7.1（下方）。
+**§7.32.7.1 第 31 轮 6 道 CI 门禁（实测）**
+
+执行方式：`pwsh -File scripts/run_ci_gates.ps1 -RepoRoot D:\rigin-wt\r8
+-TargetDir E:\DevCache\cargo\target-rigin-q5 -Cargo E:\DevCache\cargo\bin\cargo.exe
+-LogDir E:\DevCache\logs\r31-gates`（`RUSTFLAGS=-D warnings`，`rustc 1.98.0 (88d9e12ae 2026-08-18)`）。
+
+| # | 门禁 | 命令 | exit | 秒 |
+|---|---|---|---|---|
+| 1 | fmt | `cargo fmt --all -- --check` | **0** | 5.9 |
+| 2 | clippy | `cargo clippy --all-targets --all-features -j 1 -- -D warnings` | **0** | 285.9 |
+| 3 | test | `cargo test --all-features --no-fail-fast -j 1` ＋ `cargo test --doc` | **0** | 910.2 |
+| 4 | doc | `cargo test --doc` | **0** | 70.0 |
+| 5 | release | `cargo build --release --workspace` | **0** | 404.5 |
+| 6 | doc-build | `cargo doc --no-deps --workspace` | **0** | 153.9 |
+
+⇒ **ALL GATES PASSED: 6 / 6**（`GATES_EXIT=0`）。
+
+**测试明细（逐二进制全绿）**：`st_acceptance` **8 passed / 0 failed**（38.98 s，含
+`st_ac01_unknown_category_asset_outputs_non_empty_result` /
+`st_ac02_counterexample_confidence_far_below_real_joint` /
+`st_ac03_joint_candidates_carry_confidence_and_evidence` /
+`st_ac04_physics_verification_is_traceable_per_candidate` /
+`st_ac05_human_correction_is_stored_and_queryable` /
+`st_ac06_core_domain_is_pure_rust` /
+`st_ac07_failed_cases_remain_queryable_in_run_artifacts` /
+`st_ac08_mvp_pipeline_runs_end_to_end_with_all_stages`）；
+doc-test **1 passed / 0 failed**（`uai-core\src\numeric.rs - numeric::saturating_floor_to_i64`）。
+
+**两点如实登记**：
+① 本次运行开始时工作树有 **1** 个脏条目（`BACKLOG.md` 的 Markdown 变更，无 Rust 影响），
+`dirty_entries=1`；**升版后的最终一次运行**在**干净树**上复跑（见 §7.32.9）。
+② **耗时不可横向比较**：运行期间同机有 **6** 个其它项目的 cargo 进程并行、
+共享 `CARGO_HOME` 包缓存锁、可用内存多次 < 3 GB ⇒ 本轮的秒数只证明「跑完了且 exit 0」，
+不代表本仓的速度。
 
 #### 7.32.8 本轮未闭环项（如实登记，未赋予新判定语）
 

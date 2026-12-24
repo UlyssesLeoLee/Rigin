@@ -236,8 +236,11 @@ function Get-SectionHeader {
 function Invoke-SourceSpec {
     param([pscustomobject]$Spec, [string]$Root, [switch]$CheckOnly)
 
-    $srcPath = Join-Path $Root ($Spec.Src -replace '/', '\')
-    $outPath = Join-Path $Root ($Spec.OutDir -replace '/', '\')
+    # 路径一律用 **正斜杠** 拼接（.NET 在 Windows 上同时接受 `/` 与 `\`；
+    # 在 POSIX 上 `\` 只是普通字符 ⇒ 若把 `/` 替换成 `\`，Linux 上会
+    # 「源文档不存在 ⇒ 静默跳过 ⇒ 漂移检查假绿」）。
+    $srcPath = Join-Path $Root $Spec.Src
+    $outPath = Join-Path $Root $Spec.OutDir
     if (-not (Test-Path $srcPath)) {
         Write-Host "  [skip] 源文档不存在: $($Spec.Src)" -ForegroundColor Yellow
         return @()
@@ -266,7 +269,7 @@ function Invoke-SourceSpec {
     if ($Spec.OutDir.Contains('/')) {
         $parentRel = $Spec.OutDir.Substring(0, $Spec.OutDir.LastIndexOf('/'))
     }
-    $baseDir = if ($parentRel) { Join-Path $Root ($parentRel -replace '/', '\') } else { $Root }
+    $baseDir = if ($parentRel) { Join-Path $Root $parentRel } else { $Root }
     $srcLink = ([System.IO.Path]::GetRelativePath($baseDir, $srcPath)).Replace('\', '/')
 
     $files = @()

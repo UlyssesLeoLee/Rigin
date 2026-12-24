@@ -10,7 +10,7 @@
 
 | 文档 | 大小 | 说明 |
 |---|---|---|
-| [`UAI-Operations-Runbook.md`](UAI-Operations-Runbook.md) | 6.3 KB | 补充文档 |
+| [`UAI-Operations-Runbook.md`](UAI-Operations-Runbook.md) | 6.1 KB | 补充文档 |
 
 ## 章节索引
 

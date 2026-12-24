@@ -41,6 +41,7 @@ Rigin 是 **Universal Articulation Intelligence** 项目的代码与文档仓库
 | FBX 导出 | 自写 ASCII FBX 7.4 写出器，**零新依赖**；两次导出逐字节一致 | `uai-core/src/fbx.rs` ＋ `test_export_fbx_payload_is_fbx_not_json_and_carries_joints` |
 | 人工修正回写 ＋ 经验库 | `correct` 落盘 ＋ **CLI 可查询**（`corrections`）＋ 提交者脱敏 ＋ 规律挖掘数据结构 | `uai-core/src/experience.rs` ＋ `test_correct_unknown_hypothesis_is_rejected` ＋ `test_corrections_json_lists_records` |
 | **ST 验收执行器 ＋ 独立 CI job** | `AC-01~08` 8 条场景可执行 ＋ 报告聚合（`acceptance_pass_rate` ＝ **0.625**）＋ CI `system-test` job 产出 `reports/st/` artifact | `uai-tests/tests/st_acceptance.rs` ＋ `scripts/run_st_acceptance.ps1` ＋ `.github/workflows/ci.yml` |
+| **文档产物可复现 ＋ CI 漂移门禁** | `docs/**` 拆分产物与目录索引**可重生成**（Python-free 工具，**逐字节**校验）＋ CI 第 **8** 个 job `docs-drift` 把「源改了忘重生成」变成红灯 | `scripts/split_docs.ps1` ＋ `scripts/generate_index.ps1` ＋ `.github/workflows/ci.yml`；审计 §7.32 |
 | PoC 退出准则 | `UAI-POC-EXIT-001~008` **8 / 8 闭合** | 判定与逐条证据见审计 [`§7.25`~`§7.31`](docs/14-gemarc-5d-atlas-v10.0/ADVERSARIAL_AUDIT.md) |
 
 **当前测试规模**：**416 passed / 0 failed / 0 ignored**（含 1 条 doc-test；不含 doc-test 为 415）
@@ -62,7 +63,7 @@ Rigin 是 **Universal Articulation Intelligence** 项目的代码与文档仓库
 | **ST 独立 CI job ＋ 覆盖率** | **独立 job 部分已闭合**（`system-test`，产出 `reports/st/` artifact）；**覆盖率仍缺**（`cargo-tarpaulin` 未安装、CI 无覆盖率 job）；**UC-01~09 happy path 场景仍缺** | BACKLOG **B-55**（部分关闭）；审计 §7.31.5 |
 | **CASE-121/122/123/124/128 的变异证据** | 5 条用例仍无变异证据（仅 CASE-126 有 M-API-1） | BACKLOG **B-32** ⑤ |
 
-> **未决项台账**：本仓共 **60** 件未决项（其中 **30** 件待决策），逐条见
+> **未决项台账**：本仓共 **62** 件未决项（其中 **31** 件待决策），逐条见
 > [`BACKLOG.md`](docs/14-gemarc-5d-atlas-v10.0/BACKLOG.md)。
 > **凡上表未列的能力，不得声称已实现** —— 判定只以本节、上述台账与
 > [实现状态台账](docs/00-project-mgmt/UAI-Implementation-Status.md) 为准。
@@ -151,9 +152,14 @@ cargo test -p uai-tests -j 1
 cargo clippy --workspace --all-targets --all-features -j 1 -- -D warnings
 cargo fmt --all -- --check
 
-# 本地 6 道 CI 门禁（对应 .github/workflows/ci.yml 的 7 个 job 中除 system-test 外的 6 个；
-# system-test 经 scripts/run_st_acceptance.ps1 单独跑）
+# 本地 6 道 CI 门禁（对应 .github/workflows/ci.yml 的 8 个 job 中除 system-test /
+# docs-drift 外的 6 个；system-test 经 scripts/run_st_acceptance.ps1 单独跑，
+# docs-drift 经 scripts/split_docs.ps1 + scripts/generate_index.ps1 单独跑）
 pwsh -File scripts/run_ci_gates.ps1 -RepoRoot . -TargetDir E:\DevCache\cargo\target-rigin-gates
+
+# 文档产物漂移检查（拆分产物 / 目录索引必须与源逐字节一致）
+pwsh -File scripts/split_docs.ps1 -Check
+pwsh -File scripts/generate_index.ps1 -Check
 
 # ST 验收执行器（AC-01~08，产出 reports/st/）
 pwsh -File scripts/run_st_acceptance.ps1 -RepoRoot .

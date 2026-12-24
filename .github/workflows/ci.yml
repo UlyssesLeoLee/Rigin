@@ -117,6 +117,26 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
 
+  docs-drift:
+    name: Docs drift (split products vs source)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # `docs/**` 的**拆分产物**必须与源文档**逐字节一致**（每节一文件）。
+      # 改了源文档却忘了重生成 ⇒ 规格与产物漂移 ⇒ 本 job 变红。
+      # 用 `scripts/split_docs.ps1` —— `split_docs.py` 的 PowerShell 等价物
+      # （本仓**无 Python** ⇒ `.py` 不可复跑，见 `AGENTS.md` §2.4）；
+      # 它的 `SOURCES` 数据表**仍只存于 `.py`**（本脚本只读不执行）⇒ 不双写。
+      # `pwsh` 在 ubuntu-latest runner 上预装；`-Check` 只校验漂移、不落盘。
+      # 换行口径 = `[Environment]::NewLine]` ⇒ Linux 上生成 LF，与入库 blob 一致。
+      - name: Split products vs source (byte-exact)
+        run: pwsh -File scripts/split_docs.ps1 -Check
+      # 目录索引同理（`generate_index.ps1`）。其「大小」列已改为
+      # **LF 归一后的字节数** ⇒ 跨平台可比（Windows 的 CRLF 工作树与
+      # Linux 的 LF 检出给出同一个数），否则本 job 在 Linux 上必然误报。
+      - name: Directory indexes vs data tables (byte-exact)
+        run: pwsh -File scripts/generate_index.ps1 -Check
+
   msrv:
     name: MSRV (1.98)
     runs-on: ubuntu-latest

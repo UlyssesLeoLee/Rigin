@@ -10,14 +10,14 @@
 
 | 文档 | 大小 | 说明 |
 |---|---|---|
-| [`UAI-API-Reference.md`](UAI-API-Reference.md) | 14.2 KB | 补充文档 |
-| [`UAI-Class-Hierarchy-Design.md`](UAI-Class-Hierarchy-Design.md) | 18.0 KB | 补充文档 |
-| [`UAI-Data-Dictionary.md`](UAI-Data-Dictionary.md) | 16.4 KB | 补充文档 |
-| [`UAI-DB-Detailed-Design.md`](UAI-DB-Detailed-Design.md) | 13.7 KB | 补充文档 |
-| [`UAI-Error-Code-Catalog.md`](UAI-Error-Code-Catalog.md) | 20.8 KB | 补充文档 |
-| [`UAI-Log-Design.md`](UAI-Log-Design.md) | 11.5 KB | 补充文档 |
-| [`UAI-Logic-Design.md`](UAI-Logic-Design.md) | 20.9 KB | 补充文档 |
-| [`UAI-Program-Structure-Design.md`](UAI-Program-Structure-Design.md) | 13.6 KB | 补充文档 |
+| [`UAI-API-Reference.md`](UAI-API-Reference.md) | 13.8 KB | 补充文档 |
+| [`UAI-Class-Hierarchy-Design.md`](UAI-Class-Hierarchy-Design.md) | 17.5 KB | 补充文档 |
+| [`UAI-Data-Dictionary.md`](UAI-Data-Dictionary.md) | 15.9 KB | 补充文档 |
+| [`UAI-DB-Detailed-Design.md`](UAI-DB-Detailed-Design.md) | 13.3 KB | 补充文档 |
+| [`UAI-Error-Code-Catalog.md`](UAI-Error-Code-Catalog.md) | 20.5 KB | 补充文档 |
+| [`UAI-Log-Design.md`](UAI-Log-Design.md) | 11.1 KB | 补充文档 |
+| [`UAI-Logic-Design.md`](UAI-Logic-Design.md) | 20.2 KB | 补充文档 |
+| [`UAI-Program-Structure-Design.md`](UAI-Program-Structure-Design.md) | 13.3 KB | 补充文档 |
 
 ## 章节索引
 

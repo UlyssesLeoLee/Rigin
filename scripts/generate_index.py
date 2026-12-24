@@ -439,7 +439,16 @@ def generate_index(spec: dict) -> str:
     if out_path_obj.exists():
         for f in sorted(out_path_obj.glob("UAI-*.md")):
             if f.name != primary_doc_name:
-                size_kb = round(f.stat().st_size / 1024, 1)
+                # ⚠️ **大小按 LF 归一后的字节数计**（2026-12-23 第 31 轮）。
+                # 原始字节数是**平台相关**的：Windows 工作树（autocrlf=true）里是
+                # CRLF、Linux 检出里是 LF ⇒ 同一个文件在两个平台给出两个数
+                # ⇒ 索引无法跨平台校验（`generate_index.ps1 -Check` 在 Linux CI
+                # 必然报漂移）。归一到 LF 口径后与平台无关。
+                # 等价实现见 `scripts/generate_index.ps1`（本机无 Python 解释器，
+                # 故该 .py 的改动**无法执行验证** ⇒ 登记为 ⏳）。
+                raw = f.read_bytes()
+                lf_size = raw.replace(b"\r\n", b"\n").__len__()
+                size_kb = round(lf_size / 1024, 1)
                 supp_docs.append((f.name, size_kb))
 
     if supp_docs:

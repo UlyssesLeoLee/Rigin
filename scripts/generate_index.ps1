@@ -181,8 +181,8 @@ function New-IndexContent {
     if ($outDir.Contains('/')) {
         $parentRel = $outDir.Substring(0, $outDir.LastIndexOf('/'))
     }
-    $baseDir = if ($parentRel) { Join-Path $Root ($parentRel -replace '/', '\') } else { $Root }
-    $srcLink = ([System.IO.Path]::GetRelativePath($baseDir, (Join-Path $Root ($src -replace '/', '\')))).Replace('\', '/')
+    $baseDir = if ($parentRel) { Join-Path $Root $parentRel } else { $Root }
+    $srcLink = ([System.IO.Path]::GetRelativePath($baseDir, (Join-Path $Root $src))).Replace('\', '/')
 
     $lines = New-Object System.Collections.Generic.List[string]
     $lines.Add(('# {0} — 拆分索引' -f $Spec.DocTitle))
@@ -199,7 +199,7 @@ function New-IndexContent {
     # 「⚠️ 实现状态提示」审计块），它**不在生成模板内** ⇒ 直接重生成会把它抹掉。
     # 规则：保留「**文档目的**」行与**第一个 `## ` 标题**之间的既有内容
     # （空则无内容）；其余部分（补充文档表 / 章节索引 / 使用说明）由模板托管。
-    $outPathObj = Join-Path $Root ($outDir -replace '/', '\')
+    $outPathObj = Join-Path $Root $outDir
     $freeRegion = ''
     $readmePath = Join-Path $outPathObj 'README.md'
     if (Test-Path -LiteralPath $readmePath) {
@@ -219,7 +219,16 @@ function New-IndexContent {
     if (Test-Path -LiteralPath $outPathObj) {
         foreach ($f in (Get-ChildItem -LiteralPath $outPathObj -Filter 'UAI-*.md' -File | Sort-Object Name)) {
             if ($f.Name -ne $primaryDocName) {
-                $suppDocs += [pscustomobject]@{ Name = $f.Name; SizeKb = [math]::Round($f.Length / 1024, 1) }
+                # ⚠️ **大小按 LF 归一后的字节数计**（2026-12-23 第 31 轮）。
+                # 原始字节数是**平台相关**的：Windows 工作树（autocrlf=true）里是
+                # CRLF、Linux 检出里是 LF ⇒ 同一个文件在两个平台给出两个数
+                # ⇒ 索引无法跨平台校验（`generate_index.ps1 -Check` 在 Linux CI
+                # 必然报漂移）。归一到 LF 口径后与平台无关。
+                $raw = [System.IO.File]::ReadAllBytes($f.FullName)
+                $crCount = 0
+                foreach ($byte in $raw) { if ($byte -eq 13) { $crCount++ } }
+                $lfSize = $raw.Length - $crCount
+                $suppDocs += [pscustomobject]@{ Name = $f.Name; SizeKb = [math]::Round($lfSize / 1024, 1) }
             }
         }
     }
@@ -277,7 +286,7 @@ foreach ($spec in $specs) {
         throw "slug 真源中没有 out_dir = $($spec.OutDir)"
     }
     $content = New-IndexContent -Spec $spec -Slugs $slugTable[$spec.OutDir] -Root $DocsRoot
-    $target = Join-Path (Join-Path $DocsRoot ($spec.OutDir -replace '/', '\')) 'README.md'
+    $target = Join-Path (Join-Path $DocsRoot $spec.OutDir) 'README.md'
     $bytes = [System.Text.UTF8Encoding]::new($false).GetBytes($content.Replace("`n", $nl))
 
     $status = 'OK'
