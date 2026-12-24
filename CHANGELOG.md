@@ -35,7 +35,7 @@
 - **`scripts/refresh_folder_readmes.ps1`**（Python-free 目录 README 漂移**检测器**）：
   `refresh_folder_readmes.py` 的等价移植 —— `FOLDER_META` 与主文档映射**仍只存于 `.py`**
   （PS 版当文本解析、**不执行** Python ⇒ 数据表不双写）。**默认只报差异、不写盘**
-  （`-Force` 才覆盖）：实测与已入库的 **11** 份目录 README **全部 DRIFT** ⇒ 模板已陈旧，
+  （`-Force` 才覆盖）：实测与已入库的 **12** 份目录 README **全部 DRIFT** ⇒ 模板已陈旧，
   跑它会摧毁 `00-project-mgmt` 等目录的**手工维护内容** ⇒「唯一事实来源」待裁定（**B-63**）。
   证据 `da1627c`。
 - **CI 第 9 个 job `fixture-drift`**：`.github/workflows/ci.yml` 新增 ——

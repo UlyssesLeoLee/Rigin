@@ -3895,7 +3895,7 @@ CI 门禁；同时对**目录 README 生成链**（`docs/**/README.md`）做**�
 | # | 落地项 | 位置 | 可复跑证据 |
 |---|---|---|---|
 | 1 | **Python-free 夹具生成器**（**零新依赖**，仅 .NET 标准库） | `scripts/gen_edge_case_fixtures.ps1`（**新增**，16 919 B / CRLF） | `pwsh -File scripts/gen_edge_case_fixtures.ps1 -Check` ⇒ **0 漂移 / exit 0** |
-| 2 | **Python-free 目录 README 漂移检测器**（**默认不写盘**） | `scripts/refresh_folder_readmes.ps1`（**新增**，11 299 B / CRLF） | `pwsh -File scripts/refresh_folder_readmes.ps1` ⇒ 报出 **11 / 11 DRIFT**、**工作树未被改写**、exit 1 |
+| 2 | **Python-free 目录 README 漂移检测器**（**默认不写盘**） | `scripts/refresh_folder_readmes.ps1`（**新增**，11 299 B / CRLF） | `pwsh -File scripts/refresh_folder_readmes.ps1` ⇒ 报出 **12 / 12 DRIFT**、**工作树未被改写**、exit 1 |
 | 3 | **CI 第 9 个 job `fixture-drift`** | `.github/workflows/ci.yml` | `pwsh -File scripts/gen_edge_case_fixtures.ps1 -Check`（本地 exit 0；CI 上由该 job 执行） |
 
 **移植的对应关系（逐条，不写「大致相同」）**：
@@ -3939,7 +3939,7 @@ PS 版用 `[Math]::Round($X, 6, [MidpointRounding]::ToEven).ToString('F6', Invar
 #### 7.33.4 目录 README 生成器的陈旧性取证（**隐患登记**）
 
 `scripts/refresh_folder_readmes.py` 的模板与**已入库**的 `docs/**/README.md`
-**11 个目录全部 DRIFT**（`-Check` 报出 11 条 `[DRIFT]`、exit 1）。差异分两类：
+**12 个目录全部 DRIFT**（`-Check` 报出 12 条 `[DRIFT]`、exit 1）。差异分两类：
 
 | 类 | 目录 | 差异 | 性质 |
 |---|---|---|---|
@@ -3952,8 +3952,28 @@ PS 版用 `[Math]::Round($X, 6, [MidpointRounding]::ToEven).ToString('F6', Invar
 已入库的目录 README 是 **LF 基准**（实测 `UAI-Migration-Plan.md` ＝ 5 456 B ⇒ 5.3 KB），
 而原始字节数是平台相关的。
 
-**本轮未裁定**：「11 份目录 README 的唯一事实来源」是**口径判断**，属**待决策** ⇒ 登记 **B-63**；
+**本轮未裁定**：「12 份目录 README 的唯一事实来源」是**口径判断**，属**待决策** ⇒ 登记 **B-63**；
 本条**不赋予新判定语**，也**不**改写任何已入库 README。
+
+#### 7.33.4.1 受控实验：在 `docs/` **副本**上执行 `-Force`，直接观测「手工内容被摧毁」
+
+**前提**：**不**在真实仓库上跑 `-Force`。做法 ＝ 把 `docs/` **整棵复制**到临时目录
+（`%TEMP%\r32-docs-copy`），在**副本**上执行 `-Force`，再与真仓库逐项对照。
+
+**实测**：
+
+| 项 | 实测值 |
+|---|---|
+| `-Force` 实际写盘 | **12** 个目录（`WROTE` **12** 行；输出末行「一致 **0** 个目录；有差异 **12** 个目录」） |
+| `00-project-mgmt/README.md` | **39 行 → 29 行**；小节由「`## 用途` / `## UAI 文档清单 (12 份)` / **`### 综合管理核心 (5 份)`** / **`### 流程模板 (5 份, PoC 阶段使用)`** / **`### V1+ 占位 (4 份, V1+ 启动时填实)`** / `## 上一级`」缩减为「`## 用途` / `## UAI 文档清单` / `## 上一级`」⇒ **3 个手工分组小节被整体丢弃**（**10** 行） |
+| `11-migration` / `12-maintenance` | 行数不变（均 **16** 行）但**内容不同**（「上一级」链接 ＋ 目录行的格式）⇒ 破坏是**行内**的，不是整段 |
+| 真仓库 | **未触碰** —— `git status --porcelain` 为空；`docs/**/README.md` 的行数与覆盖前**逐项一致** |
+
+⇒ **B-63 的隐患不是推测，是可复现的实测**：跑该脚本 ⇒ **12** 份 README 被模板改写，
+其中 `00-project-mgmt` 丢失 **3** 个手工分组小节（**10** 行）。
+
+**本轮据此的处置**：移植版默认**不写盘**；`-Force` 仅在**人工确认**后使用，
+且**建议先在副本上试跑**（本节即该做法）。
 
 #### 7.33.5 CI 第 9 个 job `fixture-drift`
 
@@ -3971,7 +3991,7 @@ PS 版用 `[Math]::Round($X, 6, [MidpointRounding]::ToEven).ToString('F6', Invar
 | 项 | 状态 | 登记位置 |
 |---|---|---|
 | `scripts/` 剩余 **11** 个 `.py` 仍不可复跑（4 份测试设计书/技术选型书生成器 ＋ `gen_atlas_architecture.py` ＋ 6 个一次性脚本） | **待决策**（B-61 由「待决策」转「**部分关闭**」） | **B-61** |
-| 目录 README 生成器的**模板已陈旧**（11 / 11 DRIFT）⇒ 漂移**可判定**但**不可自愈** | **待决策**（本轮**新增**） | **B-63** |
+| 目录 README 生成器的**模板已陈旧**（12 / 12 DRIFT）⇒ 漂移**可判定**但**不可自愈** | **待决策**（本轮**新增**） | **B-63** |
 | 源文档 **6** 份的 `## 0.` 顶级标题各重复 2 次 ⇒ 同名拆分产物被覆盖、第一段内容静默丢弃 | **待决策**（第 31 轮登记，本轮**无变化**） | **B-62** |
 | 夹具生成器的**跨平台**行为（libm 最后 1 ULP 差异）**未能在 Linux 实测** | **⏳**（本机无 Linux 环境） | 本节 §7.33.5 |
 | `push origin main` / `push origin v0.3.3` / crates.io 发布 | **均未执行**（等用户明确放行；`B-43` license 未对齐仍在） | §7.33.8 / **B-43** |
