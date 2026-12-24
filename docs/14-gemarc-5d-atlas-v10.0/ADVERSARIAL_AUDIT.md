@@ -3966,5 +3966,43 @@ PS 版用 `[Math]::Round($X, 6, [MidpointRounding]::ToEven).ToString('F6', Invar
 | 未实测项 | **本机无 Linux 环境** ⇒ 跨平台行为**未能实测**，登记 **⏳**（**不**虚报「已在 Linux 上验证」） |
 | 本地实证 | `-Check` **0 漂移 / exit 0**（§7.33.3） |
 
+#### 7.33.7 本轮未闭环项（如实登记，未赋予新判定语）
+
+| 项 | 状态 | 登记位置 |
+|---|---|---|
+| `scripts/` 剩余 **11** 个 `.py` 仍不可复跑（4 份测试设计书/技术选型书生成器 ＋ `gen_atlas_architecture.py` ＋ 6 个一次性脚本） | **待决策**（B-61 由「待决策」转「**部分关闭**」） | **B-61** |
+| 目录 README 生成器的**模板已陈旧**（11 / 11 DRIFT）⇒ 漂移**可判定**但**不可自愈** | **待决策**（本轮**新增**） | **B-63** |
+| 源文档 **6** 份的 `## 0.` 顶级标题各重复 2 次 ⇒ 同名拆分产物被覆盖、第一段内容静默丢弃 | **待决策**（第 31 轮登记，本轮**无变化**） | **B-62** |
+| 夹具生成器的**跨平台**行为（libm 最后 1 ULP 差异）**未能在 Linux 实测** | **⏳**（本机无 Linux 环境） | 本节 §7.33.5 |
+| `push origin main` / `push origin v0.3.3` / crates.io 发布 | **均未执行**（等用户明确放行；`B-43` license 未对齐仍在） | §7.33.8 / **B-43** |
+
+#### 7.33.8 0.3.3 发布（本地；`push` 与 crates.io 发布**均未执行**）
+
+**版本升版**：0.3.2 → **0.3.3** —— 根 `Cargo.toml` 的 `[workspace.package] version`
+＋ **4 处**成员间 path 依赖的 `version` 字面量
+（`uai-cli`→`uai-core` ／ `uai-mock-providers`→`uai-core` ／
+`uai-tests`→`uai-core` ／ `uai-tests`→`uai-mock-providers`）
+＋ `uai-cli/Cargo.toml` 里与根对齐的注释行。
+
+**`Cargo.lock` 仅 4 个成员条目联动**：实测 `cargo update --workspace --offline --verbose`
+⇒ `Locking 4 packages` ＋ **53 个第三方依赖全部 `Unchanged`**（零新增 / 零移除 / 零降级）；
+`Cargo.lock` diff ＝ **4 insertions / 4 deletions**（仅 4 个成员的 `version`）。
+
+**打包校验**：`cargo package --workspace --offline --no-verify` ⇒ **exit 0**
+（4 个 crate 全部 **v0.3.3**：uai-core 34 files / uai-cli 7 files /
+uai-mock-providers 11 files / uai-tests 10 files）；仍有 **4 条 yanked warning**
+（`pin-project-lite v0.2.17` / `serde v1.0.229` / `serde_core v1.0.229` / `serde_derive v1.0.229`）
+⇒ **B-59 依然成立**（升级须改 `Cargo.lock` ⇒ 须显式授权，`AGENTS.md` §3 约束 3）。
+
+**本版本无 Rust 代码变更**（测试仍 **416** 条、CLI 仍 **10** 个子命令）⇒ §17.1.2 的变异统计不变
+（**52 条 ＝ 有牙齿 48 ／ 空转 4**）。
+
+**授权边界（与第 29 / 30 / 31 轮同一口径）**：
+- `push origin main` / `push origin v0.3.3` **未执行** —— 等用户明确放行
+  （问卷自动选中 **≠** 用户确认）；
+- crates.io **不发布** —— 根 `LICENSE`（AGPL-3.0）与 `Cargo.toml` 的 `MIT OR Apache-2.0`
+  仍不一致（**B-43**，经 owner 裁定维持现状），**license 不碰**；
+- 本地动作（升版 / CHANGELOG / 合并 / tag）**全部可回退**。
+
 
 
