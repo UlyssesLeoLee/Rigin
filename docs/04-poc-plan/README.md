@@ -10,9 +10,9 @@
 
 | 文档 | 大小 | 说明 |
 |---|---|---|
-| [`UAI-CI-CD-Pipeline.md`](UAI-CI-CD-Pipeline.md) | 10.7 KB | 补充文档 |
-| [`UAI-Coding-Standards.md`](UAI-Coding-Standards.md) | 11.9 KB | 补充文档 |
-| [`UAI-Pre-Implementation-QA.md`](UAI-Pre-Implementation-QA.md) | 17.6 KB | 补充文档 |
+| [`UAI-CI-CD-Pipeline.md`](UAI-CI-CD-Pipeline.md) | 11.0 KB | 补充文档 |
+| [`UAI-Coding-Standards.md`](UAI-Coding-Standards.md) | 12.3 KB | 补充文档 |
+| [`UAI-Pre-Implementation-QA.md`](UAI-Pre-Implementation-QA.md) | 18.1 KB | 补充文档 |
 
 ## 章节索引
 

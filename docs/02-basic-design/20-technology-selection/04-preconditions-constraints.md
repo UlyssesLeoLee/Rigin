@@ -30,7 +30,7 @@
 
 > 当前阶段假定成立的外部条件, 若后续被推翻, 需重新审视本文档结论。
 
-- A-TECH-01: 主流 Rust crate (tokio/serde/nalgebra/petgraph) 的 MSRV 1.75 在 PoC 期间保持稳定, 不会因升级强制提升 MSRV。
+- A-TECH-01: 主流 Rust crate (tokio/serde/nalgebra/petgraph) 的 MSRV 1.98 在 PoC 期间保持稳定, 不会因升级强制提升 MSRV。(per 2026-08-26 17:03 升 1.98.0,已 cargo check --workspace 验证兼容)
 - A-TECH-02: Python 3.11+ 在 PoC 目标 OS 上 (Linux x86_64/aarch64, macOS, Windows) 均可用。
 - A-TECH-03: Mock Provider 行为可代表 PoC 阶段所有外部依赖, 真实 Provider 接入时仅替换实现, 不修改调用方 (UAI-POC-EXIT-008)。
 

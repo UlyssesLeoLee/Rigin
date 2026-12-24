@@ -27,9 +27,9 @@
 | Go | 运行时 GC 暂停不可控, 数值计算生态弱; 不适合本系统。 |
 | Java/Kotlin | JVM 启动开销大, 与 Rust Core 互操作复杂; 不选。 |
 
-**使用制约**: edition 2021; MSRV 1.75.0 (PoC 阶段); unsafe 仅限 syscall/FFI 边界 (经 review); 编译目标: native (Linux x86_64/aarch64, macOS, Windows)。
+**使用制约**: edition 2021; MSRV 1.98.0 (per 2026-08-26 17:03 升 1.98.0;PoC 阶段前为 1.75.0,2026-08-20 升 1.82.0,本次升 1.98.0); unsafe 仅限 syscall/FFI 边界 (经 review); 编译目标: native (Linux x86_64/aarch64, macOS, Windows)。
 
-**Rust 工具链**: edition: **2021**, MSRV: **1.75.0**
+**Rust 工具链**: edition: **2021**, MSRV: **1.98.0**
 
 ---
 

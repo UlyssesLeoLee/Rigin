@@ -10,8 +10,8 @@
 
 | 文档 | 大小 | 说明 |
 |---|---|---|
-| [`UAI-Architecture-Decision-Records.md`](UAI-Architecture-Decision-Records.md) | 12.2 KB | 补充文档 |
-| [`UAI-Technology-Selection.md`](UAI-Technology-Selection.md) | 38.5 KB | 补充文档 |
+| [`UAI-Architecture-Decision-Records.md`](UAI-Architecture-Decision-Records.md) | 12.6 KB | 补充文档 |
+| [`UAI-Technology-Selection.md`](UAI-Technology-Selection.md) | 38.6 KB | 补充文档 |
 
 ## 章节索引
 
