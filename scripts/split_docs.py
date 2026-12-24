@@ -11,6 +11,7 @@
 - 原文件保留
 """
 
+import os
 import re
 from pathlib import Path
 from typing import Optional
@@ -452,6 +453,19 @@ def process_source(spec: dict, dry_run: bool = False) -> list:
     valid_keys = set(spec["slugs"].keys())
     sections = split_sections(content, valid_keys)
 
+    # 回链路径：**`../` + 源文件相对「out_dir 的父目录」的路径**。
+    # 2026-12-23 第 31 轮修正：原实现直接用 `spec["src"]`（相对 docs 根），
+    # 对 **嵌套子目录** 的 out_dir（`02-basic-design/20-technology-selection`）
+    # 会生成**失效链接**（`../02-basic-design/...` 从 `20-technology-selection/`
+    # 解析到 `02-basic-design/02-basic-design/...`）⇒ 该源 22 份产物的链接曾被
+    # **手工**修正（commit `d4131bd`）而**生成器未同步** ⇒ 产物不可复现。
+    # 本口径与已入库产物的链接逐条一致。
+    # ⚠️ 等价实现见 `scripts/split_docs.ps1`（PowerShell；本机无 Python 解释器，
+    #    故该 .py 的改动在本机**无法执行验证** ⇒ 登记为 ⏳，由 .ps1 的实测产物背书）。
+    parent_dir = os.path.dirname(spec["out_dir"])
+    base_dir = (WORKSPACE / parent_dir) if parent_dir else WORKSPACE
+    src_link = os.path.relpath(src_path, base_dir).replace(os.sep, "/")
+
     # 过滤掉文档头(单独不导出) 和 "自审"等保留为正常章节
     exportable = [s for s in sections if s[0] != "__doc_header__"]
 
@@ -481,7 +495,7 @@ def process_source(spec: dict, dry_run: bool = False) -> list:
         header = render_header(
             doc_title=spec["doc_title"],
             doc_id=spec["doc_id"],
-            src_filename=spec["src"],
+            src_filename=src_link,
             section_key=key,
             section_title=title,
             prev_link=prev_md,
