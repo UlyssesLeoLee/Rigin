@@ -23,7 +23,7 @@ Rigin 是 **Universal Articulation Intelligence** 项目的代码与文档仓库
 > 权威台账：**[《Universal Articulation Intelligence 实现状态台账》](docs/00-project-mgmt/UAI-Implementation-Status.md)**（`UAI-IMPL-001`）。
 > 该台账逐条给出「能力 ⇒ 状态 ⇒ 证据（测试名或 `file:line`）」，并规定**"已实现必实证"**：没有 git / 测试实证的能力不得标记为已实现。
 
-### ✅ 已经能用的（基准 `1836ae4`，2026-12-23）
+### ✅ 已经能用的（基准 `5349b38`，2026-12-23）
 
 | 能力 | 说明 | 验证方式 |
 |---|---|---|
@@ -55,7 +55,7 @@ Rigin 是 **Universal Articulation Intelligence** 项目的代码与文档仓库
 |---|---|---|
 | **真实 Provider 实现** | Local-GPT4All / Local-Rapier **不在依赖树内**（引入即新增外部依赖，须显式授权） | `AGENTS.md` §3 约束 2；BACKLOG **B-44** |
 | **CLI 侧 Provider 配置入口** | `uai-cli` 按 `UAI-API-Reference:67` 只依赖 `uai-core` ⇒ 不装配任何 Provider ⇒ `rig` 走**规则驱动降级路径**（无物理端口 ⇒ `overall_pass = None`） | `uai-cli/src/main.rs:301`；BACKLOG **B-45** |
-| **crates.io 发布** | 根 `LICENSE` 是 AGPL-3.0 而 `Cargo.toml` 声明 `MIT OR Apache-2.0`，**经 owner 裁定维持现状** ⇒ **0.3.0 同样未发布到 crates.io** | BACKLOG **B-43** |
+| **crates.io 发布** | 根 `LICENSE` 是 AGPL-3.0 而 `Cargo.toml` 声明 `MIT OR Apache-2.0`，**经 owner 裁定维持现状** ⇒ **0.3.1 同样未发布到 crates.io** | BACKLOG **B-43** |
 | **Experience Graph 自动写入** | `CorrectionRecord` 无结构化报告字段；`PatternGraph::mine*` **生产调用者为 0** ⇒ 失败案例只能从落盘 run 产物查询 | `uai-core/src/experience.rs`；BACKLOG **B-51** / **B-52** |
 | **`AC-04` 主判据（真实通过率）** | Mock 物理**场景级**预置（`simulate` 丢弃全部输入）⇒ 通过率与资产无关；「正常通过场景 ≥ 70%」实测 **1/7 ≈ 14%** | `uai-mock-providers/src/physics.rs:44`；BACKLOG **B-50** |
 | ~~**CLI 查询修正记录**~~ | **已闭合（`1836ae4`）** —— `uai-cli corrections` 子命令已落地（5 类过滤 ＋ JSON 三段式封装） | `uai-cli/src/main.rs`；BACKLOG **B-54**（已关闭） |
@@ -189,11 +189,11 @@ pwsh -File scripts/run_st_acceptance.ps1 -RepoRoot .
 另有 `.github/workflows/release.yml`：`v*` tag 触发全量门禁 ＋ `cargo publish --dry-run`
 ＋ 三平台构建 ＋ artifact 上传（**不做真正的 `cargo publish`**：需 registry token 并由 maintainer 本地执行）。
 
-**本地复核**：6 道门禁在 `HEAD 1836ae4` 上实测 **6 / 6 全绿**（fmt 1.9 s ／ clippy 18.6 s ／
-test 1457.2 s ／ doc 35.1 s ／ release 265.7 s ／ doc-build 460.0 s）。⚠️ 本轮耗时**受本机资源争用
+**本地复核**：6 道门禁在 `HEAD 5349b38`（**0.3.1**）上实测 **6 / 6 全绿**（fmt 1.9 s ／ clippy 267.1 s ／
+test 1266.5 s ／ doc 39.3 s ／ release 237.9 s ／ doc-build 174.8 s）。⚠️ 本轮耗时**受本机资源争用
 影响不可横向比较**（同期有 6~9 个其它项目的 cargo 进程并行编译、共享 `CARGO_HOME` 包缓存锁争用、
 可用内存多次低于 3 GB）—— 可比口径是**各道门禁的 exit code 全部为 0**。
-逐条证据见[审计 §7.31.7.1](docs/14-gemarc-5d-atlas-v10.0/ADVERSARIAL_AUDIT.md)。
+逐条证据见[审计 §7.31.8.1](docs/14-gemarc-5d-atlas-v10.0/ADVERSARIAL_AUDIT.md)。
 
 ---
 

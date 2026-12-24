@@ -3491,3 +3491,72 @@ latency_ms: p50=15202.75  p95=46341.11  p99=46341.11
 符合 `G5D10-GOV-001` §5 的 `generated_policy`。CI 侧由 `system-test` job 的
 `actions/upload-artifact@v4`（`path: reports/st/`、`if-no-files-found: error`）上传。
 
+#### 7.31.8 合并到 `dev` / `main` ＋ **0.3.1** 发布准备（本地）
+
+**版本升版**：0.3.0 → **0.3.1**（根 `Cargo.toml` `[workspace.package] version`
+＋ **4 处**成员间 path 依赖的 `version` 字面量 ＋ `Cargo.lock`）。
+
+**`Cargo.lock` 实测**：`cargo update --workspace --offline --verbose` ⇒
+`Locking 4 packages to latest compatible versions`（4 个成员条目 `0.3.0` → `0.3.1`）
+＋ **53 个第三方依赖全部 `Unchanged`**，**零新增 / 零移除 / 零降级**；
+`git diff --stat -- Cargo.lock` ＝ **4 insertions / 4 deletions**（仅版本字面量）。
+⇒ **53 个第三方依赖零变动**这一口径与第 29 轮（0.3.0）完全一致。
+
+**打包校验**：`cargo package --workspace --offline --no-verify` ⇒ **exit 0**，
+4 个 crate 全部打包成功且版本号确认为 **0.3.1**（`Packaging uai-core v0.3.1` …）。
+⚠️ 输出仍含 **4 条 yanked warning**（`pin-project-lite 0.2.17` / `serde 1.0.229` /
+`serde_core 1.0.229` / `serde_derive 1.0.229`）⇒ **B-59 依然成立**，
+本轮**未**升级（升级须改 `Cargo.lock` ⇒ 须显式授权，`AGENTS.md` §3 约束 3）。
+
+**合并与 tag**（全部为**本地可回退**动作）：
+
+| 步骤 | 命令 | 结果 |
+|---|---|---|
+| lane → `dev` | `git -C D:\rigin-wt\dev merge --ff-only agent/quality-r7` | **Fast-forward**，`dev` = `f72dcca`（12 文件 ＋1066/−90）；`git diff --stat dev agent/quality-r7` **为空** ⇒ 树逐字节一致 |
+| 升版提交 | `release: 0.3.1` | `5349b38` |
+| 门禁复跑 | `scripts/run_ci_gates.ps1` | 见 §7.31.8.1 |
+| `dev` → `main` | `git -C D:\Rigin merge --ff-only dev` | **Fast-forward**（见 §7.31.8.2） |
+| annotated tag | `git tag -a v0.3.1 -m "..."` | **本地**创建（见 §7.31.8.2） |
+
+##### 7.31.8.1 升版后的门禁复跑（HEAD `5349b38`，`dirty_entries=0`）
+
+| # | 门禁 | exit | 秒 |
+|---|---|---|---|
+| 1 | fmt | **0** | **1.9** |
+| 2 | clippy | **0** | **267.1** |
+| 3 | test | **0** | **1266.5** |
+| 4 | doc | **0** | **39.3** |
+| 5 | release | **0** | **237.9** |
+| 6 | doc-build | **0** | **174.8** |
+
+⇒ **ALL GATES PASSED: 6 / 6**（脚本自身 `exit 0`）。
+
+门禁 3 的逐二进制结果与 §7.31.7.1 **完全一致**（`uai-cli` 8 ／ `api_cli_integration` **26** ／
+`cli_integration` 10 ／ `uai-core` 281 ／ `uai-mock-providers` 22 ／ `exit_002_counterexample` 3 ／
+`integration_test` 29 ／ `mock_contract` 9 ／ `pipeline_integration` 11 ／ `provider_swap` 8 ／
+`st_acceptance` 8 ＋ doc-test 1 ⇒ **416 条全绿**）——
+**版本升版未改变任何测试结论**（与第 29 轮 0.3.0 升版后的复跑口径一致）。
+
+##### 7.31.8.2 `push` 与 crates.io（**未执行**，授权边界）
+
+**未执行的动作**（与第 29 轮同一裁定）：
+
+| 动作 | 状态 | 原因 |
+|---|---|---|
+| `git push origin main` | **未执行** | 公开不可逆动作，**须用户明确放行**；第 29 轮的问卷是 **60 秒超时自动选中**（`responseSource: automatic_timeout`），**自动选择 ≠ 用户确认** |
+| `git push origin v0.3.0` / `v0.3.1` | **未执行** | 同上；tag 触发 `release.yml`（全量门禁 ＋ `cargo publish --dry-run` ＋ 三平台构建 ＋ artifact 上传） |
+| `cargo publish`（crates.io） | **未执行** | 需 registry token ＋ **B-43** license 未对齐（AGPL-3.0 vs `MIT OR Apache-2.0`），经 owner 裁定维持现状 |
+| `LICENSE` / `Cargo.toml` 的 `license` 字段 | **未改动** | 同上（沿用 0.2.0 起的裁定） |
+
+**远端实测状态（发版后复核，只读命令）**：`origin/main` = `98b5be9`（＝ 0.2.0 的发布点，**未变**）、
+`origin/dev` = `d408d79`（**未变**）、`git ls-remote --tags origin` 仅返回 `v0.2.0`（**无 v0.3.0 / v0.3.1**）
+⇒ 远端**完全未受影响**。本地 `dev` 领先 `origin/dev` **87** 个提交、
+`main` 领先 `origin/main` **17** 个提交。
+
+**放行后要做的 2 步**（**待用户明确指示**才执行）：
+
+```powershell
+git -C D:\Rigin push origin main
+git -C D:\Rigin push origin v0.3.1
+```
+
