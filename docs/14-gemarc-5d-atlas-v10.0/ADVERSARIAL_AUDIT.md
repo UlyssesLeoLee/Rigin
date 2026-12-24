@@ -3794,5 +3794,51 @@ doc-test **1 passed / 0 failed**（`uai-core\src\numeric.rs - numeric::saturatin
 | `scripts/` 剩余 **13** 个 `.py` 仍不可复跑（UT / IT / ST 测试设计书、技术选型书、目录 README、夹具的再生成路径在本机不存在） | **待决策** | **B-61** |
 | 源文档 **6** 份的 `## 0.` 顶级标题各重复 2 次 ⇒ 同名拆分产物被覆盖、第一段内容静默丢弃 | **待决策** | **B-62** |
 | `split_docs.py` 本轮回链修正**无法在本机执行验证**（无 Python） | **⏳**（由 `.ps1` 的实测产物背书） | 本节 §7.32.4 |
-| `push origin main` / `push origin v0.3.1` / crates.io 发布 | **仍未执行**（等用户明确放行；`B-43` license 未对齐仍在） | §7.31.8.2 / **B-43** |
+| `push origin main` / `push origin v0.3.1` / `push origin v0.3.2` / crates.io 发布 | **均未执行**（等用户明确放行；`B-43` license 未对齐仍在） | §7.31.8.2 / §7.32.9 / **B-43** |
+
+#### 7.32.9 0.3.2 发布（本地；`push` 与 crates.io 发布**均未执行**）
+
+**版本升版**：0.3.1 → **0.3.2** —— 根 `Cargo.toml` 的 `[workspace.package] version`
+＋ **4 处**成员间 path 依赖的 `version` 字面量
+（`uai-cli`→`uai-core` ／ `uai-mock-providers`→`uai-core` ／
+`uai-tests`→`uai-core` ／ `uai-tests`→`uai-mock-providers`）
+＋ `uai-cli/Cargo.toml` 里与根对齐的注释行。
+
+**`Cargo.lock` 仅 4 个成员条目联动**：实测 `cargo update --workspace --offline --verbose`
+⇒ `Locking 4 packages` ＋ **53 个第三方依赖全部 `Unchanged`**（零新增 / 零移除 / 零降级）；
+`Cargo.lock` diff ＝ **4 insertions / 4 deletions**（仅 4 个成员的 `version`）。
+
+**打包校验**：`cargo package --workspace --offline --no-verify` ⇒ **exit 0**
+（4 个 crate 全部 **v0.3.2**）；仍有 **4 条 yanked warning**
+（`pin-project-lite v0.2.17` / `serde v1.0.229` / `serde_core v1.0.229` / `serde_derive v1.0.229`）
+⇒ **B-59 依然成立**（升级须改 `Cargo.lock` ⇒ 须显式授权，`AGENTS.md` §3 约束 3）。
+
+**门禁（干净树，HEAD `6c178a6`，`dirty_entries=0`，版本 0.3.2）**：**6 / 6 全绿**
+
+| # | 门禁 | exit | 秒 |
+|---|---|---|---|
+| 1 | fmt | **0** | 2.6 |
+| 2 | clippy | **0** | 263.1 |
+| 3 | test | **0** | 441.9 |
+| 4 | doc | **0** | 32.7 |
+| 5 | release | **0** | 141.2 |
+| 6 | doc-build | **0** | 60.3 |
+
+（`st_acceptance` **8 passed / 0 failed**（35.15 s）＋ doc-test **1 passed**）
+
+**ST 验收执行器**：`pwsh -File scripts/run_st_acceptance.ps1 -RepoRoot . -TargetDir <lane 私有>
+-Cargo <cargo> -Jobs 1` ⇒ **exit 0**；8 场景 **8 passed / 0 failed**（127.7 s）；
+聚合：`scenarios: 8 / pass: 5 / partial: 3 / fail: 0` ／ `acceptance_pass_rate` = **0.625** ／
+`latency_ms: p50=10251.96  p95=27132.39  p99=27132.39`；
+产物 `reports/st/st-report.{json,md}`（`reports/` 按 `G5D10-GOV-001` §5 **不入库**）。
+
+**本版本无 Rust 代码变更**（测试仍 **416** 条、CLI 仍 **10** 个子命令）⇒ §17.1.2 的变异统计不变
+（**52 条 ＝ 有牙齿 48 ／ 空转 4**）。
+
+**授权边界（与第 29/30 轮同一口径）**：
+- `push origin main` / `push origin v0.3.2` **未执行** —— 等用户明确放行（问卷自动选中 ≠ 用户确认）；
+- crates.io **不发布** —— 根 `LICENSE`（AGPL-3.0）与 `Cargo.toml` 的 `MIT OR Apache-2.0`
+  仍不一致（**B-43**，经 owner 裁定维持现状），**license 不碰**；
+- 本地动作（升版 / CHANGELOG / 合并 / tag）**全部可回退**。
+
 
