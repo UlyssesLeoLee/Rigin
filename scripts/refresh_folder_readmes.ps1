@@ -241,5 +241,5 @@ foreach ($d in $drift) {
     if ($d.Detail) { Write-Host ("        {0}" -f $d.Detail) }
 }
 Write-Host ''
-Write-Host '（**不写盘**：手工维护的内容会被模板覆盖摧毁 ⇒ remediation 见 BACKLOG B-61）' -ForegroundColor Red
+Write-Host '（**不写盘**：手工维护的内容会被模板覆盖摧毁 ⇒ remediation 见 BACKLOG **B-63**（目录 README 的唯一事实来源待裁定）／**B-61**（`.py` 的 Python-free 化））' -ForegroundColor Red
 exit 1
