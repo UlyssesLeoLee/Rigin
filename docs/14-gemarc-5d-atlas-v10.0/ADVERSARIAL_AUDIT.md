@@ -3841,4 +3841,31 @@ doc-test **1 passed / 0 failed**（`uai-core\src\numeric.rs - numeric::saturatin
   仍不一致（**B-43**，经 owner 裁定维持现状），**license 不碰**；
 - 本地动作（升版 / CHANGELOG / 合并 / tag）**全部可回退**。
 
+#### 7.32.9.2 合并到 `dev` / `main` ＋ 本地 tag ＋ 远端复核
+
+| 事项 | 实测值 |
+|---|---|
+| lane → `dev` | `git merge --ff-only agent/quality-r8` ⇒ **Fast-forward** `ac9f576..24bedac`（**24** 个文件，+1454 / −37） |
+| `dev` → `main` | `git merge --ff-only dev` ⇒ **Fast-forward** `ac9f576..24bedac` |
+| 最终拓扑 | **main = dev = agent/quality-r8 = `24bedac`** |
+| 本地 annotated tag | `v0.3.2`，tag 对象 **`07787a5`** → 指向提交 **`24bedac`** |
+| 本地 tags | `v0.2.0` / `v0.3.0` / `v0.3.1` / **`v0.3.2`**（**均未 push**） |
+| 远端 `main` | `origin/main` = **`98b5be9`**（**未变**） |
+| 远端 `dev` | `origin/dev` = **`d408d79`**（**未变**） |
+| 远端 tags | `git ls-remote --tags origin` ⇒ 仅 `v0.2.0` ⇒ **远端完全未受影响** |
+| 本地领先 | `main` 领先 `origin/main` **30** 个提交（**落后 0**）；`dev` 领先 `origin/dev` **96** 个提交（**落后 0**） |
+
+**release 二进制冒烟**（`target/release/uai-cli.exe`，v0.3.2）：
+`uai-cli --help` 中出现 `corrections`（"列出人工修正记录（IF-003 的**查询侧**；`AC-05` 的 CLI 入口）"）；
+`uai-cli corrections --store <空目录> --json` ⇒
+`{"status":"success","data":{"total":0,"store_total":0,"records":[]},"error":null}`，**exit 0**。
+
+**放行后要做的 2 步**（**待用户明确指示**才执行）：
+
+```powershell
+git -C D:\Rigin push origin main
+git -C D:\Rigin push origin v0.3.2
+```
+
+
 
