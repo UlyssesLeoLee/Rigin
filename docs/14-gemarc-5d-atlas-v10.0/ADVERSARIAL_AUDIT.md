@@ -3867,5 +3867,104 @@ git -C D:\Rigin push origin main
 git -C D:\Rigin push origin v0.3.2
 ```
 
+### 7.33 第 32 轮（2026-12-24）：夹具生成链的 Python-free 化 ＋ 目录 README 生成器的陈旧性取证
+
+#### 7.33.1 本轮口径与范围
+
+**本轮目标**：推进 **B-61**（`scripts/` 剩余 `.py` 不可复跑 ⇒ 产物在源变更后不可自愈）——
+把**夹具生成链**（`tests/fixtures/edge_cases/` 的 **8** 份 `.obj`）纳入 PowerShell 工具链并接进
+CI 门禁；同时对**目录 README 生成链**（`docs/**/README.md`）做**只读取证**，判定其模板现状。
+
+**触发事实**：`python` / `py` / `python3` / `pypy3` **全部 NOT FOUND** ⇒ 仓内 **15** 个 `.py`
+全部不可执行；第 31 轮已 Python-free 化其中 **2** 个（`split_docs.py` / `generate_index.py`），
+**余 13** 个（第 31 轮实测口径，见 **B-61**）。
+
+**本轮口径**（逐条写明，避免事后追认）：
+
+| 事项 | 处置 |
+|---|---|
+| 夹具生成器 | **只做等价移植**（新增 `scripts/gen_edge_case_fixtures.ps1`），**不改** `.py`；等价性以 **Git blob OID 8/8 逐字节一致** 背书（§7.33.3） |
+| 目录 README 生成器 | 等价移植，但**只做漂移检测、不做覆盖写入**（依据见 §7.33.4） |
+| 夹具漂移 | 新增 CI 第 **9** 个 job `fixture-drift`，**挂 `windows` runner**（§7.33.5） |
+| `.py` 本轮改动 | **本轮未改任何 `.py`** ⇒ **不存在**「无法在本机执行验证」的改动项 |
+| Rust 代码 / `Cargo.lock` / 外部依赖 | **零改动** |
+| 目录 README 的「唯一事实来源」 | **未裁定** ⇒ 登记 **B-63**（待决策），本轮**不赋予新判定语** |
+
+#### 7.33.2 落地项（逐条附位置 ＋ 可复跑命令）
+
+| # | 落地项 | 位置 | 可复跑证据 |
+|---|---|---|---|
+| 1 | **Python-free 夹具生成器**（**零新依赖**，仅 .NET 标准库） | `scripts/gen_edge_case_fixtures.ps1`（**新增**，16 919 B / CRLF） | `pwsh -File scripts/gen_edge_case_fixtures.ps1 -Check` ⇒ **0 漂移 / exit 0** |
+| 2 | **Python-free 目录 README 漂移检测器**（**默认不写盘**） | `scripts/refresh_folder_readmes.ps1`（**新增**，11 299 B / CRLF） | `pwsh -File scripts/refresh_folder_readmes.ps1` ⇒ 报出 **11 / 11 DRIFT**、**工作树未被改写**、exit 1 |
+| 3 | **CI 第 9 个 job `fixture-drift`** | `.github/workflows/ci.yml` | `pwsh -File scripts/gen_edge_case_fixtures.ps1 -Check`（本地 exit 0；CI 上由该 job 执行） |
+
+**移植的对应关系（逐条，不写「大致相同」）**：
+`class Obj` → `New-Obj`；`add_vertex` → `Add-Vertex`；`add_face` → `Add-Face`；
+`add_quad` → `Add-Quad`；`fmt_coord` → `Format-Coord`；`make_ring` → `New-Ring`；
+`stitch_rings` → `Invoke-Stitch`；`lathe` → `Invoke-Lathe`；`add_icosahedron` → `Add-Icosahedron`；
+`add_box` → `Add-Box`；8 个夹具构建器逐个对应（`branch_detection_fail` / `closed_loop` /
+`closed_sphere` / `cylinder_unifrom_thickness` / `dumbbell` / `open_mesh` /
+`two_disconnected_components` / `y_branch`）。
+
+**定点格式化口径**：Python 的 `f"{x:.6f}"` ＝ 定点 6 位、**round-half-even**、不变文化；
+PS 版用 `[Math]::Round($X, 6, [MidpointRounding]::ToEven).ToString('F6', InvariantCulture)`
+—— 显式给出不变文化，避免本机区域设置把小数点写成逗号。
+
+**数据表不双写**：`refresh_folder_readmes.ps1` 的 `FOLDER_META` 与主文档映射
+**仍只存在于 `refresh_folder_readmes.py`**（唯一真源），PS 版**当文本解析**、**不执行** Python。
+
+#### 7.33.3 等价性铁证（逐字节）
+
+| 检查 | 方法 | 实测结果 |
+|---|---|---|
+| 生成夹具 vs **入库 blob** | 生成端 LF 归一后**重算 Git blob OID**（`blob <len>\0` ＋ 内容 ⇒ SHA-1）与 `git rev-parse HEAD:tests/fixtures/edge_cases/<name>` 比对 | 生成器覆盖的 **8 / 8 MATCH**；连同 5 份手工夹具共 **13 / 13 MATCH** |
+| SHA256（LF 归一口径） | 逐个计算 | 见下表 |
+| 顶点数 / 三角形数 | 与入库 header 行逐个对比 | **全部一致**（下表右列） |
+| `-Check` 对真实目录 | `pwsh -File scripts/gen_edge_case_fixtures.ps1 -Check` | **0 漂移 / exit 0**；`git status` 显示**工作树未被改写** |
+
+| 夹具 | SHA256（LF 归一） | 顶点 / 三角形 |
+|---|---|---|
+| `branch_detection_fail.obj` | `D870DC135A0BE015418E309847F02DE6373C3C810137FE1D1F51B3930EE982E7` | 13 / 20 |
+| `closed_loop.obj` | `E8C190E78715CF46A8580AC425F1E29C2EE723C85AB064CFF85BA238BBA934CD` | 288 / 576 |
+| `closed_sphere.obj` | `EA73052B18945F837B00B612D8FA0C7B71A4DFD9988E5BE223900908C876B048` | 12 / 20 |
+| `cylinder_unifrom_thickness.obj` | `6EDA928008727C46B42B6CE1EE08232E61806A681C8565006D5A9446ED79966F` | 208 / 384 |
+| `dumbbell.obj` | `2EB6DE9B1251A73E4F8AAFAE6A1C66EC45ED490D699C30507462861DD941D699` | 1104 / 2176 |
+| `open_mesh.obj` | `0251444F703220727C0325044DCB61F96DD10B5E786F6B0F0BD5B0CF01A9CE18` | 25 / 32 |
+| `two_disconnected_components.obj` | `F62FFD7E5716AAFFEDF8D8F7D10CBD5ACCFEC6E38114C2D66A60AD4FCBDD67D1` | 16 / 24 |
+| `y_branch.obj` | `2508DDA8364AB1BF3B129BB027F247978C6F82FE083398FBF96DD75EA5023C1C` | 400 / 768 |
+
+**口径说明**：文件名 `cylinder_unifrom_thickness.obj` 的 `unifrom` 是**上游既有的拼写**，
+本轮**原样沿用**（改名会牵动 `fixtures.toml` 与 UT 用例的引用路径）。
+
+#### 7.33.4 目录 README 生成器的陈旧性取证（**隐患登记**）
+
+`scripts/refresh_folder_readmes.py` 的模板与**已入库**的 `docs/**/README.md`
+**11 个目录全部 DRIFT**（`-Check` 报出 11 条 `[DRIFT]`、exit 1）。差异分两类：
+
+| 类 | 目录 | 差异 | 性质 |
+|---|---|---|---|
+| ① | `01-requirements` ~ `09-st-test-design`（**9** 个） | 第 1 行标题：入库 `# Universal Articulation Intelligence — … — 拆分索引` ≠ 模板 `# 要件定义 (要件定義プロセス)` 等 | 这些 README **已由 `generate_index.py` / `generate_index.ps1` 的「拆分索引」模板接管** ⇒ 本模板**整份过时** |
+| ② | `00-project-mgmt` / `11-migration` / `12-maintenance`（**3** 个） | 第 3 行：入库 `[> **目录**: `docs/00-project-mgmt/` …]` ≠ 模板 `[> **目录**: docs/00-project-mgmt/ …]`；另有**「上一级」链接**（入库 `[← リポジトリルート](../../README.md)` vs 模板 `[← docs/](../README.md)`） | 差异**仅在手写内容**（分组小节、逐文档说明、指向其它目录的链接） ⇒ **跑该脚本会整体覆盖并摧毁手工维护内容** |
+
+**本轮处置**：移植版 `scripts/refresh_folder_readmes.ps1` **默认只检测、不写盘**
+（`-Force` 才覆盖，且需人工确认）⇒ 漂移**可判定**，**暂不可自愈**。
+「大小」列按 **LF 归一**计量（与 `generate_index.ps1` 同口径）——
+已入库的目录 README 是 **LF 基准**（实测 `UAI-Migration-Plan.md` ＝ 5 456 B ⇒ 5.3 KB），
+而原始字节数是平台相关的。
+
+**本轮未裁定**：「11 份目录 README 的唯一事实来源」是**口径判断**，属**待决策** ⇒ 登记 **B-63**；
+本条**不赋予新判定语**，也**不**改写任何已入库 README。
+
+#### 7.33.5 CI 第 9 个 job `fixture-drift`
+
+| 项 | 内容 |
+|---|---|
+| 位置 | `.github/workflows/ci.yml`（**只新增 job，不改既有 8 个**） |
+| 命令 | `pwsh -File scripts/gen_edge_case_fixtures.ps1 -Check`（`-Check` 只校验漂移、不落盘） |
+| runner | **`windows-latest`**（**刻意**） |
+| 平台理由 | 夹具几何含 `sin` / `cos` / `sqrt`；Python 的 `math.*` 与 .NET 的 `System.Math.*` 在**同一平台**上调用同一套 libm ⇒ 结果逐位相同。**跨平台**理论上可能存在**最后 1 ULP** 的差异，而入库夹具是 **Windows 上生成**的版本 ⇒ 校验必须在**同平台**上做 |
+| 未实测项 | **本机无 Linux 环境** ⇒ 跨平台行为**未能实测**，登记 **⏳**（**不**虚报「已在 Linux 上验证」） |
+| 本地实证 | `-Check` **0 漂移 / exit 0**（§7.33.3） |
+
 
 
