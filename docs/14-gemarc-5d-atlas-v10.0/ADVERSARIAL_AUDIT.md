@@ -4091,4 +4091,30 @@ uai-mock-providers 11 files / uai-tests 10 files）；仍有 **4 条 yanked warn
 - 本地动作（升版 / CHANGELOG / 合并 / tag）**全部可回退**。
 
 
+#### 7.33.9 合并到 `dev` / `main` ＋ 本地 tag ＋ 远端复核
 
+| 事项 | 实测值 |
+|---|---|
+| lane → `dev` | `git merge --ff-only agent/quality-r9` ⇒ **Fast-forward** `2579fe2..02e562f`（**16** 个文件，**+1033 / −32**） |
+| `dev` → `main` | `git merge --ff-only dev` ⇒ **Fast-forward** `2579fe2..02e562f` |
+| 合并后拓扑 | **main = dev = agent/quality-r9 = `02e562f`** |
+| 本地 annotated tag | `v0.3.3`，tag 对象 **`6168ff6`** → 指向提交 **`02e562f`** |
+| 本地 tags | `v0.2.0` / `v0.3.0` / `v0.3.1` / `v0.3.2` / **`v0.3.3`**（**均未 push**） |
+| 远端 `main` | `origin/main` = **`98b5be9`**（**未变**） |
+| 远端 `dev` | `origin/dev` = **`d408d79`**（**未变**） |
+| 远端 tags | `git ls-remote --tags origin` ⇒ 仅 `v0.2.0` ⇒ **远端完全未受影响** |
+| 本地领先 | `main` 领先 `origin/main` **41** 个提交（**落后 0**）；`dev` 领先 `origin/dev` **107** 个提交（**落后 0**） |
+| `main` 上的版本 | `git show HEAD:Cargo.toml` ⇒ `version = "0.3.3"` ✓ |
+| 工作树 | `dev` **干净**；`main` 仅 `?? docs/14-gemarc-5d-atlas-v10.0/models/`（生成物，按 **B-41** **不入库**） |
+
+**说明**：本节所在的**追记提交**在合并之后产生 ⇒ 最终 `main` / `dev` 相对 tag `v0.3.3`
+（指向 `02e562f`）**领先 1 个提交**（与第 30 / 31 轮同一形态）。
+
+**release 二进制冒烟**（`target/release/uai-cli.exe`，v0.3.3）见 §7.33.6。
+
+**放行后要做的 2 步**（**待用户明确指示**才执行）：
+
+```powershell
+git -C D:\Rigin push origin main
+git -C D:\Rigin push origin v0.3.3
+```
