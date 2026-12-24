@@ -10,6 +10,49 @@
 
 > 当前 draft。下一版本号待定。
 
+## [0.3.3] - 2026-12-24
+
+> workspace 版本号 `0.3.3`（根 `Cargo.toml` `[workspace.package] version`，4 个成员 crate 经
+> `version.workspace = true` 继承）。发布 tag：`v0.3.3`。
+> 该版本**未发布到 crates.io** —— `release.yml` 只做 `cargo publish --dry-run` 打包校验，
+> 真正的 `cargo publish` 需 registry token 并由 maintainer 本地执行；
+> 且根 `LICENSE`（AGPL-3.0）与 `Cargo.toml` 的 `MIT OR Apache-2.0` 声明仍不一致
+> （**B-43**，经 owner 裁定维持现状）。
+> `Cargo.lock` **仅 4 个成员条目** `version` 联动（实测 `cargo update --workspace --offline
+> --verbose` ⇒ **53 个第三方依赖全部 `Unchanged`**，零新增 / 零移除 / 零降级）。
+> **本版本无 Rust 代码变更** —— 产物为 2 个 PowerShell 脚本 ＋ 1 处 CI 增补 ＋ 文档。
+> **未 `push`** —— `push origin main` / `push origin v0.3.3` 等用户明确放行（见审计 §7.33.8）。
+
+### Added
+
+- **`scripts/gen_edge_case_fixtures.ps1`**（Python-free 夹具生成器）：`gen_edge_case_fixtures.py`
+  的逐条移植 —— 生成 `tests/fixtures/edge_cases/` 的 **8** 份 `.obj` 夹具。**零新依赖**
+  （仅 .NET 标准库）、确定性输出、UTF-8 无 BOM、行尾平台原生；定点格式化按
+  `round-half-even` ＋ 不变文化（对齐 Python 的 `f"{x:.6f}"`）。
+  **等价性铁证**：生成端 LF 归一后与**已入库 blob** 的 **Git blob OID 8/8 逐字节一致**
+  （SHA256 逐个 MATCH，顶点数/三角形数亦与入库 header 相同）⇒ 移植等价成立。
+  附 `-Check` 模式（只校验漂移不落盘，有差异 exit 1）。证据 `da1627c`。
+- **`scripts/refresh_folder_readmes.ps1`**（Python-free 目录 README 漂移**检测器**）：
+  `refresh_folder_readmes.py` 的等价移植 —— `FOLDER_META` 与主文档映射**仍只存于 `.py`**
+  （PS 版当文本解析、**不执行** Python ⇒ 数据表不双写）。**默认只报差异、不写盘**
+  （`-Force` 才覆盖）：实测与已入库的 **11** 份目录 README **全部 DRIFT** ⇒ 模板已陈旧，
+  跑它会摧毁 `00-project-mgmt` 等目录的**手工维护内容** ⇒「唯一事实来源」待裁定（**B-63**）。
+  证据 `da1627c`。
+- **CI 第 9 个 job `fixture-drift`**：`.github/workflows/ci.yml` 新增 ——
+  `tests/fixtures/edge_cases/` 的 **8** 份 `.obj` 必须与生成器**逐字节一致**
+  （`pwsh -File scripts/gen_edge_case_fixtures.ps1 -Check`）⇒「夹具损坏 / 丢失」从此是**红灯**。
+  **刻意挂在 `windows-latest`**：夹具几何含 `sin`/`cos`/`sqrt`，Python 的 `math.*` 与 .NET 的
+  `System.Math.*` 在**同一平台**上调用同一套 libm ⇒ 逐位相同；跨平台理论上可能差最后 1 ULP
+  ⇒ 校验必须在同平台做（本机无 Linux 环境 ⇒ 跨平台行为**未能实测**，登记 ⏳）。证据 `f50f7b6`。
+
+### 文档
+
+- 审计追加 **§7.33**（第 32 轮：夹具生成链的 Python-free 化 ＋ 目录 README 生成器的陈旧性取证）；
+  BACKLOG **62 → 63** 件（**B-61 部分关闭**、**B-63 新增**）；
+  来源台账 **v10.14 → v10.15**；`AGENTS.md` §2.4 与 §5（CI **9** job）更新；`README.md`
+  「当前实现状态」补夹具产物可复现一行、CI 现状 7 → **9** job、未决项 62 → **63**。
+  证据 `710f0e9` / `7b6d412`。
+
 ## [0.3.2] - 2026-12-23
 
 > workspace 版本号 `0.3.2`（根 `Cargo.toml` `[workspace.package] version`，4 个成员 crate 经
