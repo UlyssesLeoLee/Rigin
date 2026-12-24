@@ -42,6 +42,7 @@ Rigin 是 **Universal Articulation Intelligence** 项目的代码与文档仓库
 | 人工修正回写 ＋ 经验库 | `correct` 落盘 ＋ **CLI 可查询**（`corrections`）＋ 提交者脱敏 ＋ 规律挖掘数据结构 | `uai-core/src/experience.rs` ＋ `test_correct_unknown_hypothesis_is_rejected` ＋ `test_corrections_json_lists_records` |
 | **ST 验收执行器 ＋ 独立 CI job** | `AC-01~08` 8 条场景可执行 ＋ 报告聚合（`acceptance_pass_rate` ＝ **0.625**）＋ CI `system-test` job 产出 `reports/st/` artifact | `uai-tests/tests/st_acceptance.rs` ＋ `scripts/run_st_acceptance.ps1` ＋ `.github/workflows/ci.yml` |
 | **文档产物可复现 ＋ CI 漂移门禁** | `docs/**` 拆分产物与目录索引**可重生成**（Python-free 工具，**逐字节**校验）＋ CI 第 **8** 个 job `docs-drift` 把「源改了忘重生成」变成红灯 | `scripts/split_docs.ps1` ＋ `scripts/generate_index.ps1` ＋ `.github/workflows/ci.yml`；审计 §7.32 |
+| **夹具产物可复现 ＋ CI 漂移门禁** | `tests/fixtures/edge_cases/` 的 **8** 份 `.obj` 夹具**可重生成**（Python-free，**零新依赖**，确定性输出）＋ CI 第 **9** 个 job `fixture-drift` 把「夹具损坏 / 丢失」变成红灯 | `scripts/gen_edge_case_fixtures.ps1`（与**已入库 blob** 的 Git blob OID **8/8 逐字节一致**）＋ `.github/workflows/ci.yml`；审计 §7.33 |
 | PoC 退出准则 | `UAI-POC-EXIT-001~008` **8 / 8 闭合** | 判定与逐条证据见审计 [`§7.25`~`§7.31`](docs/14-gemarc-5d-atlas-v10.0/ADVERSARIAL_AUDIT.md) |
 
 **当前测试规模**：**416 passed / 0 failed / 0 ignored**（含 1 条 doc-test；不含 doc-test 为 415）
@@ -63,7 +64,7 @@ Rigin 是 **Universal Articulation Intelligence** 项目的代码与文档仓库
 | **ST 独立 CI job ＋ 覆盖率** | **独立 job 部分已闭合**（`system-test`，产出 `reports/st/` artifact）；**覆盖率仍缺**（`cargo-tarpaulin` 未安装、CI 无覆盖率 job）；**UC-01~09 happy path 场景仍缺** | BACKLOG **B-55**（部分关闭）；审计 §7.31.5 |
 | **CASE-121/122/123/124/128 的变异证据** | 5 条用例仍无变异证据（仅 CASE-126 有 M-API-1） | BACKLOG **B-32** ⑤ |
 
-> **未决项台账**：本仓共 **62** 件未决项（其中 **31** 件待决策），逐条见
+> **未决项台账**：本仓共 **63** 件未决项（其中 **31** 件待决策），逐条见
 > [`BACKLOG.md`](docs/14-gemarc-5d-atlas-v10.0/BACKLOG.md)。
 > **凡上表未列的能力，不得声称已实现** —— 判定只以本节、上述台账与
 > [实现状态台账](docs/00-project-mgmt/UAI-Implementation-Status.md) 为准。
@@ -152,14 +153,18 @@ cargo test -p uai-tests -j 1
 cargo clippy --workspace --all-targets --all-features -j 1 -- -D warnings
 cargo fmt --all -- --check
 
-# 本地 6 道 CI 门禁（对应 .github/workflows/ci.yml 的 8 个 job 中除 system-test /
-# docs-drift 外的 6 个；system-test 经 scripts/run_st_acceptance.ps1 单独跑，
-# docs-drift 经 scripts/split_docs.ps1 + scripts/generate_index.ps1 单独跑）
+# 本地 6 道 CI 门禁（对应 .github/workflows/ci.yml 的 9 个 job 中除 system-test /
+# docs-drift / fixture-drift 外的 6 个；system-test 经 scripts/run_st_acceptance.ps1 单独跑，
+# docs-drift 经 scripts/split_docs.ps1 + scripts/generate_index.ps1 单独跑，
+# fixture-drift 经 scripts/gen_edge_case_fixtures.ps1 单独跑）
 pwsh -File scripts/run_ci_gates.ps1 -RepoRoot . -TargetDir E:\DevCache\cargo\target-rigin-gates
 
 # 文档产物漂移检查（拆分产物 / 目录索引必须与源逐字节一致）
 pwsh -File scripts/split_docs.ps1 -Check
 pwsh -File scripts/generate_index.ps1 -Check
+
+# 夹具漂移检查（edge_cases 的 8 份 .obj 必须与生成器逐字节一致）
+pwsh -File scripts/gen_edge_case_fixtures.ps1 -Check
 
 # ST 验收执行器（AC-01~08，产出 reports/st/）
 pwsh -File scripts/run_st_acceptance.ps1 -RepoRoot .
@@ -172,13 +177,16 @@ pwsh -File scripts/run_st_acceptance.ps1 -RepoRoot .
 > ⚠️ **`scripts/` 下的 Python 脚本在部分环境不可复跑**：`scripts/split_docs.py`、
 > `generate_index.py`、`gen_*_design.py` 等 **15 个** `.py` 依赖 Python 解释器；
 > 本机实测 `python` / `py` / `python3` **均 NOT FOUND** ⇒ 这些脚本**不可复跑**，
-> `docs/` 的拆分产物**不可手工编辑**（须重生成）。PowerShell 版本的脚本
+> `docs/` 的拆分产物**不可手工编辑**（须重生成）。其中 **4** 个已有 PowerShell 等价实现
+> （`split_docs.ps1` / `generate_index.ps1` / `gen_edge_case_fixtures.ps1` /
+> `refresh_folder_readmes.ps1`）⇒ 这四条产物链**在本机可复跑、可校验**；**其余 11 个**仍不可复跑。
+> PowerShell 版本的脚本
 > （`scripts/run_ci_gates.ps1` / `run_st_acceptance.ps1` / `gen_counterexample_fixtures.ps1` /
 > `validate_atlas_architecture.ps1` / `cargo-safe.ps1`）**不依赖 Python**。
 
-### CI 现状（7 job，门禁实测全绿）
+### CI 现状（9 job，门禁实测全绿）
 
-`.github/workflows/ci.yml` 共 **7 个 job**，全部 `dtolnay/rust-toolchain@1.98.0`、
+`.github/workflows/ci.yml` 共 **9 个 job**，全部 `dtolnay/rust-toolchain@1.98.0`、
 全局 `RUSTFLAGS: "-D warnings"`：
 
 | job | 职责 |
@@ -187,9 +195,11 @@ pwsh -File scripts/run_st_acceptance.ps1 -RepoRoot .
 | `test` | `cargo test --all-features --no-fail-fast` ＋ `cargo test --doc` |
 | `system-test` | **ST fast（`AC-01~08`）** ＋ 产出 `reports/st/` artifact（`upload-artifact@v4`，`if-no-files-found: error`）；经 `scripts/run_st_acceptance.ps1` |
 | `docs` | `cargo doc --no-deps --workspace`（`RUSTDOCFLAGS: -D warnings`，断链即失败） |
+| `docs-drift` | **文档产物漂移门禁**（第 31 轮新增）：拆分产物与目录索引必须与源**逐字节一致**；经 `scripts/split_docs.ps1 -Check` ＋ `scripts/generate_index.ps1 -Check` |
 | `msrv` | `rustup toolchain install 1.98.0` ＋ `cargo +1.98.0 build --workspace` |
 | `windows` | Windows 构建 ＋ 测试 |
 | `build` | 发布构建 ＋ `target/release/uai-cli` 产物上传（`if-no-files-found: error`） |
+| `fixture-drift` | **夹具漂移门禁**（第 32 轮新增）：`tests/fixtures/edge_cases/` 的 **8** 份 `.obj` 必须与生成器**逐字节一致**；经 `scripts/gen_edge_case_fixtures.ps1 -Check`，**跑在 `windows-latest`**（跨平台 libm 最后 1 ULP 风险未实测 ⇒ ⏳） |
 
 触发分支：`push` 与 `pull_request` 均覆盖 `main` + `dev`。
 另有 `.github/workflows/release.yml`：`v*` tag 触发全量门禁 ＋ `cargo publish --dry-run`
@@ -358,16 +368,18 @@ docs/
 
 每个子目录的 `README.md` 是该阶段的文档清单（含 UAI 文档 + 拆分文件 + IPA 阶段映射）。每个拆分文件的头部包含「来源文档 / 上一节 / 下一节」导航，可在文件间串联阅读。
 
-拆分由 `scripts/split_docs.py` 与 `scripts/generate_index.py` 一键生成（幂等，可重跑）。如需在原文上修订后重新拆分：
+拆分与索引由 `scripts/split_docs.ps1` 与 `scripts/generate_index.ps1` 一键生成（幂等，可重跑，**不依赖 Python**）。
+如需在原文上修订后重新拆分：
 
 ```bash
-python scripts/split_docs.py        # 重新按 ## 拆分
-python scripts/generate_index.py    # 重新生成各目录 README 索引
+# 本机无 Python ⇒ 用 PowerShell 等价实现（数据表仍只存于 .py，不双写）
+pwsh -File scripts/split_docs.ps1        # 重新按 ## 拆分
+pwsh -File scripts/generate_index.ps1    # 重新生成各目录 README 索引
 ```
 
 ## 项目状态
 
-**当前处于 PoC 实装后期（2026-12-23）**。
+**当前处于 PoC 实装后期（2026-12-24）**。
 
 - ✅ **文档阶段已完成**：需求定义 → 基本设计 → 详细设计 → PoC 计划 → 部署方案 → Mock 测试设计，
   24 份 UAI 原文 + ~200 份拆分文件，遵循 IPA 共通フレーム2013 (SLCP-JCF2013)。
@@ -378,7 +390,7 @@ python scripts/generate_index.py    # 重新生成各目录 README 索引
 - ✅ **PoC 退出准则 `UAI-POC-EXIT-001~008` 全部闭合**（逐条证据见审计 §7.25~§7.29）。
 - ⚠️ **尚未闭合**：真实 Provider 实现（须显式授权新增依赖）、CLI 侧 Provider 配置入口、
   crates.io 发布（license 未对齐）、Experience Graph 自动写入、`AC-04` 主判据；
-  逐条见 [`BACKLOG.md`](docs/14-gemarc-5d-atlas-v10.0/BACKLOG.md)（**62** 件，其中 **31** 件待决策）。
+  逐条见 [`BACKLOG.md`](docs/14-gemarc-5d-atlas-v10.0/BACKLOG.md)（**63** 件，其中 **31** 件待决策）。
 
 > **请勿引用旧版描述**："尚未进入代码实现阶段"的说法已失效。
 > 判定任何能力是否可用，一律以本文「当前实现状态」一节和实现状态台账为准。

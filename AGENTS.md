@@ -133,10 +133,16 @@ python scripts/generate_index.py    # 重新生成各目录 README 索引
 ⚠️ **本机无 Python**（2026-12-23 实测：`python` / `py` / `python3` / `pypy3` 均 NOT FOUND）⇒
 `scripts/` 下 **15 个 `.py` 全部不可复跑** ⇒ **文档产物链的再生成**必须走 **PowerShell** 工具
 （**第 31 轮已补齐两个**：`scripts/split_docs.ps1` ＝ 拆分器、`scripts/generate_index.ps1` ＝ 目录索引生成器；
-两者都**从 `.py` 当文本解析** `SOURCES` 数据表、**不执行** Python ⇒ 数据表不双写）。
+两者都**从 `.py` 当文本解析** `SOURCES` 数据表、**不执行** Python ⇒ 数据表不双写。
+**第 32 轮再补齐两个**：`scripts/gen_edge_case_fixtures.ps1` ＝ 边缘用例夹具生成器（**零新依赖**，
+等价性以 Git blob OID **8/8 逐字节一致**背书）、`scripts/refresh_folder_readmes.ps1` ＝ 目录 README
+漂移**检测器**（**默认不写盘**，`-Force` 才覆盖 —— 其模板已陈旧，见 BACKLOG **B-63**））。
 **不依赖 Python** 的脚本（PowerShell）：
 `scripts/split_docs.ps1`（`docs/` 拆分：按 §N 一节一文件；`-Check` 只校验漂移不落盘）、
 `scripts/generate_index.ps1`（各目录 `README.md` 索引；`-Check` 同上）、
+`scripts/gen_edge_case_fixtures.ps1`（`tests/fixtures/edge_cases/` 的 **8** 份 `.obj` 夹具生成器；
+`-Check` 只校验漂移不落盘 ⇒ CI `fixture-drift` job）、
+`scripts/refresh_folder_readmes.ps1`（目录 README 漂移检测器；**只报差异、不写盘**）、
 `scripts/run_ci_gates.ps1`（6 道 CI 门禁）、
 `scripts/run_st_acceptance.ps1`（ST 验收执行器 ＋ 报告聚合）、
 `scripts/gen_counterexample_fixtures.ps1`（反例夹具确定性生成）、
@@ -151,7 +157,7 @@ python scripts/generate_index.py    # 重新生成各目录 README 索引
 `generate_index.ps1` 的「自由区保留」规则会原样保留它。
 ⚠️ **6 份源文档的 `## 0.` 顶级标题各重复 2 次** ⇒ 同名拆分产物被**后者覆盖**
 （工具会打印 `[dup] 同名目标被覆盖` 告警）—— 见 BACKLOG **B-62**。
-⚠️ 剩余 **13** 个 `.py` 仍不可复跑（UT/IT/ST 测试设计书、技术选型书、目录 README、夹具的再生成路径）—— 见 BACKLOG **B-61**。
+⚠️ 剩余 **11** 个 `.py` 仍不可复跑（UT/IT/ST 测试设计书、技术选型书、图集模型的再生成路径 ＋ 6 个一次性脚本）—— 见 BACKLOG **B-61**；目录 README 生成器的模板已陈旧（11/11 漂移）⇒ 见 **B-63**。
 
 ---
 
@@ -208,7 +214,7 @@ commit 前确认 `git diff --stat` 里没有越界文件（`*.rs` / `docs/**` / 
 
 ### CI 现状
 
-`.github/workflows/ci.yml`，**8 个 job**（`lint` / `test` / `system-test` / `docs` / **`docs-drift`** / `msrv` / `windows` / `build`），
+`.github/workflows/ci.yml`，**9 个 job**（`lint` / `test` / `system-test` / `docs` / **`docs-drift`** / `msrv` / `windows` / `build` / **`fixture-drift`**），
 全部使用 `dtolnay/rust-toolchain@1.98.0`，全局 `RUSTFLAGS: "-D warnings"`：
 
 | job | 职责 | 命令 |
@@ -221,6 +227,7 @@ commit 前确认 `git diff --stat` 里没有越界文件（`*.rs` / `docs/**` / 
 | `msrv` | MSRV 实证 | `rustup toolchain install 1.98.0` ＋ `cargo +1.98.0 build --workspace` |
 | `windows` | Windows 构建 ＋ 测试 | `cargo build --workspace`、`cargo test --workspace --no-fail-fast`、`cargo test --doc` |
 | `build` | 发布构建 ＋ 产物上传 | `cargo build --release --workspace` → upload `target/release/uai-cli`（Linux，`if-no-files-found: error`）；Windows 产物由 `windows` / `release.yml` 覆盖 |
+| **`fixture-drift`** | **夹具漂移门禁**（第 32 轮新增）：`tests/fixtures/edge_cases/` 的 8 份 `.obj` 必须与生成器**逐字节一致** | `pwsh -File scripts/gen_edge_case_fixtures.ps1 -Check`（**跑在 `windows-latest`**） |
 
 ⚠️ `system-test` 与 `test` **存在重复执行**（`cargo test --all-features` 已含 `st_acceptance` 的 8 条用例）。
 保留重复的理由：`system-test` 额外产出 `reports/st/` artifact，且 ST 失败时 **job 名直接指向 ST**。
@@ -231,6 +238,11 @@ commit 前确认 `git diff --stat` 里没有越界文件（`*.rs` / `docs/**` / 
 静默跳过 ⇒ 假绿」；② 换行用 `[Environment]::NewLine]`（Linux ⇒ LF，与入库 blob 一致）；
 ③ 目录索引的「大小」列必须按 **LF 归一后的字节数**计（否则 Windows CRLF 工作树与
 Linux LF 检出给出两个数 ⇒ 误报漂移）。
+
+⚠️ `fixture-drift` **刻意挂在 `windows-latest`**（第 32 轮）：夹具几何含 `sin`/`cos`/`sqrt`，
+Python 的 `math.*` 与 .NET 的 `System.Math.*` 在**同一平台**上调用同一套 libm ⇒ 结果逐位相同；
+**跨平台**理论上可能差最后 1 ULP，而入库夹具是 **Windows 上生成**的版本 ⇒ 校验必须在同平台上做。
+（本机无 Linux 环境 ⇒ 跨平台行为**未能实测**，登记为 **⏳**。）
 
 触发分支：`push` 与 `pull_request` 均覆盖 `main` + `dev`；`concurrency` 组只在 PR 上取消过期 run
 （`main` / `dev` 的 push run 一律跑完，不误伤发布前验证）。

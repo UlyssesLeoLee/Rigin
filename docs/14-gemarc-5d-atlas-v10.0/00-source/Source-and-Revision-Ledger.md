@@ -1,6 +1,6 @@
 # §00-1. 出典台帳 (Source and Revision Ledger)
 
-> 📄 **文档 ID**: `G5D10-SRC-001` ｜ **版本**: v10.14 ｜ **作成日**: 2026-10-22（v10.0）／ 最終改訂 2026-12-23 ｜ **作者**: Mavis
+> 📄 **文档 ID**: `G5D10-SRC-001` ｜ **版本**: v10.15 ｜ **作成日**: 2026-10-22（v10.0）／ 最終改訂 2026-12-24 ｜ **作者**: Mavis
 > 📑 **所属**: Universal GemArc 5D Design Atlas v10.0 设计资料集
 > ⬅️ [README](../README.md) ｜ ➡️ [0D 存在性判定](0D-Existence-Assessment.md)
 
@@ -27,6 +27,7 @@
 | v10.13 | 2026-12-23 | 第 30 轮：**`AC-05` 的 CLI 查询入口 ＋ ST 接入 CI 独立 job**（审计 §7.31）。**§2.1 に HEAD 対照注記を 1 ブロック追記** —— `ci.yml` に**第 7 個目の job `system-test`**（ST fast `AC-01~08` ＋ `reports/st/` artifact、`upload-artifact@v4` / `if-no-files-found: error`、実行は `scripts/run_st_acceptance.ps1` の **PowerShell 等価物**）が追加された（commit `1836ae4`）ことを登記。**行値は書き換えていない**（3 job 値・6 job 値とも旧注記のまま）。**既知の重複**（`test` job の `cargo test --all-features` は既に `st_acceptance` の 8 ケースを含む）と **B-34 の残項目が依然未closed** であることも併記。**CLI 側**：新子命令 `uai-cli corrections`（CLI 第 10 個、`--kind` / `--accepted` / `--rejected` / `--target-id` / `--id` の 5 種フィルタ、**Provider 依存ゼロ**）の実装により `AC-05` の「可查询」がプロセス内 API のみでなく**製品 CLI** 上で成立するようになった（**B-54** 閉鎖）。**未閉合部分**（UC-01~09 happy path シナリオ：UC-07 は仕様が `scenario-v1+` と §13 の口径が衝突、UC-06 は `PatternGraph::mine*` の生産呼び出し者が 0 ＝実行不能／**B-55** のカバレッジ-job 部分／`CorrectionTarget::Region` が製品経路で到達不能＝**B-60**）は**新登記のみ**（判定語は付与していない）。**リリース（0.3.1）**：バージョン号 0.3.0 → **0.3.1**（根 `[workspace.package]` ＋ 4 処の path 依存字面量；`Cargo.lock` は 4 個所のみ联动、`cargo update --workspace --offline --verbose` ⇒ **53 個の第三者依存すべて `Unchanged`**）、`cargo package --workspace --offline --no-verify` は **exit 0**（4 crate 全て v0.3.1）、6 道の cargo 門禁も **6/6 緑**（HEAD `5349b38`）。**`push` と crates.io 公開は未実行**（承認境界、監査 §7.31.8.2）。**§2.2.3 は同期対象なし**（本輪で版本が上がったのは本台账のみ —— `BACKLOG.md` と `ADVERSARIAL_AUDIT.md` はいずれも版本 v10.0 のまま。自身行は書き戻さない）。**他行は第 17 輪の走査結果のまま**（再走査はしていない／遡及改変しない） | Mavis |
 
 | v10.14 | 2026-12-23 | 第 31 轮：**文档工具链的 Python-free 化 ＋ 拆分产物可复现性**（审计 §7.32）。**新工具**：`scripts/split_docs.ps1`（`split_docs.py` 的 PowerShell 等価実装 —— 按 §N 一节一文件、`SOURCES` 数据表**仍只存于 `.py`**、PS 版**当文本解析**且**不执行** Python ⇒ 数据表不双写；附 `-Check` 只校验漂移不落盘）与 `scripts/generate_index.ps1`（各目录 `README.md` 索引生成器 —— `version`/`purpose`/`summary` 取自 `generate_index.py`、slug↔文件名映射取自 `split_docs.py`；附「**自由区保留**」规则，不抹除模板外的手工补记）。**生成器欠陥の修正（两侧同步）**：回链口径 ＝ `../` ＋ 源文件相对「**`out_dir` 父目录**」的路径（原来用 `../{src}`，对嵌套子目录 `02-basic-design/20-technology-selection` 生**失效链接** ⇒ 该源 **21** 份产物的链接曾被手工修正 `d4131bd` 而生成器未同步 ⇒ 产物不可复现）；换行口径 ＝ `[Environment]::NewLine]`（平台原生，与 Python `Path.write_text()` 的默认换行翻译一致）；同名目标**按路径折叠、以最后一次为准**（6 份源文档的 `## 0.` 各重复 2 次 ⇒ 同名产物被覆盖 ⇒ 消除每次都报的假漂移）。**消解的漂移**：① `17-traceability-matrix.md` 的 §17.1 实现状态矩阵（**122** 行）**只存在于产物、源文档 0 处 "17.1"** ⇒ **原样归位**到 `UAI-Basic-Design.md` §17（逐字节搬运、不改一字）⇒ 重生成后产物**恢复逐字节一致**；② **B-57 闭锁** —— `08-interface-design.md` 的接口契约补齐 `joint_candidates` / `HypothesisSummary.source_rule_refs` 字段级口径 ＋ `HypothesisSummary`/`JointHypothesis`/`JointEvidence` 三张字段表 ＋ §8.4 CLI 映射表补齐现行 **10** 个子命令并更正 `export` 入参为 mesh 文件路径；③ 顺带自愈 **MSRV 1.75 → 1.98**（2 份 tech-selection 产物落后于源）与 **6** 份漏列文档的目录索引。**等価性の鉄証**：`split_docs.ps1 -Check` ＝ **0 漂移 / exit 0**、`generate_index.ps1 -Check` ＝ **0 漂移 / exit 0**、连续两次生成幂等。**未閉合部分**：剩余 **13** 个 `.py` 仍不可复跑＝**B-61**；源文档重复顶级标题＝**B-62**；`split_docs.py` 本轮改动**无法在本机执行验证**（无 Python）＝⏳。**Rust 代码 / `Cargo.lock` / 外部依赖 零改动**。**§2.2.3 は同期対象なし**（本轮で版本が上がったのは本台账のみ —— `BACKLOG.md` と `ADVERSARIAL_AUDIT.md` 均维持版本 v10.0，自身行不回改）。**他行は第 17 輪の走査結果のまま**（再走査はしていない／遡及改変しない） | Mavis |
+| v10.15 | 2026-12-24 | 第 32 轮：**夹具生成链的 Python-free 化 ＋ 目录 README 生成器的陈旧性取证**（审计 §7.33）。**新工具**：`scripts/gen_edge_case_fixtures.ps1`（`gen_edge_case_fixtures.py` の PowerShell 等価実装 —— `tests/fixtures/edge_cases/` の **8** 份 `.obj` 夹具生成器；**零新依赖**、确定性输出；等価性の鉄証 ＝ 生成端 LF 归一后与**已入库 blob** の **Git blob OID 8/8 逐字节一致**、SHA256 逐个 MATCH、顶点数/三角形数与入库 header 相同；`-Check` 0 漂移 / exit 0）与 `scripts/refresh_folder_readmes.ps1`（`refresh_folder_readmes.py` の PowerShell 等価実装 —— **只作漂移检测器**，默认不写盘；実測 **11 个目录全部 DRIFT** ⇒ **模板已陈旧**、跑它会摧毁 `00-project-mgmt` 等目录的**手工维护内容** ⇒ 另立 **B-63**）。**CI**：第 **9** 个 job `fixture-drift`（**挂 `windows-latest`** —— 跨平台 libm 最后 1 ULP 差异本机无 Linux 环境**未能实测**，登记 **⏳**）；**§2.1 に HEAD 対照注記を 1 ブロック追記**（第 8 个 job `docs-drift` ＋ 第 9 个 job `fixture-drift` ⇒ **9 job 版**；旧値 3 / 6 / 7 job は**書き換えていない**）。**BACKLOG**：**B-61** 待决策 → **部分关闭**（**余 11** 个 `.py` 仍不可复跑）、新增 **B-63**（待决策）⇒ 合计 **62 → 63**、待决策 **31**（净持平）、部分关闭 6 → **7**。**§2.2.3 は同期対象なし**（本轮で版本が上がったのは本台账のみ —— `BACKLOG.md` と `ADVERSARIAL_AUDIT.md` 均维持版本 v10.0，自身行不回改）。**他行は第 17 轮の走査結果のまま**（再走査はしていない／遡及改変しない） | Mavis |
 
 ## 0.2 承認体系
 
@@ -151,6 +152,19 @@ v10 が要求する取得項目について、**実際に採れたか**だけを
 > | job 数 | **7**（`lint` / `test` / **`system-test`** / `docs` / `msrv` / `windows` / `build`） |
 > | 新規 job `system-test` | **ST fast（`AC-01~08`）** ＋ `reports/st/` artifact（`actions/upload-artifact@v4`、`if-no-files-found: error`）；実行は `pwsh -File scripts/run_st_acceptance.ps1 -RepoRoot . -TargetDir "${{ github.workspace }}/target" -Jobs 0`。`UAI-ST-001` §13 が要求する「PR 推送 ⇒ ST fast 阻止 merge」の**RSpec 例の `.py` 形態は本倉では再現不可**（本機 Python なし ⇒ `scripts/*.py` 15 個が実行不能）⇒ **PowerShell 等価物**で代替（逸脱は監査 §7.29 に登記済み） |
 > | 既知の重複 | `test` job の `cargo test --all-features` は既に `st_acceptance` の **8 ケース**を含む ⇒ `system-test` と **実行が重複**。`system-test` の価値は ① `reports/st/` artifact の生成 ② ST 失敗時に job 名が直接 ST を指すこと（§13 の「阻止 merge」を job 状態で判定可能にする） |
+> | B-34 の残項目 | `--locked` 不在／依存脆弱性スキャン不在／`timeout-minutes` 未設定／release workflow は §2.1 第 23 輪注記のとおり `v*` tag 触発で**存在** ⇒ いずれも**依然として未closed**（本輪で変更なし） |
+
+> 📌 **HEAD 対照注記（2026-12-24 第 32 輪実測、行値は書き換えない）**
+>
+> `ci.yml` は **9 job 版** —— 第 31 輪の **`docs-drift`**（第 8 個目の job、commit `81f34e7`）と
+> 第 32 輪の **`fixture-drift`**（第 9 個目の job、commit `f50f7b6`）が追加済み。
+> 上表の旧値（3 job）、第 23 輪の 6 job 値、第 30 輪の 7 job 値も**書き換えていない**。
+>
+> | 項目 | HEAD 実測（2026-12-24、第 32 輪） |
+> |---|---|
+> | job 数 | **9**（`lint` / `test` / `system-test` / `docs` / **`docs-drift`** / `msrv` / `windows` / `build` / **`fixture-drift`**） |
+> | 第 8 個目 `docs-drift`（第 31 輪） | **文档产物漂移门禁** —— `pwsh -File scripts/split_docs.ps1 -Check` ＋ `pwsh -File scripts/generate_index.ps1 -Check`（拆分产物与目录索引必须与源**逐字节一致**）；换行口径 `[Environment]::NewLine]`、「大小」列按 **LF 归一**计量 ⇒ 跨平台可比。監査 §7.32 |
+> | 第 9 個目 `fixture-drift`（第 32 輪） | **夹具漂移门禁** —— `pwsh -File scripts/gen_edge_case_fixtures.ps1 -Check`（`tests/fixtures/edge_cases/` の **8** 份 `.obj` 必须与生成器**逐字节一致**）。**刻意跑在 `windows-latest`**：夹具几何含 `sin`/`cos`/`sqrt`，Python の `math.*` と .NET の `System.Math.*` 在**同一平台**上调用同一套 libm ⇒ 逐位相同；**跨平台**理论上可能差最后 1 ULP，而入库夹具是 **Windows 上生成**的版本 ⇒ **本机无 Linux 环境 ⇒ 跨平台行为未能实测，登记 ⏳**。監査 §7.33 |
 > | B-34 の残項目 | `--locked` 不在／依存脆弱性スキャン不在／`timeout-minutes` 未設定／release workflow は §2.1 第 23 輪注記のとおり `v*` tag 触発で**存在** ⇒ いずれも**依然として未closed**（本輪で変更なし） |
 
 ## 2.2 文書バージョン台帳（`docs/` 全量走査、2026-12-19 実測）
