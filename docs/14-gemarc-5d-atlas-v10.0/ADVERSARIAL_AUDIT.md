@@ -3567,3 +3567,168 @@ git -C D:\Rigin push origin main
 git -C D:\Rigin push origin v0.3.1
 ```
 
+### 7.32 第 31 轮（2026-12-23）：文档工具链的 Python-free 化 ＋ 拆分产物可复现性
+
+#### 7.32.1 本轮口径与范围
+
+**本轮目标**：把「规格原文 → 拆分产物 → 目录索引」这条**文档产物链**从「漂移后不可自愈」
+变为「**可复跑、可校验**」，并据此闭合 **B-57**（接口契约文档未同步本轮新增的输出字段）。
+
+**触发事实（本机实测）**：`python` / `py` / `python3` / `pypy3` **全部 NOT FOUND**；
+`C:\Python-3.9.18` 是 CPython **源码树**（无 `python.exe`）⇒ 仓内 `scripts/` 下
+**15** 个 `.py` **全部不可执行** ⇒ `docs/` 的拆分产物与 README 索引一旦漂移，
+**没有任何手段自愈** —— 这正是 **B-57** 当时只能「登记为缺口」的原因
+（该条原文：*"拆分产物须由 `scripts/split_docs.py` 幂等重生成，而本机无 Python ⇒ 无法复跑"*）。
+
+**本轮口径**（逐条写明，避免事后追认）：
+
+| 事项 | 处置 |
+|---|---|
+| 拆分器 / 索引生成器 | **新增 PowerShell 等价实现**；数据表**不双写**（仍只存于 `.py`，PS 版**当文本解析**、**不执行** Python） |
+| 已入库产物与源不一致 | **改源**（归位 / 同步）；**产物不手改** —— 由工具幂等重生成 |
+| 产物里被手工加进去的内容 | **原样搬回源文档**，**一个字都不改写**（只搬家、不创作） |
+| `.py` 本轮的改动 | **无法执行验证** ⇒ 登记 **⏳**，由 `.ps1` 的实测产物背书 |
+| Rust 代码 / `Cargo.lock` / 外部依赖 | **零改动**（本轮产物为 2 个 PowerShell 脚本 ＋ 1 个 `.py` 修正 ＋ 10 份文档） |
+
+**不在本轮范围**：`scripts/` 下其余 **13** 个 `.py` 的 Python-free 化（体量大、且多数是
+「一次性修复脚本」）⇒ 登记为 **B-61**；源文档里重复的 `## 0.` 顶级标题本身 ⇒ 登记为 **B-62**；
+`push` / crates.io 发布 ⇒ 仍保留（见 §7.32.8）。
+
+#### 7.32.2 落地项（逐条附位置 ＋ 可复跑命令）
+
+| # | 落地项 | 位置 | 可复跑证据 |
+|---|---|---|---|
+| 1 | **Python-free 拆分器**（`split_docs.py` 的逐条移植） | `scripts/split_docs.ps1`（**新增**） | `pwsh -File scripts/split_docs.ps1 -Check` ⇒ **0 漂移 / exit 0** |
+| 2 | **Python-free 索引生成器** | `scripts/generate_index.ps1`（**新增**） | `pwsh -File scripts/generate_index.ps1 -Check` ⇒ **0 漂移 / exit 0** |
+| 3 | **回链口径修正**（生成器缺陷 ⇒ 产物不可复现） | `.ps1` ＋ `.py` **两侧同步** | 见 §7.32.4 |
+| 4 | **同名目标折叠**（消除假漂移） | `.ps1` `Invoke-SourceSpec` | 见 §7.32.5 |
+| 5 | **§17.1 归位**（消除「手工加在产物上」的漂移） | `docs/02-basic-design/UAI-Basic-Design.md` §17 末尾 | 见 §7.32.3 ① |
+| 6 | **B-57 remediation**（接口契约字段级同步） | `docs/03-detailed-design/UAI-Detailed-Design.md` §8.2 / §8.4 | 见 §7.32.3 ② |
+| 7 | **索引陈旧项自愈**（补列 6 份漏列文档 ＋ 刷新 4 份文件大小） | `docs/**/README.md`（**4** 份变更） | `git diff --stat` |
+| 8 | **索引自由区保留**（不抹除模板外的手工补记） | `.ps1` `New-IndexContent` | `06-mock-testing/README.md` **逐字节不变** |
+
+**移植的对应关系（逐条，不写「大致相同」）**：
+`parse_section_number_and_title()` → `Get-SectionKeyAndTitle`；
+`is_top_level_heading()` → `Test-TopLevelHeading`；
+`split_sections()` → `Split-Sections`；
+`make_filename()` → `Get-SectionFileName`；
+`render_header()` → `Get-SectionHeader`；
+`process_source()` → `Invoke-SourceSpec`。
+
+**数据表不双写**：`SOURCES`（源文档 / 目标目录 / 文档名 / 文档 ID / slug 表）**只存在于
+`split_docs.py`**（唯一真源）；`split_docs.ps1` 与 `generate_index.ps1` **把它当文本解析**、
+**不复制一份、不执行** Python ⇒ 两边不可能漂移。
+`generate_index.ps1` 的 `version` / `purpose` / `summary` 只存在于 `generate_index.py`
+（唯一真源），而 slug ↔ 文件名映射**改从 `split_docs.py` 读** ——
+`generate_index.py` 里那份重复的 `SLUGS` 复制品**不被使用**。
+
+#### 7.32.3 实证：两处「手工加在拆分产物上、源文档从未同步」的漂移
+
+新工具首次全量复跑报出 **13** 个漂移文件；扣除「同名目标被写两遍」造成的 **6** 个假漂移
+（§7.32.5）后，真实内容漂移为 **3** 个，其中 **2** 个属于「内容只存在于产物、源文档从未同步」
+—— 重新生成会**摧毁**它们。
+
+① **`17-traceability-matrix.md` 的 §17.1 实现状态矩阵（122 行）**
+
+| 项 | 事实 |
+|---|---|
+| 源文档侧 | `docs/02-basic-design/UAI-Basic-Design.md` 全文 **0 处** "17.1"（grep 实测）⇒ §17.1 **从未**进入源文档 |
+| 产物侧 | 拆分产物含完整 §17.1（实现状态列 ＋ §17.1.0 覆盖範囲与缺口 ＋ §17.1.1 テスト実測 ＋ §17.1.2 変異検証 ＋ §17.1.3 更新規則），共 **122** 行（产物第 **38** 行起） |
+| 归位链路（git log 实证） | `46592cb` → `347c6ee` → `51ad622` → `140019f` → `53de6aa` → `e243c7e` → `29af3d1` → `371186d` —— 共 **8** 次提交只改产物、**从未**改源 |
+| 处置 | **原样搬回**源文档 §17 末尾（**逐字节搬运，不改一字**）⇒ 重新生成后产物与**已入库版本逐字节一致**（`git status` 中该文件**消失**、`git diff` 为空） |
+| 性质 | 这是「**单一真源复位**」，**不是**「内容改写」⇒ 已入库的判定语、计数与变异统计**一个字未动** |
+
+② **`08-interface-design.md` 的接口契约未跟上实现（即 B-57）**
+
+- 事实：第 28 轮给 `PipelineOutput` / `StatusResponse` 新增 `joint_candidates`、
+  给 `HypothesisSummary` 新增 `source_rule_refs`；而 §8.2 描述的响应字段集
+  **不含**这两项 ⇒ 接口契约与实现**不一致**。
+- remediation（本轮完成）：
+  - §8.2 补齐**字段级**口径：`joint_candidates`（`List<JointHypothesis>`，
+    含联合置信度与联合证据，`UAI-FR-TOP-006`）与 `HypothesisSummary.source_rule_refs`
+    （`AC-03` 的 `triggering_rules` 引用），并新增 `HypothesisSummary` /
+    `JointHypothesis` / `JointEvidence` 三张字段表；
+  - §8.4 CLI 映射表补齐**现行 10 个子命令**（`parse` / `validate` / `rig` / `export` /
+    `submit` / `status` / `result` / `correct` / `batch-submit` / `corrections`），
+    并更正 `export` 的入参是 **mesh 文件路径**（实现为 `cmd_export(&path, …)`），
+    非原写的 `<run_id>`；
+  - 拆分产物 `08-interface-design.md` 由工具**幂等重生成**（与源逐字节一致）。
+- **前提更正**：原登记称「拆分产物须由 `scripts/split_docs.py` 重生成」——
+  该前提在本轮**已不再成立**（改由 `.ps1` 承担；`.py` 本机仍不可执行 ⇒ 其本轮改动登记为 ⏳）。
+
+③ **顺带被工具链自愈的「产物落后于源」内容漂移**（重新生成后与源一致）：
+
+| 产物 | 原值 | 现值 | 源文档出处 |
+|---|---|---|---|
+| `20-technology-selection/04-preconditions-constraints.md` | MSRV **1.75** | MSRV **1.98**（附 2026-08-26 17:03 升版注记） | `UAI-Technology-Selection.md` 第 **142** 行 |
+| `20-technology-selection/06-core-language.md` | MSRV **1.75.0** | MSRV **1.98.0**（附升版沿革） | 同上第 **200** / **202** 行 |
+
+④ **目录索引的陈旧项自愈**：`docs/**/README.md` 的「本目录的补充 UAI 文档」表
+**漏列 6 份**（`03-detailed-design` 目录下的 `UAI-API-Reference.md` /
+`UAI-Class-Hierarchy-Design.md` / `UAI-DB-Detailed-Design.md` / `UAI-Log-Design.md` /
+`UAI-Logic-Design.md` / `UAI-Program-Structure-Design.md`）＋ 4 份文件的**大小**过期
+（`02-basic-design` 2 份、`04-poc-plan` 3 份、`05-deployment` 1 份）⇒ 重新生成后同步。
+**另有 1 处「模板外的手工补记」**：`06-mock-testing/README.md` 的「⚠️ 实现状态提示」
+审计块（2026-10-02 l4 审计加入）**不在生成模板内** ⇒ 直接重生成会**抹除**它
+⇒ `.ps1` 新增「**自由区保留**」规则（保留「**文档目的**」行与**第一个 `## ` 标题**之间的既有内容）
+⇒ 重生成后该文件**逐字节不变**。
+
+#### 7.32.4 回链口径的修正（生成器缺陷 ⇒ 产物不可复现）
+
+**缺陷指纹**：`split_docs.py` 的 `render_header(...)` 收了 `out_dir` 参数却**从未使用**
+（函数体只用 `src_filename`）—— 正是「缺相对基准」的痕迹。生成器把「返回原文」链接写成
+`../{spec["src"]}`，而 `spec["src"]` 是**相对 docs 根**的路径 ⇒ 对**嵌套子目录** 的
+`out_dir`（`02-basic-design/20-technology-selection`），该链接解析到
+`02-basic-design/02-basic-design/UAI-Technology-Selection.md` ⇒ **失效**。
+已入库的该源 **21** 份拆分产物的链接**曾被手工修正**（commit `d4131bd`）而**生成器未同步**
+⇒ 产物**不可复现**（重跑即回退成失效链接）。`README.md` 的同类链接同样被手工修正过。
+
+**修正口径**：链接 ＝ `../` ＋ 源文件相对「**`out_dir` 的父目录**」的路径。
+9 份顶层源 ＋ tech-selection **全部**符合该口径；修正后重新生成 ⇒
+该源 **21** 份产物**全部与已入库版本逐字节一致**（`git status` 中**一份都不出现**）。
+`.ps1` 与 `.py` **两侧同步**（`.py` 的改动**无法执行验证** ⇒ ⏳）。
+
+**换行口径**：输出用 `[Environment]::NewLine`（**平台原生**），与 Python
+`Path.write_text()` 的默认换行翻译语义一致（Windows → CRLF / Linux → LF）
+⇒ 在 Linux CI 上「checkout（LF）＝ 生成（LF）」⇒ `-Check` 可作 CI 漂移门禁。
+
+#### 7.32.5 同名目标覆盖（`## 0.` 重复顶级标题）
+
+**事实**：**6** 份源文档的 `## 0. 文档管理信息` 各出现 **2** 次
+（实测 `01-requirements` / `02-basic-design` / `03-detailed-design` / `04-poc-plan` /
+`05-deployment` / `06-mock-testing`；`07-ut-test-design` / `08-it-test-design` /
+`09-st-test-design` / `UAI-Technology-Selection.md` 各 **1** 次）
+⇒ 两个 section 映射到**同一个目标文件** `00-document-mgmt.md` ⇒
+Python 版「顺序 `write_text`，后者覆盖前者」⇒ **第一段内容被静默丢弃**
+（已入库产物即**第二段**的内容）。
+
+**本轮处置**：**不改产物**（产物即 Python 版的最终落盘结果，改了就与 `.py` 不等价）；
+`.ps1` 改为**按目标路径折叠、以最后一次为准**（与 Python 版落盘结果一致），
+并**显式告警** `[dup] 同名目标被覆盖` ⇒ 消除「同一文件被写两遍 ⇒ 每次都报假漂移」。
+
+**未处置部分**：源文档本身的重复顶级标题 ⇒ 登记 **B-62**（待决策）。
+
+#### 7.32.6 等价性铁证（逐字节）
+
+| 检查 | 命令 | 实测结果 |
+|---|---|---|
+| 拆分产物漂移 | `pwsh -File scripts/split_docs.ps1 -Check` | **0 漂移**（"拆分产物与源文档**逐字节一致** —— 无漂移"）/ **exit 0** |
+| 目录索引漂移 | `pwsh -File scripts/generate_index.ps1 -Check` | **0 漂移**（"索引与数据表**逐字节一致** —— 无漂移"）/ **exit 0** |
+| 幂等性 | 连续两次「生成 → `-Check`」 | 第二次仍 **0 漂移**；`git status` 不再变化 |
+| 回链一致性 | 重新生成 tech-selection 全部产物 | **21** 份**全部**与已入库版本一致（`git status` 中一份都不出现） |
+| 手工补记保全 | 重新生成 `06-mock-testing/README.md` | **逐字节不变**（`git diff` 为空） |
+| §17.1 归位 | 重新生成 `17-traceability-matrix.md` | 与**已入库版本逐字节一致**（`git status` 中该文件消失） |
+
+#### 7.32.7 门禁取证
+
+见 §7.32.7.1（下方）。
+
+#### 7.32.8 本轮未闭环项（如实登记，未赋予新判定语）
+
+| 项 | 状态 | 登记位置 |
+|---|---|---|
+| `scripts/` 剩余 **13** 个 `.py` 仍不可复跑（UT / IT / ST 测试设计书、技术选型书、目录 README、夹具的再生成路径在本机不存在） | **待决策** | **B-61** |
+| 源文档 **6** 份的 `## 0.` 顶级标题各重复 2 次 ⇒ 同名拆分产物被覆盖、第一段内容静默丢弃 | **待决策** | **B-62** |
+| `split_docs.py` 本轮回链修正**无法在本机执行验证**（无 Python） | **⏳**（由 `.ps1` 的实测产物背书） | 本节 §7.32.4 |
+| `push origin main` / `push origin v0.3.1` / crates.io 发布 | **仍未执行**（等用户明确放行；`B-43` license 未对齐仍在） | §7.31.8.2 / **B-43** |
+

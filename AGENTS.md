@@ -125,14 +125,28 @@ python scripts/split_docs.py        # 重新按 ## 拆分
 python scripts/generate_index.py    # 重新生成各目录 README 索引
 ```
 
-⚠️ **本机无 Python**（2026-12-23 实测：`python` / `py` / `python3` 均 NOT FOUND）⇒
-`scripts/` 下 **15 个 `.py` 全部不可复跑** ⇒ **`docs/` 的拆分产物不可手工编辑**，
-规格原文与拆分产物的同步**只能登记为缺口**（本仓先例：BACKLOG **B-57**）。
-**不依赖 Python** 的脚本（PowerShell）：`scripts/run_ci_gates.ps1`（6 道 CI 门禁）、
+⚠️ **本机无 Python**（2026-12-23 实测：`python` / `py` / `python3` / `pypy3` 均 NOT FOUND）⇒
+`scripts/` 下 **15 个 `.py` 全部不可复跑** ⇒ **文档产物链的再生成**必须走 **PowerShell** 工具
+（**第 31 轮已补齐两个**：`scripts/split_docs.ps1` ＝ 拆分器、`scripts/generate_index.ps1` ＝ 目录索引生成器；
+两者都**从 `.py` 当文本解析** `SOURCES` 数据表、**不执行** Python ⇒ 数据表不双写）。
+**不依赖 Python** 的脚本（PowerShell）：
+`scripts/split_docs.ps1`（`docs/` 拆分：按 §N 一节一文件；`-Check` 只校验漂移不落盘）、
+`scripts/generate_index.ps1`（各目录 `README.md` 索引；`-Check` 同上）、
+`scripts/run_ci_gates.ps1`（6 道 CI 门禁）、
 `scripts/run_st_acceptance.ps1`（ST 验收执行器 ＋ 报告聚合）、
 `scripts/gen_counterexample_fixtures.ps1`（反例夹具确定性生成）、
 `scripts/validate_atlas_architecture.ps1`（图集模型独立校验器）、
 `scripts/cargo-safe.ps1`。**新写自动化脚本一律用 PowerShell 或 Rust**。
+
+⚠️ **拆分产物不可手工编辑** —— 但**可以**在**源文档**里改，然后重跑 `split_docs.ps1` 重新生成。
+⚠️ **两处已知的「内容只存在于产物」陷阱**（第 31 轮实证）：
+① `docs/02-basic-design/17-traceability-matrix.md` 的 §17.1 实现状态矩阵 —— **已于第 31 轮归位到
+源文档 `UAI-Basic-Design.md` §17**，今后**改源**不再改产物；
+② `docs/06-mock-testing/README.md` 的「⚠️ 实现状态提示」块 —— 属**生成模板之外**的工补记，
+`generate_index.ps1` 的「自由区保留」规则会原样保留它。
+⚠️ **6 份源文档的 `## 0.` 顶级标题各重复 2 次** ⇒ 同名拆分产物被**后者覆盖**
+（工具会打印 `[dup] 同名目标被覆盖` 告警）—— 见 BACKLOG **B-62**。
+⚠️ 剩余 **13** 个 `.py` 仍不可复跑（UT/IT/ST 测试设计书、技术选型书、目录 README、夹具的再生成路径）—— 见 BACKLOG **B-61**。
 
 ---
 

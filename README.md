@@ -372,7 +372,7 @@ python scripts/generate_index.py    # 重新生成各目录 README 索引
 - ✅ **PoC 退出准则 `UAI-POC-EXIT-001~008` 全部闭合**（逐条证据见审计 §7.25~§7.29）。
 - ⚠️ **尚未闭合**：真实 Provider 实现（须显式授权新增依赖）、CLI 侧 Provider 配置入口、
   crates.io 发布（license 未对齐）、Experience Graph 自动写入、`AC-04` 主判据；
-  逐条见 [`BACKLOG.md`](docs/14-gemarc-5d-atlas-v10.0/BACKLOG.md)（**60** 件，其中 **30** 件待决策）。
+  逐条见 [`BACKLOG.md`](docs/14-gemarc-5d-atlas-v10.0/BACKLOG.md)（**62** 件，其中 **31** 件待决策）。
 
 > **请勿引用旧版描述**："尚未进入代码实现阶段"的说法已失效。
 > 判定任何能力是否可用，一律以本文「当前实现状态」一节和实现状态台账为准。
