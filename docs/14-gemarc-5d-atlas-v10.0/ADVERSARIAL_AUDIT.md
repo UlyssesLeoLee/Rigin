@@ -3986,6 +3986,72 @@ PS 版用 `[Math]::Round($X, 6, [MidpointRounding]::ToEven).ToString('F6', Invar
 | 未实测项 | **本机无 Linux 环境** ⇒ 跨平台行为**未能实测**，登记 **⏳**（**不**虚报「已在 Linux 上验证」） |
 | 本地实证 | `-Check` **0 漂移 / exit 0**（§7.33.3） |
 
+#### 7.33.6 门禁取证
+
+**§7.33.6.1 第 32 轮 6 道 CI 门禁 —— 第一次**（HEAD `f50f7b6`，脚本自报 `dirty_entries=0`，版本 0.3.2）
+
+执行方式：`pwsh -File scripts/run_ci_gates.ps1 -RepoRoot D:\rigin-wt\r9
+-TargetDir E:\DevCache\cargo\target-rigin-q5 -Cargo E:\DevCache\cargo\bin\cargo.exe
+-LogDir E:\DevCache\logs\r32-gates`（`RUSTFLAGS=-D warnings`、`RUSTDOCFLAGS=-D warnings`，
+`rustc 1.98.0 (88d9e12ae 2026-08-18)`）。
+
+| # | 门禁 | 命令 | exit | 秒 |
+|---|---|---|---|---|
+| 1 | fmt | `cargo fmt --all -- --check` | **0** | 6.5 |
+| 2 | clippy | `cargo clippy --all-targets --all-features -j 1 -- -D warnings` | **0** | 125.3 |
+| 3 | test | `cargo test --all-features --no-fail-fast -j 1` ＋ `cargo test --doc` | **0** | 598.1 |
+| 4 | doc | `cargo test --doc` | **0** | 23.8 |
+| 5 | release | `cargo build --release --workspace` | **0** | 179.0 |
+| 6 | doc-build | `cargo doc --no-deps --workspace` | **0** | 156.9 |
+
+⇒ **ALL GATES PASSED: 6 / 6**（`GATES_EXIT=0`）。
+
+**§7.33.6.2 升版后在发布提交上复跑**（HEAD `761b9f6`，`dirty_entries=0`，版本 **0.3.3**）
+
+| # | 门禁 | exit | 秒 |
+|---|---|---|---|
+| 1 | fmt | **0** | 1.4 |
+| 2 | clippy | **0** | 36.2 |
+| 3 | test | **0** | 224.4 |
+| 4 | doc | **0** | 3.7 |
+| 5 | release | **0** | 93.5 |
+| 6 | doc-build | **0** | 45.6 |
+
+⇒ **ALL GATES PASSED: 6 / 6**（`GATES_EXIT=0`）。
+
+**测试明细（逐二进制全绿）**：`st_acceptance` **8 passed / 0 failed**（45.06 s，含
+`st_ac01_unknown_category_asset_outputs_non_empty_result` /
+`st_ac02_counterexample_confidence_far_below_real_joint` /
+`st_ac03_joint_candidates_carry_confidence_and_evidence` /
+`st_ac04_physics_verification_is_traceable_per_candidate` /
+`st_ac05_human_correction_is_stored_and_queryable` /
+`st_ac06_core_domain_is_pure_rust` /
+`st_ac07_failed_cases_remain_queryable_in_run_artifacts` /
+`st_ac08_mvp_pipeline_runs_end_to_end_with_all_stages`）；
+doc-test **1 passed / 0 failed**（`uai-core\src\numeric.rs - numeric::saturating_floor_to_i64`）。
+
+**ST 验收执行器**：`pwsh -File scripts/run_st_acceptance.ps1 -RepoRoot . -TargetDir <lane 私有>
+-Cargo <cargo> -Jobs 1` ⇒ **exit 0**；8 场景 **8 passed / 0 failed**（96.02 s）；
+聚合：`scenarios: 8 / pass: 5 / partial: 3 / fail: 0` ／ `acceptance_pass_rate` = **0.625** ／
+`latency_ms: p50=14293.92  p95=42137.14  p99=42137.14`；
+产物 `reports/st/st-report.{json,md}`（`reports/` 按 `G5D10-GOV-001` §5 **不入库**）。
+
+**release 二进制冒烟**（`target/release/uai-cli.exe`，**v0.3.3**）：`uai-cli --version` ⇒
+`uai-cli 0.3.3`；`uai-cli --help` 中出现 `corrections`
+（"列出人工修正记录（IF-003 的**查询侧**；`AC-05` 的 CLI 入口）"）；
+`uai-cli corrections --store <空目录> --json` ⇒
+`{"status":"success","data":{"total":0,"store_total":0,"records":[]},"error":null}`，**exit 0**。
+
+**三点如实登记**：
+① 第一次门禁运行的 HEAD 是 `f50f7b6`（脚本自报 `dirty_entries=0`），**升版提交 `9eed79a` 在其后**
+⇒ 为给**发布提交**取「干净树」证据，**在 `761b9f6` 上复跑一遍**（§7.33.6.2）——**两轮都是 6 / 6**；
+② 第一次运行期间我在同一 worktree 又提交了 3 个**纯文档**提交（`710f0e9` / `d5dae0d` / `7b6d412`）
+⇒ 该轮的「干净树」是**启动时刻**的状态（脚本自报），且**期间 Rust 代码零变更**
+（`git diff --stat` 逐项均为 `*.md` / `*.ps1` / `*.yml`）；
+③ **两次运行的秒数不可横向比较** —— 同机有其它项目的 cargo 进程并行、共享 `CARGO_HOME` 包缓存锁争用、
+可用内存多次 < 3 GB，且第二次**复用了第一次的 target 目录**（增量编译）
+⇒ 秒数只证明「跑完了且 exit 0」，**不代表**本仓的速度。
+
 #### 7.33.7 本轮未闭环项（如实登记，未赋予新判定语）
 
 | 项 | 状态 | 登记位置 |
