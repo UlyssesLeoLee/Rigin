@@ -3512,11 +3512,17 @@ latency_ms: p50=15202.75  p95=46341.11  p99=46341.11
 
 | 步骤 | 命令 | 结果 |
 |---|---|---|
-| lane → `dev` | `git -C D:\rigin-wt\dev merge --ff-only agent/quality-r7` | **Fast-forward**，`dev` = `f72dcca`（12 文件 ＋1066/−90）；`git diff --stat dev agent/quality-r7` **为空** ⇒ 树逐字节一致 |
+| lane → `dev` | `git -C D:\rigin-wt\dev merge --ff-only agent/quality-r7` | **Fast-forward**（`5123e07..f72dcca`）；`git diff --stat dev agent/quality-r7` **为空** ⇒ 树逐字节一致 |
 | 升版提交 | `release: 0.3.1` | `5349b38` |
-| 门禁复跑 | `scripts/run_ci_gates.ps1` | 见 §7.31.8.1 |
-| `dev` → `main` | `git -C D:\Rigin merge --ff-only dev` | **Fast-forward**（见 §7.31.8.2） |
-| annotated tag | `git tag -a v0.3.1 -m "..."` | **本地**创建（见 §7.31.8.2） |
+| 门禁复跑 | `scripts/run_ci_gates.ps1` | 见 §7.31.8.1 ⇒ **6/6 全绿** |
+| 发布追记提交 | `docs(atlas): §7.31.8 0.3.1 发布追记` | `ec431ec` |
+| lane → `dev`（第 2 次） | `git -C D:\rigin-wt\dev merge --ff-only agent/quality-r7` | **Fast-forward**（`f72dcca..ec431ec`） |
+| `dev` → `main` | `git -C D:\Rigin merge --ff-only dev` | **Fast-forward**（`5123e07..ec431ec`，17 文件 ＋1159/−103） |
+| annotated tag | `git tag -a v0.3.1 -F <msg>` | **本地**创建：tag 对象 `8418324e` → 指向提交 `ec431ec` |
+
+**最终一致性实测**：`git rev-parse main` ＝ `git rev-parse dev` ＝ `git rev-parse v0.3.1^{}`
+＝ **`ec431ec57933f3885b17df92c37447af65f4528e`** ⇒ **main = dev = v0.3.1 同点**。
+本地 tags：`v0.3.1` / `v0.3.0` / `v0.2.0`（**均未 push**）。
 
 ##### 7.31.8.1 升版后的门禁复跑（HEAD `5349b38`，`dirty_entries=0`）
 
@@ -3549,9 +3555,10 @@ latency_ms: p50=15202.75  p95=46341.11  p99=46341.11
 | `LICENSE` / `Cargo.toml` 的 `license` 字段 | **未改动** | 同上（沿用 0.2.0 起的裁定） |
 
 **远端实测状态（发版后复核，只读命令）**：`origin/main` = `98b5be9`（＝ 0.2.0 的发布点，**未变**）、
-`origin/dev` = `d408d79`（**未变**）、`git ls-remote --tags origin` 仅返回 `v0.2.0`（**无 v0.3.0 / v0.3.1**）
-⇒ 远端**完全未受影响**。本地 `dev` 领先 `origin/dev` **87** 个提交、
-`main` 领先 `origin/main` **17** 个提交。
+`origin/dev` = `d408d79`（**未变**）、`git ls-remote --tags origin` 仅返回 `v0.2.0`
+（**无 v0.3.0 / v0.3.1**）⇒ 远端**完全未受影响**。
+本地 `main` 领先 `origin/main` **23** 个提交、`dev` 领先 `origin/dev` **87** 个提交。
+本地 tag：`v0.3.1` / `v0.3.0` / `v0.2.0`（**均未 push**）。
 
 **放行后要做的 2 步**（**待用户明确指示**才执行）：
 
