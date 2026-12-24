@@ -186,3 +186,22 @@ jobs:
           # 多平台产物见 release.yml。
           path: target/release/uai-cli
           if-no-files-found: error
+
+  fixture-drift:
+    name: Fixture drift (edge_cases vs generator)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      # `tests/fixtures/edge_cases/` 的 8 份 `.obj` 必须与生成器**逐字节一致**。
+      # 夹具损坏或丢失时, Python 版 (`scripts/gen_edge_case_fixtures.py`) 在
+      # **本机不可复跑** (`AGENTS.md` §2.4: 无 Python 解释器) ⇒ 只能靠手工重建。
+      # 用 `scripts/gen_edge_case_fixtures.ps1` —— `gen_edge_case_fixtures.py` 的
+      # PowerShell 等价物; `-Check` 只校验漂移、不落盘。
+      #
+      # ⚠️ 本 job 刻意跑在 **windows** runner 上: 夹具几何含 `sin`/`cos`/`sqrt`,
+      #   Python 的 `math.*` 与 .NET 的 `System.Math.*` 在**同一平台**上调用同一套
+      #   libm ⇒ 结果逐位相同; **跨平台**理论上可能差最后 1 ULP, 而入库夹具是
+      #   **Windows 上生成**的版本 ⇒ 校验必须在同平台上做。
+      #   (本机无 Linux 环境 ⇒ 跨平台行为未能实测, 登记为 ⏳。)
+      - name: Edge-case fixtures vs generator (byte-exact)
+        run: pwsh -File scripts/gen_edge_case_fixtures.ps1 -Check
