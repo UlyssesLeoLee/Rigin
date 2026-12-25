@@ -21,7 +21,9 @@
 > `Cargo.lock` **仅 4 个成员条目** `version` 联动（实测 `cargo update --workspace --offline
 > --verbose` ⇒ **53 个第三方依赖全部 `Unchanged`**，零新增 / 零移除 / 零降级）。
 > **本版本无 Rust 代码变更** —— 产物为 6 份源文档 ＋ 7 份拆分产物 ＋ 文档。
-> **未 `push`** —— `push origin main` / `push origin v0.3.4` 等用户明确放行（见审计 §7.34.9）。
+> **未 `push`** —— `push origin main` / `push origin v0.3.4` 等用户明确放行（见审计 §7.34.11）。
+> **门禁**：两轮各 **6 / 6** 全绿（HEAD `63e8f77` 与自纠后的 `26fd196`）；测试 **416** passed / 0 failed；
+> ST 验收 **8 场景 8 passed / 0 failed**，`acceptance_pass_rate` = **0.625**（与上轮同档）。
 
 ### Fixed
 

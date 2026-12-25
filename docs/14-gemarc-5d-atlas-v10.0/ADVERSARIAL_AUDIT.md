@@ -4370,3 +4370,62 @@ CLI 子命令实测 **10** 个（`parse` / `validate` / `rig` / `export` / `subm
 ⇒ 该轮的「干净树」是**启动时刻**的状态（脚本自报），且**期间 Rust 代码零变更**；
 ③ **两次运行的秒数不可横向比较** —— 第二次**复用了第一次的 target 目录**（增量编译），
 秒数只证明「跑完了且 exit 0」，**不代表**本仓的速度。
+
+#### 7.34.10 0.3.4 发布（本地；`push` 与 crates.io 发布**均未执行**）
+
+**版本升版**：0.3.3 → **0.3.4** —— 根 `Cargo.toml` 的 `[workspace.package] version`
+＋ **4 处**成员间 path 依赖的 `version` 字面量
+（`uai-cli`→`uai-core` ／ `uai-mock-providers`→`uai-core` ／
+`uai-tests`→`uai-core` ／ `uai-tests`→`uai-mock-providers`）
+＋ `uai-cli/Cargo.toml` 里与根对齐的注释行。提交 `43f4760`。
+
+**`Cargo.lock` 仅 4 个成员条目联动**：实测 `cargo update --workspace --offline --verbose`
+⇒ `Locking 4 packages` ＋ **53 个第三方依赖全部 `Unchanged`**（零新增 / 零移除 / 零降级）；
+`Cargo.lock` diff ＝ **4 insertions / 4 deletions**（仅 4 个成员的 `version`）。
+
+**打包校验**：`cargo package --workspace --offline --no-verify` ⇒ **exit 0**
+（4 个 crate 全部 **v0.3.4**：uai-core **34** files / uai-cli **7** files /
+uai-mock-providers **11** files / uai-tests **10** files）；仍有 **4 条 yanked warning**
+（`pin-project-lite v0.2.17` / `serde v1.0.229` / `serde_core v1.0.229` / `serde_derive v1.0.229`）
+⇒ **B-59 依然成立**（升级须改 `Cargo.lock` ⇒ 须显式授权，`AGENTS.md` §3 约束 3）。
+
+**本版本无 Rust 代码变更**（测试仍 **416** 条、CLI 仍 **10** 个子命令）⇒ §17.1.2 的变异统计不变
+（**52 条 ＝ 有牙齿 48 ／ 空转 4**）。
+
+**本轮发布内容（纯文档）**：
+- 6 份源文档的 §0 归位 ＋ **自纠**（提交 `f28d030` / `26fd196`）；
+- 6 份拆分产物 `00-document-mgmt.md`（**由 `split_docs.ps1` 幂等重生成**，未手工编辑）；
+- 审计 §7.34.1~§7.34.10、BACKLOG **B-62**、来源台账 **v10.16**、`AGENTS.md` §2.4、CHANGELOG `[0.3.4]`。
+
+**授权边界（与第 29 / 30 / 31 / 32 轮同一口径）**：
+- `push origin main` / `push origin v0.3.4` **未执行** —— 等用户明确放行
+  （问卷自动选中 **≠** 用户确认）；
+- crates.io **不发布** —— 根 `LICENSE`（AGPL-3.0）与 `Cargo.toml` 的 `MIT OR Apache-2.0`
+  仍不一致（**B-43**，经 owner 裁定维持现状），**license 不碰**；
+- 本地动作（升版 / CHANGELOG / 合并 / tag）**全部可回退**。
+
+#### 7.34.11 合并到 `dev` / `main` ＋ 本地 tag ＋ 远端复核
+
+**执行方式（本地，不 push）**：
+```powershell
+git -C D:\rigin-wt\dev merge --ff-only agent/quality-r10
+git -C D:\Rigin merge --ff-only dev
+git -C D:\Rigin tag -a v0.3.4 -F <msgfile>
+```
+
+**合并前状态（实测）**：
+
+| 项 | 值 |
+|---|---|
+| lane HEAD | `agent/quality-r10` = `7abba12`（第 33 轮共 **6** 个提交：`f28d030` / `f149e8f` / `43f4760` / `63e8f77` / `26fd196` / `7abba12`） |
+| `dev` | `f01386e`（领先 `origin/dev` **108** 个提交，落后 **0**） |
+| `main` | `f01386e`（领先 `origin/main` **42** 个提交，落后 **0**） |
+| 远端 refs | `origin/main` = `98b5be9`、`origin/dev` = `d408d79`；远端 tag 仅 `v0.2.0` |
+| 工作树 | lane **干净**；`main` 仅 `?? docs/14-gemarc-5d-atlas-v10.0/models/`（生成物，按 **B-41** **不入库**） |
+
+**放行后要做的 2 步**（**待用户明确指示**才执行）：
+
+```powershell
+git -C D:\Rigin push origin main
+git -C D:\Rigin push origin v0.3.4
+```
