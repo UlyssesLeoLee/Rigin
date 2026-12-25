@@ -23,7 +23,7 @@
 > **本版本有 Rust 代码变更**：`uai-core/src/observability.rs`（**1 处** writer 改写 ＋ 缺陷修复）
 > ＋ `uai-tests/tests/st_business_scenarios.rs`（**新增 7 条**业务场景用例）。
 > **未 `push`** —— `push origin main` / `push origin v0.3.6` 等用户明确放行（见审计 §7.36）。
-> **门禁**：两轮各 **6 / 6** 全绿（HEAD `ecc0bf8` 与最终 `5e2f4d8`，均 `dirty_entries=0`）；
+> **门禁**：四轮各 **6 / 6** 全绿（HEAD `ecc0bf8` / `5e2f4d8` / 最终 `05ee6fb`，均 `dirty_entries=0`）；
 > 测试 **423** passed / 0 failed；ST 验收（`AC-01~08`）**8 / 8**（`acceptance_pass_rate` ＝ **0.625**）；
 > UC 业务场景 **7 / 7**（`scenario_pass_rate` ＝ **0.5714**）；
 > `cargo package --workspace --offline --no-verify` exit 0（4 crate 均 v0.3.6）；
