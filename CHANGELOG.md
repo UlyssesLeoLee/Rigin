@@ -10,6 +10,50 @@
 
 > 当前 draft。下一版本号待定。
 
+## [0.3.8] - 2026-12-25
+
+> workspace 版本号 `0.3.8`（根 `Cargo.toml` `[workspace.package] version`，4 个成员 crate 经
+> `version.workspace = true` 继承）。发布 tag：`v0.3.8`。
+> 该版本**未发布到 crates.io** —— `release.yml` 只做 `cargo publish --dry-run` 打包校验，
+> 真正的 `cargo publish` 需 registry token 并由 maintainer 本地执行；
+> 且根 `LICENSE`（AGPL-3.0）与 `Cargo.toml` 的 `MIT OR Apache-2.0` 声明仍不一致
+> （**B-43**，经 owner 裁定维持现状）。
+> `Cargo.lock` **仅 4 个成员条目** `version` 联动（**53** 个第三方依赖全部 `Unchanged`，
+> 零新增 / 零移除 / 零降级；`Cargo.lock` 的 diff **恰为 4 行**）。
+> **本版本无 Rust 代码变更**（仅 3 个 PowerShell 执行器脚本 ＋ 文档 ＋ 版本号）。
+> **本版本的 `push`** —— `push origin main` ＋ `push origin v0.3.8` 经用户**明确放行**后执行；
+> 实际结果以审计 §7.37.15 的远端复核实录为准（本条在 push 之前提交，不预写结果）。
+
+### 修复（本轮发现、同轮自纠）
+
+- **CI `system-test` job 的潜伏缺陷（本仓第 31 轮遗留）**：三个执行器脚本把 `-Jobs 0`
+  **原样**交给 cargo 的 `-j` ⇒ cargo 拒绝（`error: jobs may not be 0`，exit **101**）
+  ⇒ `v0.3.7` 的 CI `system-test` job **红灯**（其余 8 个 job 绿；`Release` workflow 5/5 绿）。
+  缺陷**出生于 `1836ae4`**（第 31 轮，2026-12-23 —— 同一提交引入 CI 的 `system-test` job
+  与 `run_st_acceptance.ps1` 的 `-j $Jobs`），`540e274`（第 35 轮）与 `65e6c0d`（第 36 轮）
+  各沿用同一写法 ⇒ 共 **3** 处；因 v0.3.0 ~ v0.3.6 **从未 push**（最后一次推送的 tag 是
+  `v0.2.0`，2026-12-21）⇒ CI **从未执行过**该路径 ⇒ **潜伏 5 轮**。
+  **修复**：三个脚本统一改为「`Jobs <= 0` ⇒ **不传** `-j`」（cargo 的默认即用满核）；
+  以 **CI 实际使用的 `-Jobs 0`** 本地复跑三执行器**全绿**
+  （`acceptance_pass_rate` 0.625 ／ `scenario_pass_rate` 0.5714 ／
+  `exit_criteria_pass_rate` 0.5 ＋ `exit_criteria_closure_rate` 0.5）。
+  详见审计 §7.37.12；BACKLOG **B-71**（**已关闭**）。
+- **矩阵 §17.1.2 与台账脱钩（第 35 轮遗留）**：第 35 轮声称「M-OBS-1 ⇒ 累计 53 条」，
+  但矩阵 `docs/02-basic-design/UAI-Basic-Design.md` 的**第九組**从未补入、合计仍写
+  「累計 52 条 ＝ 有牙齿 48 ／ 空転 4」⇒ **补入第九組**（方法 / 結果 / 注意点 3 行），
+  合计更正为 **53 条 ＝ 有牙齿 49 ／ 空転 4**（M-OBS-1 的证据见审计 §7.36）。
+  详见审计 §7.37.13；BACKLOG **B-72**（**已关闭**）。
+
+### 变更
+
+- **升版 0.3.7 → 0.3.8**：根 `[workspace.package]` ＋ **4 处**成员间 path 依赖字面量
+  ＋ `uai-cli/Cargo.toml` 的对齐注释（共 **6** 处）。
+
+### 验证
+
+- 干净工作树（`dirty_entries=0`）**8 / 8** 门禁全绿 ＋ 三套执行器以 **`-Jobs 0`** 复跑全绿
+  ＋ `cargo package` exit 0 ＋ release 冒烟 ⇒ 逐条实测见审计 **§7.37.14**（验证）／**§7.37.15**（发布）。
+
 ## [0.3.7] - 2026-12-25
 
 > workspace 版本号 `0.3.7`（根 `Cargo.toml` `[workspace.package] version`，4 个成员 crate 经

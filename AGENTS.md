@@ -54,7 +54,7 @@ Universal Rig 表示，经物理验证闭环形成可自我修正的结果。Ske
 | `uai-mock-providers` | LLM / Physics / Vector / Graph 四类外部依赖的可配置 Mock 实现 |
 | `uai-tests` | 集成测试 crate ＋ **ST 验收执行器**（`tests/st_acceptance.rs`）＋ **ST 业务场景执行器**（`tests/st_business_scenarios.rs`） |
 
-根 `Cargo.toml` 通过 `[workspace.package]` 统一 `version = "0.3.1"` / `edition = "2021"` / `rust-version = "1.98"`；
+根 `Cargo.toml` 通过 `[workspace.package]` 统一 `version = "0.3.8"` / `edition = "2021"` / `rust-version = "1.98"`；
 4 个子 crate 均以 `xxx.workspace = true` + `[lints] workspace = true` 继承，因此**根配置改一次即全 workspace 生效**。
 
 ⚠️ **唯一的例外 —— 成员间 path 依赖的 `version` 是硬编码字面量，不随 `[workspace.package]` 继承**：
@@ -186,6 +186,9 @@ python scripts/generate_index.py    # 重新生成各目录 README 索引
 `scripts/run_st_acceptance.ps1`（ST 验收执行器 ＋ 报告聚合）、
 `scripts/run_st_uc_scenarios.ps1`（ST **业务场景**执行器 `UC-01~09` ＋ `reports/st-uc/` 报告聚合；第 35 轮新增），
 `scripts/run_exit_criteria.ps1`（**PoC 退出准则**执行器 `EXIT-001~008` ＋ `reports/exit/` 报告聚合；第 36 轮新增），
+⚠️ **三个执行器的 `-Jobs` 语义**：`-Jobs <= 0` ＝ **不传** cargo 的 `-j`（用满核）——
+**cargo 拒绝 `-j 0`**（报 `error: jobs may not be 0`，exit 101）；
+CI 传的就是 `-Jobs 0` ⇒ 脚本里**不得**把 `$Jobs` 原样拼进 `-j`（第 36 轮踩坑，见审计 §7.37.12）。
 `scripts/gen_counterexample_fixtures.ps1`（反例夹具确定性生成）、
 `scripts/validate_atlas_architecture.ps1`（图集模型独立校验器）、
 `scripts/cargo-safe.ps1`。**新写自动化脚本一律用 PowerShell 或 Rust**。
