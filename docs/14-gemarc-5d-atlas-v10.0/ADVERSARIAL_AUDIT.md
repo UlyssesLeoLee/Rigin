@@ -4303,3 +4303,70 @@ git -C D:\Rigin push origin v0.3.3
 且**是在发布前复核中由结构度量发现**（**不是**由用户或外部评审指出）。
 `f28d030` 的提交历史**保留**该中间状态（**不重写历史**），本节即其追记；
 §7.34.1 / §7.34.3 / §7.34.5 中与本节冲突的表述，已在**同一次编辑**中改为指向本节。
+
+#### 7.34.9 门禁取证
+
+**§7.34.9.1 第 33 轮 6 道 CI 门禁 —— 第一次**（HEAD `63e8f77`，脚本自报 `dirty_entries=0`，版本 **0.3.4**）
+
+执行方式：`pwsh -File scripts/run_ci_gates.ps1 -RepoRoot D:\rigin-wt\r10
+-TargetDir E:\DevCache\cargo\target-rigin-q5 -Cargo E:\DevCache\cargo\bin\cargo.exe
+-LogDir E:\DevCache\logs\r33-gates`（`RUSTFLAGS=-D warnings`、`RUSTDOCFLAGS=-D warnings`、
+`rustc 1.98.0 (88d9e12ae 2026-08-18)`）。
+
+| # | 门禁 | exit | 秒 |
+|---|---|---|---|
+| 1 | fmt | **0** | 2.6 |
+| 2 | clippy | **0** | 243.8 |
+| 3 | test | **0** | 327.8 |
+| 4 | doc | **0** | 5.3 |
+| 5 | release | **0** | 107.4 |
+| 6 | doc-build | **0** | 156.9 |
+
+⇒ **ALL GATES PASSED: 6 / 6**（`GATES_EXIT=0`）。
+
+**§7.34.9.2 自纠提交后复跑**（HEAD `26fd196`，脚本自报 `dirty_entries=0`，版本 **0.3.4**）
+
+| # | 门禁 | exit | 秒 |
+|---|---|---|---|
+| 1 | fmt | **0** | 0.9 |
+| 2 | clippy | **0** | 4.9 |
+| 3 | test | **0** | 90.5 |
+| 4 | doc | **0** | 4.3 |
+| 5 | release | **0** | 0.8 |
+| 6 | doc-build | **0** | 0.7 |
+
+⇒ **ALL GATES PASSED: 6 / 6**（`GATES2_EXIT=0`）。
+
+**测试明细（逐二进制全绿，合计 416 / 0）**：从门禁日志的 `test result:` 行逐条统计
+⇒ **416 passed / 0 failed / 0 ignored**（13 个测试二进制）；其中
+`st_acceptance` **8 passed / 0 failed**（43.01 s，含 `st_ac01_unknown_category_asset_outputs_non_empty_result` /
+`st_ac02_counterexample_confidence_far_below_real_joint` /
+`st_ac03_joint_candidates_carry_confidence_and_evidence` /
+`st_ac04_physics_verification_is_traceable_per_candidate` /
+`st_ac05_human_correction_is_stored_and_queryable` / `st_ac06_core_domain_is_pure_rust` /
+`st_ac07_failed_cases_remain_queryable_in_run_artifacts` /
+`st_ac08_mvp_pipeline_runs_end_to_end_with_all_stages`）；
+doc-test **1 passed / 0 failed**（`uai-core\src\numeric.rs - numeric::saturating_floor_to_i64`）。
+⇒ 与仓内既有口径「测试 **416** 条」**一致**。
+
+**release 二进制冒烟**（`target/release/uai-cli.exe`，**v0.3.4**）：`uai-cli --version` ⇒ `uai-cli 0.3.4`；
+`uai-cli --help` 中出现 `corrections`；`uai-cli corrections --store <空目录> --json` ⇒
+`{"status":"success","data":{"total":0,"store_total":0,"records":[]},"error":null}`，**exit 0**。
+CLI 子命令实测 **10** 个（`parse` / `validate` / `rig` / `export` / `submit` / `status` / `result` /
+`correct` / `batch-submit` / `corrections`；clap 内建的 `help` **不计**）⇒ 与既有口径一致。
+
+**ST 验收执行器**：`pwsh -File scripts/run_st_acceptance.ps1 -RepoRoot D:\rigin-wt\r10
+-TargetDir E:\DevCache\cargo\target-rigin-q5 -Cargo E:\DevCache\cargo\bin\cargo.exe -Jobs 1`
+⇒ **exit 0**；8 场景 **8 passed / 0 failed**（114.10 s）；
+聚合：`scenarios: 8 / pass: 5 / partial: 3 / fail: 0` ／ `acceptance_pass_rate` = **0.625** ／
+`latency_ms: p50=15366.44  p95=52243.36  p99=52243.36`；
+产物 `reports/st/st-report.{json,md}`（`reports/` 按 `G5D10-GOV-001` §5 **不入库**）。
+⇒ 与第 32 轮的 `0.625`（5 pass / 3 partial / 0 fail）**同档**，**无回归**。
+
+**三点如实登记**：
+① 第一次门禁运行（HEAD `63e8f77`）**早于**自纠提交 `26fd196` ⇒ 为给**发布提交**取「干净树」证据，
+**在 `26fd196` 上复跑一遍**（§7.34.9.2）——**两轮都是 6 / 6**；
+② 第一轮运行期间我在同一 worktree 执行了 §7.34.8 的自纠（**纯文档**：仅 `*.md`）
+⇒ 该轮的「干净树」是**启动时刻**的状态（脚本自报），且**期间 Rust 代码零变更**；
+③ **两次运行的秒数不可横向比较** —— 第二次**复用了第一次的 target 目录**（增量编译），
+秒数只证明「跑完了且 exit 0」，**不代表**本仓的速度。
