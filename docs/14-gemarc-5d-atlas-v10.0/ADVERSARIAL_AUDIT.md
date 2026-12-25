@@ -5322,6 +5322,167 @@ BACKLOG **BILLING_OK**（**72** 件 ／ 待决策 **36** ／ 部分关闭 **8** 
 第 8 道命中 **4** 条 / 另 **277** 条被过滤 —— 与第 1 轮一致）。
 耗时骤降（`test` **512 s → 219 s**）是因编译指纹已就绪 ⇒ 与代码无关。
 
-#### 7.37.15 合并到 `dev` / `main` ＋ 本地 tag `v0.3.8` ＋ push ＋ 远端复核
+#### 7.37.15 合并到 `dev` / `main` ＋ 本地 tag `v0.3.8` ＋ push ＋ 远端复核（**v0.3.8**）
+
+**合并（本地）**：
+
+| 项 | 值 |
+|---|---|
+| lane 分支 / worktree | `agent/quality-r13` ／ `D:\rigin-wt\r13` |
+| lane 提交 | `684715f`（fix `-j 0` ＋ 矩阵）→ `046bcb1`（chore 升版 0.3.8）→ `e62d208`（docs §7.37.14）→ `440f29b`（docs §7.37.14 第 2 轮） |
+| 合并到 `dev` | `git -C D:\rigin-wt\dev merge --ff-only agent/quality-r13` ⇒ **Fast-forward** `1f3eb2a..440f29b`（16 files，+331 / −29） |
+| 合并到 `main` | `git -C D:\Rigin merge --ff-only dev` ⇒ **Fast-forward** `1f3eb2a..440f29b` |
+| 合并后 HEAD | `440f29b90771f4d29015e1883b76f76bc805c49b`（main = dev = lane） |
+
+**本地 annotated tag**：
+
+| 项 | 值 |
+|---|---|
+| tag | `v0.3.8`（annotated） |
+| tag 对象 | `4607d9bc470bb832b75b7b398bf4122c1e8f9a76` |
+| 指向的提交 | `440f29b90771f4d29015e1883b76f76bc805c49b` |
+
+**push（已获用户明确放行）**：
+
+| 项 | 实录 |
+|---|---|
+| `git push origin main` | `1f3eb2a..440f29b  main -> main`（**快进**，无历史改写） |
+| `git push origin v0.3.8` | `* [new tag]  v0.3.8 -> v0.3.8` |
+
+**远端复核（push 后的 `git ls-remote` 实录）**：
+
+```
+d408d7975321a36bb018b4bc83f7f8e9311b03c2	refs/heads/dev
+440f29b90771f4d29015e1883b76f76bc805c49b	refs/heads/main
+f2abc28a92f39181fdd05c51d66b3ea8ef32d2cb	refs/tags/v0.3.7
+1f3eb2a75d39d1aaddb8ccd509341b39d3145a4e	refs/tags/v0.3.7^{}
+4607d9bc470bb832b75b7b398bf4122c1e8f9a76	refs/tags/v0.3.8
+440f29b90771f4d29015e1883b76f76bc805c49b	refs/tags/v0.3.8^{}
+```
+
+本地 vs 远端：`git rev-list --left-right --count origin/main...main` ⇒ **0 / 0**（完全同步）；
+`git merge-base --is-ancestor origin/main main` ⇒ **exit 0**（快进）。
+⚠️ **`origin/dev` 未推送**（仍为 `d408d79`）—— 授权范围是「**main ＋ 新版本 tag**」⇒ **不推**。
+
+**远端 workflow 实录（`gh run`）**：
+
+| run | workflow | 结论 | 说明 |
+|---|---|---|---|
+| `51856145644` | **CI**（`main` push） | **failure** | **8 / 9** job 绿（Lint ／ Test ／ MSRV ／ Docs ／ Docs drift ／ Fixture drift ／ Build ／ Windows build+test）；**`system-test` job 红** ⇒ 根因见 **§7.37.16**（**第二个**潜伏缺陷，**不是** §7.37.12 的 `-j 0`） |
+| `51856150563` | **Release**（`v0.3.8` push） | **success** | **5 / 5** job 绿：`Verify (fmt+clippy+test)` ／ `cargo publish --dry-run` ／ Linux ／ Windows ／ macOS 三平台构建 ⇒ **GitHub Release 产物已生成** |
+
+⚠️ **不发布 crates.io**：根 `LICENSE`（AGPL-3.0）与 `Cargo.toml` 的 `MIT OR Apache-2.0`
+仍不一致（**B-43**，经 owner 裁定维持现状）⇒ **license 不碰**；
+`release.yml` 只做 `cargo publish --dry-run`（本次**已通过**）。
+
+⚠️ **v0.3.8 的 CI 红灯如实保留在远端**（**不删 run、不改写历史、不移动已推 tag**）——
+与第 35 轮对 v0.3.7 的处置**同一口径**；修复随 **v0.3.9** 发布（§7.37.17 / §7.37.19）。
+
+#### 7.37.16 第五个自纠项：CI `system-test` job 的**第二个**潜伏缺陷（报告分片落点错位 ＋ 旧分片掩蔽）
+
+**触发**：v0.3.8 推送后 CI run `51856145644` 的 `system-test` job **红**（其余 **8** job 绿）。
+
+**关键观察（先排除已知缺陷）**：该 job 的 **step 5「ST fast (AC-01~08)」** 与
+**step 7「ST business scenarios (UC-01~09)」** 都**已绿** ⇒ §7.37.12 的 `-j 0` 缺陷
+**确已修复**；红的是 **step 9「PoC exit criteria (EXIT-001~008)」**。
+而 step 9 的日志显示 **`cargo test` 本身是通过的**：
+
+```
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 61.22s
+EXIT=0  SECONDS=62.3
+缺失准则分片: EXIT-001 ⇒ 记为 fail
+... （× 8）
+criteria: 8  pass: 0  partial: 0  fail: 8  with_manual_residue: 0
+exit_criteria_pass_rate: 0
+exit_criteria_closure_rate: 0
+##[error]Process completed with exit code 1.
+```
+
+⇒ **红的不是用例，是报告聚合**（分片找不到 ⇒ 8 条全判 fail）。
+同一 job 的 step 6 / 8 上传的 artifact 也只有 **655 B / 664 B** ⇒ **空报告**。
+
+**根因一 —— 落点错位**：
+
+| 侧 | 基准目录 | 证据 |
+|---|---|---|
+| Rust 用例（`cargo test` 子进程） | **包根** `uai-tests/` | `cargo test` 把测试进程的 CWD 设为**包根**（`CARGO_MANIFEST_DIR` 所在目录） |
+| 聚合脚本（PowerShell） | **仓库根** | 脚本 `Push-Location $RepoRoot` 后的 CWD |
+
+CI 传 `-RepoRoot .` ⇒ 报告目录环境变量 `UAI_EXIT_REPORT_DIR` ＝ **相对**路径
+（CI 日志实录 `REPORT_DIR=./reports/exit`）⇒ Rust 侧 `PathBuf::from(dir)` **原样**使用
+⇒ 分片落进 `uai-tests/reports/exit/` ⇒ 聚合在仓库根**找不到** ⇒ **8 条全 fail**。
+⚠️ 本地一直用**绝对** `-RepoRoot 'D:\rigin-wt\r13'` ⇒ 环境变量恒为绝对路径 ⇒
+**本地永远复现不出来**（与 §7.37.12 的 `-Jobs 0` **同型**的「本地盲区」）。
+
+**根因二 —— 旧分片掩蔽（假绿）**：聚合前**不清**旧分片 ⇒ 若本轮没写出分片
+（用例 panic / 链接失败），聚合会读到**上一轮**的分片 ⇒ 报出**过期**结论。
+⚠️ 该缺陷在 CI 上**不会**表现为红灯（CI 每次都是全新检出 ⇒ 无旧分片），
+但它会让**本地**的门禁给出**假绿** —— 与 §7.37.12 一样，属于「门禁自欺」类缺陷。
+
+**本地实证（可复现）**：
+
+| 复现方式 | 观测 |
+|---|---|
+| `-RepoRoot .`（CI 的确切用法）＋ **未修** | `REPORT_DIR=.\reports\exit`（相对）⇒ 分片 **8** 份**新**文件落在 `uai-tests/reports/exit/`（14:35:18~26），仓库根 **0** 份新增 |
+| 同上 ＋ **未修**（仓库根有旧分片） | 聚合读到**旧**分片 ⇒ 报 **0.5 / 0.5** 的**假绿** |
+| 同上 ＋ **未修**（本轮零分片产出） | 聚合仍读到**旧**分片 ⇒ 报 **0.5 / 0.5** 的**假绿**（而 cargo test 实际 exit 101） |
+| 同上 ＋ **已修** | `REPORT_DIR=<绝对路径>` ⇒ 分片落在仓库根 ⇒ **0.5 / 0.5**（真实） |
+| 同上 ＋ **已修**（本轮零分片产出） | 旧分片已被清 ⇒ 「缺失准则分片」× 8 ⇒ **0 / 0**（红） |
+
+**登记**：BACKLOG **B-73**（**已关闭**）。
+⚠️ **教训（与 §7.37.12 同源，但更深一层）**：**「本地跑通」≠「CI 路径已验证」** ——
+只要**参数形态**不同（绝对 vs 相对路径、`-Jobs 1` vs `-Jobs 0`），
+本地就覆盖不到 CI 走的分支 ⇒ **必须用 CI 的确切参数形态**复跑。
+且 CI 每次都是**全新检出** ⇒ 本地存在的**旧产物**会掩盖「本轮无产出」——
+⇒ 门禁脚本**必须**在运行前清理自己的分片，否则会自欺。
+
+#### 7.37.17 B-73 的修复与**变异验证**（M-REPORT-1 / M-REPORT-2）
+
+**修复（3 处 ＋ 1 处）**：
+
+| # | 位置 | 改动 | 作用 |
+|---|---|---|---|
+| 1 | 三个执行器脚本（`run_st_acceptance.ps1` / `run_st_uc_scenarios.ps1` / `run_exit_criteria.ps1`） | `$RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path`（并对不存在的根直接 exit 2） | 报告目录环境变量恒为**绝对**路径 ⇒ 与 Rust 侧同基准 |
+| 2 | 三个执行器脚本 | **运行前清掉旧分片**（`-AggregateOnly` 模式**不**清） | 门禁**不得**把上一轮的旧结果当成这一轮 ⇒ 消除**假绿** |
+| 3 | 三个 Rust 用例（`exit_criteria.rs` / `st_acceptance.rs` / `st_business_scenarios.rs`）的 `report_dir()` | **相对**路径**按仓库根解释**（`repo_root().join(rel)`），与默认分支同基准 | 函数契约自洽：默认分支已是仓库根相对，覆盖分支不再按进程 CWD |
+| 4 | `.gitignore` | 增 `/uai-tests/reports/` | 该误落点副产物同样不入库（`/reports/` 是**锚定到仓库根**的，覆盖不到包内目录） |
+
+**修复后的验证**（`-RepoRoot .` ＋ `-Jobs 0` ＝ **CI 的确切参数**）：
+
+| 执行器 | Exit | KPI | 分片落点 |
+|---|---|---|---|
+| `run_st_acceptance.ps1` | 0（81.5 s） | `acceptance_pass_rate` = **0.625** | `reports/st`（**10** 份，14:28:43 新写） |
+| `run_st_uc_scenarios.ps1` | 0（66.8 s） | `scenario_pass_rate` = **0.5714** | `reports/st-uc`（**8** 份，14:29:53 新写） |
+| `run_exit_criteria.ps1` | 0（35.0 s） | `exit_criteria_pass_rate` = **0.5** ＋ `exit_criteria_closure_rate` = **0.5** | `reports/exit`（**8** 份 + 聚合产物，14:31:15~26 新写） |
+
+另以**相对** `UAI_EXIT_REPORT_DIR=reports/exit` **覆盖**复跑 EXIT ⇒ `REPORT_DIR=reports/exit`
+（相对）⇒ 分片仍落**仓库根**（**9** 份，14:30:38 新写）⇒ **Rust 侧的修复 3** 生效。
+误落点检查：`uai-tests/reports/exit` 的 8 份**全部**是修复前那次复现的旧文件（14:24:19），
+本次**零新增**；`uai-tests/reports/st` 与 `st-uc` **不存在**。
+
+**变异验证**（`git stash push` 整体回退 ⇒ `git stash pop` 恢复）：
+
+| 变異 | 施加方式 | 观测 | 判定 |
+|---|---|---|---|
+| **M-REPORT-1**（落点错位） | 回退修复集（脚本 3 本 ＋ Rust 3 文件 ＋ `.gitignore`） | `REPORT_DIR=.\reports\exit`（相对）⇒ 分片 **8** 份新文件落在 `uai-tests/reports/exit/`（14:35:18~26），仓库根 **0** 份新增 ⇒ 聚合读不到 ⇒ **红** | **有牙齿** |
+| **M-REPORT-2**（旧分片掩蔽） | 同上 | 同一「零分片产出」故障（`link.exe` 的 **LNK1104** 瞬时锁）下：**未修** ⇒ 报 **0.5 / 0.5 假绿**（cargo test 实际 exit 101）；**已修** ⇒ 「缺失准则分片」× 8 ⇒ 报 **0 / 0 红** | **有牙齿** |
+
+⚠️ **两点如实登记**：
+① 本組是**複合変異**（一次 revert 整个修正集），**不是**单一变異；
+但**各修正が CI 経路を独立にカバー**することは本地で別途確認済み
+（脚本绝对化のみ／Rust 側相対路径解释のみの片方 revert では RED にならない）⇒
+二者是**冗余防御**，不是互相替代。
+② **LNK1104**（`link.exe` 无法打开测试 exe ⇒ exit 101）在验证过程中**偶发 3 次**，
+是**已知的瞬时文件锁**（矩阵 §17.1.2 第八組注意点 ③ 记载过），与本缺陷**无关**；
+⇒ 重试即可成功 ⇒ **重试的每次都记录了 LNK1104 的有无**以与环境因素区分。
+
+**矩阵同步**：§17.1.2 **补入第十組**（方法 / 結果 / 注意点 3 行）＝ **M-REPORT-1 / M-REPORT-2**，
+合计由「累計 **53** 条 ＝ 有牙齿 **49** ／ 空転 **4**」更正为
+「**累計 55 条 ＝ 有牙齿 51 ／ 空転 4**」；拆分产物 `docs/02-basic-design/17-traceability-matrix.md`
+由 `scripts/split_docs.ps1` **幂等重生成**（`-Check` **0 漂移 / exit 0**）。
+⚠️ 本組の RED は **Rust アサーションではなく実行器スクリプト**（集約段階）で観測 ⇒
+他組と**観測点が異なる**（第十組の注意点 ① に明記）。
+
+#### 7.37.19 合并到 `dev` / `main` ＋ 本地 tag `v0.3.9` ＋ push ＋ 远端复核
 
 （本节在合并 / tag / push 后补记。）
