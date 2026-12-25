@@ -33,6 +33,10 @@ Thumbs.db
 # 报告内容逐条落档在审计文档（`docs/14-gemarc-5d-atlas-v10.0/ADVERSARIAL_AUDIT.md`），
 # 原始产物不入库。
 /reports/
+# ⚠️ **包内误落点** —— `cargo test` 把测试进程的 CWD 设为**包根**（`uai-tests/`），
+# 若报告目录是**相对**路径，分片会落进 `uai-tests/reports/<子目录>/` 而非仓库根
+# （2026-12-25 第 36 轮 CI 红灯的根因，见审计 §7.37.16）⇒ 该副产物同样不入库。
+/uai-tests/reports/
 
 # Python (build scripts)
 /scripts/__pycache__/

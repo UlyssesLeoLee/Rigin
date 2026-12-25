@@ -83,6 +83,16 @@ if ([string]::IsNullOrWhiteSpace($TargetDir)) {
 $env:CARGO_TARGET_DIR = $TargetDir
 $env:RUSTFLAGS = '-D warnings'
 $env:RUST_BACKTRACE = '1'
+# ⚠️ **`$RepoRoot` 必须绝对化** —— CI 传 `-RepoRoot .`（**相对**）⇒ 报告目录环境变量
+# 会变成**相对路径**；而 `cargo test` 把测试进程的 CWD 设为**包根**（`uai-tests/`）、
+# 聚合脚本的 CWD 是**仓库根** ⇒ 分片落进 `uai-tests/reports/...`、聚合在仓库根
+# **找不到** ⇒ 8 条验收场景 全被判 fail（2026-12-25 第 36 轮 CI 红灯的根因，见审计
+# §7.37.16）。绝对化后两侧拿到**同一个绝对路径**。
+if (-not (Test-Path -LiteralPath $RepoRoot)) {
+    Write-Host "仓库根不存在: $RepoRoot" -ForegroundColor Red
+    exit 2
+}
+$RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
 # 报告目录（§13 的 `reports/st/`）；可由外部覆盖（CI 里指向 artifact 目录）
 if ([string]::IsNullOrWhiteSpace($env:UAI_ST_REPORT_DIR)) {
     $env:UAI_ST_REPORT_DIR = Join-Path $RepoRoot 'reports/st'
@@ -112,6 +122,15 @@ try {
     if ($Jobs -gt 0) { $jobArgs = @('-j', "$Jobs") }
 
     if (-not $AggregateOnly) {
+        # ---- 0. 清掉上一次的旧分片 ----
+        # ⚠️ **门禁不得把上一次的旧结果当成这一次的结果** —— 若本次用例在写分片前
+        # 就 panic，残留分片会让聚合读到**过期**结论 ⇒ **假绿**
+        # （2026-12-25 第 36 轮本地复现时踩到：分片被写进了 ``uai-tests/reports/st/``，
+        #  聚合却读到仓库根的**旧**分片 ⇒ 报出 0.5 / 0.5 的**假绿**，见审计 §7.37.16）。
+        if (Test-Path -LiteralPath $env:UAI_ST_REPORT_DIR) {
+            Get-ChildItem -LiteralPath $env:UAI_ST_REPORT_DIR -Filter 'ST-*.json' -File -ErrorAction SilentlyContinue |
+                ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
+        }
         # ---- 0. 先构建 uai-cli ----
         # ST-AC-05 会**真的调用** `uai-cli` 二进制（`corrections` 子命令），
         # 而 `cargo test -p uai-tests --test st_acceptance` **不会**构建

@@ -87,9 +87,22 @@ fn store_for(scenario: &str) -> PathBuf {
 }
 
 /// 报告目录（`UAI_ST_UC_REPORT_DIR` 可覆盖；默认仓库根 `reports/st-uc/`）
+///
+/// ⚠️ **相对路径按「仓库根」解释**（不是按进程 CWD）——`cargo test` 把测试进程的
+/// CWD 设为**包根**（`uai-tests/`），而聚合脚本的 CWD 是**仓库根** ⇒ 两侧必须用
+/// 同一个基准，否则分片落进 `uai-tests/reports/...`、聚合在仓库根**找不到**
+/// ⇒ 7 条业务场景全被判 fail（2026-12-25 第 36 轮 CI 红灯的根因，见审计 §7.37.16）。
 fn report_dir() -> PathBuf {
     match std::env::var("UAI_ST_UC_REPORT_DIR") {
-        Ok(dir) if !dir.trim().is_empty() => PathBuf::from(dir),
+        Ok(dir) if !dir.trim().is_empty() => {
+            let p = PathBuf::from(dir);
+            if p.is_absolute() {
+                p
+            } else {
+                let rel = p.strip_prefix(".").unwrap_or(p.as_path());
+                repo_root().join(rel)
+            }
+        }
         _ => repo_root().join("reports").join("st-uc"),
     }
 }
