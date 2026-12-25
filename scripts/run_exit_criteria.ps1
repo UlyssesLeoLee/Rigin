@@ -55,7 +55,8 @@ param(
     # 只跑指定准则（默认全部 EXIT-001~008）。每个值是 libtest 的**单个**过滤串
     # （子串匹配）；给多个时**逐个串行执行**（libtest 只接受一个位置过滤参数）。
     [string[]]$Only = @(),
-    # 编译并行度（`-j`）。本机内存吃紧 ⇒ 缺省 1；CI 可传 0（用满核）。
+    # 编译并行度（`-j`）。本机内存吃紧 ⇒ 缺省 1；CI 可传 0（= **不传** `-j`，用满核
+    # —— cargo **拒绝** `-j 0`，报 `jobs may not be 0`）。
     [int]$Jobs = 1,
     # 只聚合已有分片，**不**执行准则用例（供 CI 先跑 cargo test 再聚合的用法）
     [switch]$AggregateOnly
@@ -140,6 +141,12 @@ try {
 
     $testExit = 0
 
+    # ⚠️ **cargo 拒绝 `-j 0`**（报 `error: jobs may not be 0`，exit 101）⇒
+    # `Jobs <= 0` 一律解释为「**不传** `-j`」＝ 用满核（cargo 的默认行为）。
+    # CI 传 `-Jobs 0` 就是走这条路径（2026-12-25 第 36 轮首次暴露，见审计 §7.37.12）。
+    $jobArgs = @()
+    if ($Jobs -gt 0) { $jobArgs = @('-j', "$Jobs") }
+
     if (-not $AggregateOnly) {
         # ---- 1. 执行退出准则用例 ----
         # ⚠️ 与 `run_st_acceptance.ps1` / `run_st_uc_scenarios.ps1` 的**关键差异**：
@@ -147,7 +154,7 @@ try {
         # （直接调 `uai-core` 的 API），**不调产品 CLI**（`rig` / `correct` /
         # `corrections` / `batch-submit`）⇒ `cargo test -p uai-tests --test
         # exit_criteria` 不会因为缺另一个包的二进制而失败，构建它纯属浪费。
-        $cargoArgs = @('test', '-p', 'uai-tests', '--test', 'exit_criteria', '-j', "$Jobs", '--', '--nocapture', '--test-threads=1')
+        $cargoArgs = @('test', '-p', 'uai-tests', '--test', 'exit_criteria') + $jobArgs + @('--', '--nocapture', '--test-threads=1')
         Write-Host ''
         Write-Host '===== POC EXIT CRITERIA (EXIT-001~008) ====='
         $sw = [System.Diagnostics.Stopwatch]::StartNew()

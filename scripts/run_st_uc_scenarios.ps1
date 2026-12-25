@@ -44,7 +44,8 @@ param(
     # 只跑指定场景（默认全部 UC-*）。每个值是 libtest 的**单个**过滤串
     # （子串匹配）；给多个时**逐个串行执行**（libtest 只接受一个位置过滤参数）。
     [string[]]$Only = @(),
-    # 编译并行度（`-j`）。本机内存吃紧 ⇒ 缺省 1；CI 可传 0（用满核）。
+    # 编译并行度（`-j`）。本机内存吃紧 ⇒ 缺省 1；CI 可传 0（= **不传** `-j`，用满核
+    # —— cargo **拒绝** `-j 0`，报 `jobs may not be 0`）。
     [int]$Jobs = 1,
     # 只聚合已有分片，**不**执行场景
     [switch]$AggregateOnly
@@ -96,6 +97,12 @@ try {
 
     $testExit = 0
 
+    # ⚠️ **cargo 拒绝 `-j 0`**（报 `error: jobs may not be 0`，exit 101）⇒
+    # `Jobs <= 0` 一律解释为「**不传** `-j`」＝ 用满核（cargo 的默认行为）。
+    # CI 传 `-Jobs 0` 就是走这条路径（2026-12-25 第 36 轮首次暴露，见审计 §7.37.12）。
+    $jobArgs = @()
+    if ($Jobs -gt 0) { $jobArgs = @('-j', "$Jobs") }
+
     if (-not $AggregateOnly) {
         # ---- 0. 先构建 uai-cli ----
         # UC-01 / UC-05 / UC-09 走**产品 CLI** 路径（`rig` / `correct` /
@@ -104,14 +111,14 @@ try {
         # ⇒ 必须显式构建，否则用例找不到二进制。
         Write-Host ''
         Write-Host '===== BUILD uai-cli ====='
-        & $Cargo build -p uai-cli -j $Jobs
+        & $Cargo build -p uai-cli @jobArgs
         if ($LASTEXITCODE -ne 0) {
             Write-Host "构建 uai-cli 失败 (exit=$LASTEXITCODE)" -ForegroundColor Red
             exit $LASTEXITCODE
         }
 
         # ---- 1. 执行业务场景 ----
-        $cargoArgs = @('test', '-p', 'uai-tests', '--test', 'st_business_scenarios', '-j', "$Jobs", '--', '--nocapture', '--test-threads=1')
+        $cargoArgs = @('test', '-p', 'uai-tests', '--test', 'st_business_scenarios') + $jobArgs + @('--', '--nocapture', '--test-threads=1')
         Write-Host ''
         Write-Host '===== ST BUSINESS SCENARIOS (UC-01~09) ====='
         $sw = [System.Diagnostics.Stopwatch]::StartNew()

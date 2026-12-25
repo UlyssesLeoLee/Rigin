@@ -5061,9 +5061,62 @@ st_acceptance 8 ／ st_business_scenarios 7 ＝ **430** ＋ doc-test **1** ＝ *
   （**B-43**，经 owner 裁定维持现状），**license 不碰**；`release.yml` 也只做 `cargo publish --dry-run`；
 - 本地动作（升版 / CHANGELOG / 合并 / tag）**全部可回退**。
 
-#### 7.37.10 合并到 `dev` / `main` ＋ 本地 tag ＋ push ＋ 远端复核
+#### 7.37.10 合并到 `dev` / `main` ＋ 本地 tag ＋ push ＋ 远端复核（**v0.3.7**）
 
-（本节在合并 / tag / push 后补记。）
+**合并（本地）**：
+
+| 项 | 值 |
+|---|---|
+| lane 分支 / worktree | `agent/quality-r13` ／ `D:\rigin-wt\r13` |
+| lane 提交 | `65e6c0d`（feat）→ `5f5d04f`（chore 升版）→ `a2af022`（docs）→ `1f3eb2a`（docs 门禁取证） |
+| 合并到 `dev` | `git -C D:\rigin-wt\dev merge --ff-only agent/quality-r13` ⇒ **Fast-forward** `1f37c23..1f3eb2a`（17 files，+2510 / −28） |
+| 合并到 `main` | `git -C D:\Rigin merge --ff-only dev` ⇒ **Fast-forward** `1f37c23..1f3eb2a` |
+| 合并后 HEAD | `1f3eb2a75d39d1aaddb8ccd509341b39d3145a4e`（main = dev = lane） |
+
+**本地 annotated tag**：
+
+| 项 | 值 |
+|---|---|
+| tag | `v0.3.7`（annotated） |
+| tag 对象 | `f2abc28a92f39181fdd05c51d66b3ea8ef32d2cb` |
+| 指向的提交 | `1f3eb2a75d39d1aaddb8ccd509341b39d3145a4e` |
+
+**push（已获用户明确放行）**：
+
+| 项 | 实录 |
+|---|---|
+| `git push origin main` | `98b5be9..1f3eb2a  main -> main`（**快进**，无历史改写） |
+| `git push origin v0.3.7` | `* [new tag]  v0.3.7 -> v0.3.7` |
+
+**远端复核（push 后的 `git ls-remote` 实录）**：
+
+```
+d408d7975321a36bb018b4bc83f7f8e9311b03c2	refs/heads/dev
+1f3eb2a75d39d1aaddb8ccd509341b39d3145a4e	refs/heads/main
+f2abc28a92f39181fdd05c51d66b3ea8ef32d2cb	refs/tags/v0.3.7
+1f3eb2a75d39d1aaddb8ccd509341b39d3145a4e	refs/tags/v0.3.7^{}
+```
+
+本地 vs 远端：`git rev-list --left-right --count origin/main...main` ⇒ **0 / 0**（完全同步）。
+
+**推前基线**：`refs/heads/main` = `98b5be9`（＝「§7.24.5 追记 0.2.0 发布执行结果」）、
+`refs/heads/dev` = `d408d79`、远端 tag **仅** `v0.2.0`；
+`git merge-base --is-ancestor origin/main main` ⇒ **exit 0**（快进）⇒
+本次 push 是**首次**把 v0.3.0 ~ v0.3.7 累积的提交推到远端。
+⚠️ **`origin/dev` 未推送**（仍为 `d408d79`）—— 本次授权范围是「**main ＋ 新版本 tag**」，
+`dev` 不在授权范围内 ⇒ **不推**，如实登记。
+
+**远端 workflow 实录（`gh run`）**：
+
+| run | workflow | 结论 | 说明 |
+|---|---|---|---|
+| `51850433096` | **CI**（`main` push） | **failure** | **8 / 9** job 绿（Docs drift ／ Build ／ Test ／ Fixture drift ／ MSRV ／ Docs ／ Lint ／ Windows build+test）；**`system-test` job 红** ⇒ 根因见 **§7.37.12**（潜伏 5 轮的 `-j 0` 缺陷） |
+| `51850435292` | **Release**（`v0.3.7` push） | **success** | **5 / 5** job 绿：`Verify (fmt+clippy+test)` ／ `cargo publish --dry-run` ／ Linux ／ Windows ／ macOS 三平台构建 ⇒ **GitHub Release 产物已生成** |
+
+⚠️ **不发布 crates.io**：根 `LICENSE`（AGPL-3.0）与 `Cargo.toml` 的 `MIT OR Apache-2.0`
+仍不一致（**B-43**，经 owner 裁定维持现状）⇒ **license 不碰**；
+`release.yml` 只做 `cargo publish --dry-run`（本次**已通过**）。
+
 
 #### 7.37.11 第二个自纠项：上一轮行尾归一脚本引入的**游离 CR** ＋ 缺失的端口 trait import
 
@@ -5104,3 +5157,86 @@ st_acceptance 8 ／ st_business_scenarios 7 ＝ **430** ＋ doc-test **1** ＝ *
 
 **登记**：两处均为**本轮自己引入**的缺陷 ⇒ 如实登记于此，**不重写历史**；
 亦再次印证 `AGENTS.md` §2 的纪律：**行尾归一只认「字节级复核」，不信脚本自述**。
+
+#### 7.37.12 第三个自纠项：CI `system-test` job 的**潜伏缺陷**（cargo 拒绝 `-j 0`）与 v0.3.7 的 CI 红灯
+
+**触发**：2026-12-25 `v0.3.7` 推送后，CI run `51850433096` 的
+**`system-test` job 红灯**（其余 **8** 个 job 全绿）。日志实录：
+
+```
+2026-12-25T21:27:13.1908671Z error: jobs may not be 0
+2026-12-25T21:27:13.2218829Z ##[error]Process completed with exit code 101.
+```
+
+**根因**：CI 的 `system-test` job 向执行器传 **`-Jobs 0`**（＝ 用满核），
+而三个执行器脚本把该值**原样**交给 cargo 的 `-j`：
+
+```powershell
+& $Cargo build -p uai-cli -j $Jobs            # run_st_acceptance.ps1 / run_st_uc_scenarios.ps1
+$cargoArgs = @(..., '-j', "$Jobs", ...)        # 三个脚本的 cargo test 调用
+```
+
+⇒ `cargo build -j 0` ⇒ cargo **拒绝**（`error: jobs may not be 0`，exit **101**）
+⇒ job 的**第一步**（`run_st_acceptance.ps1`）即失败 ⇒ 三套执行器与 3 个 artifact **全无产出**。
+
+**潜伏期取证**（`git log -S`）：
+
+| 提交 | 日期 | 引入内容 |
+|---|---|---|
+| `1836ae4` | 2026-12-23（第 31 轮） | CI 的 `system-test` job（带 `-Jobs 0`）＋ `run_st_acceptance.ps1` 的 `-j $Jobs` ⇒ **缺陷在此出生** |
+| `540e274` | 2026-12-25（第 35 轮） | `run_st_uc_scenarios.ps1` 沿用同一写法（第 **2** 处） |
+| `65e6c0d` | 2026-12-25（第 36 轮） | `run_exit_criteria.ps1` **继承**同一写法（第 **3** 处，本轮引入） |
+
+之所以潜伏 **5 轮**才暴露：`system-test` job 是 **2026-12-23** 才进 CI 的，
+而**最后一次被推送的 tag 是 `v0.2.0`（2026-12-21）** ⇒ v0.3.0 ~ v0.3.6 **从未 push**
+⇒ CI **从未执行过** `-Jobs 0` 这条路径 ⇒ 本轮 push `v0.3.7` 才**首次**触发。
+（可对照：v0.2.0 的 CI run `50725276583` 的 job 列表里**没有** `system-test` job。）
+
+**处置（**同轮自纠**）**：三个脚本统一改为「`Jobs <= 0` ⇒ **不传** `-j`」
+（cargo 的默认即用满核）：
+
+```powershell
+$jobArgs = @()
+if ($Jobs -gt 0) { $jobArgs = @('-j', "$Jobs") }
+```
+
+**实测**：① `cargo build -p uai-cli -j 0` ⇒ **仍复现** `jobs may not be 0`（exit 101，缺陷复现证据）；
+② 修复后三个执行器以 **CI 实际使用的 `-Jobs 0`** 本地跑通（§7.37.13）。
+
+**登记**：本缺陷**出生于本仓第 31 轮**（`1836ae4`），本轮**继承并修复**；
+`v0.3.7` 的 CI 红灯**如实保留在远端**（**不删除 run、不改写历史**），
+修复随 **v0.3.8** 发布。已登记 BACKLOG **B-71**（**已关闭**）。
+⚠️ **教训**：`system-test` 这类「本地跑通、CI 才走」的路径，
+必须在**发布前**用 **CI 的确切参数**（`-Jobs 0`）在本地**复跑一次** ——
+本地一直用 `-Jobs 1`，因此**从未覆盖**这条路径。
+
+#### 7.37.13 第四个自纠项：矩阵 §17.1.2 的变异统计与台账**脱钩**（B-72）
+
+**症状**：第 35 轮的台账（v10.18 行）声称「M-OBS-1 ⇒ §17.1.2 的变异统计**新增 1 条**
+＝ 累计 **53** 条 ＝ 有牙齿 49 ／ 空转 4」，但矩阵 `docs/02-basic-design/UAI-Basic-Design.md`
+§17.1.2 的**实际**内容只到**第八組**、合计仍写「累計 **52** 条 ＝ 有牙齿 48 ／ 空転 4」
+⇒ 台账声称已同步、**矩阵实际未同步**。
+
+**判定（先分清「变异是否成立」与「同步是否到位」）**：
+
+| 项 | 结论 | 依据 |
+|---|---|---|
+| M-OBS-1 变异本身 | **成立** | 审计 §7.36：修复前 **1 RED**（`cli_json` helper **直接**解析 stdout ⇒ JSON 解析失败）、修复后 **7 / 7** 通过 |
+| 矩阵第九組 | **缺失** | §17.1.2 逐組核对：只到第一/二組 … 第八組，无第九組 |
+| 合计行 | **陈旧** | 「累計 52 条 ＝ 有牙齿 48 ／ 空転 4」 |
+
+⇒ 属本仓**反复出现的**「汇总与明细脱钩」失败模式（R7-02 的同型）——
+**台账侧是对的、矩阵侧漏了** ⇒ 修矩阵，**不改**台账口径。
+
+**处置**：
+
+1. §17.1.2 **补入第九組**（3 行：方法 / 結果 / 注意点），内容取自审计 §7.36 的 M-OBS-1 实证；
+2. 合计行更正为「… ＋ 第八組 3（3／0）＋ 第九組 1（1／0）＝ **累計 53 条 ＝ 有牙齿 49 ／ 空転 4**」；
+3. 拆分产物 `docs/02-basic-design/17-traceability-matrix.md` 由 `scripts/split_docs.ps1`
+   **幂等重生成**（拆分产物**不可手工编辑**）；`-Check` ⇒ **0 漂移 / exit 0**。
+
+**登记**：BACKLOG **B-72**（**已关闭**）。
+
+⚠️ **教训**：「台账已声称同步」**不等于**「文档已同步」——
+第 35 轮在**台账**里记了 53 条就收工，**没有回头改矩阵** ⇒ 本轮由
+「**逐格核对合计与逐組行**」发现。**合计数字必须由逐組行推导，不得独立书写。**
