@@ -57,9 +57,20 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --all-features --no-fail-fast
       - run: cargo test --doc
+      # `UAI-POC-EXIT-007` 的「验证方式」= **CI 测试报告** ⇒ 本 job 必须给出
+      # 「Geometry / Topology 模块**独立于 Decomposition** 单独运行单元测试」的报告。
+      # 过滤器用 **模块名**（libtest 对测试全路径做子串匹配）：
+      #   `topology` ⇒ `topology::tests::*`（拓扑图 ＋ 几何特征）＋ `topology_features::tests::*`
+      #   `evidence::` ⇒ `evidence::tests::*`（Geometry 证据聚合）
+      # 刻意**不**跑 `mesh::` —— mesh 解析属 MOD-001 Ingestion，不在 EXIT-007 的范围内。
+      # 本地等价物 = `scripts/run_ci_gates.ps1` 的**第 7、8 道门禁**。
+      - name: EXIT-007 module isolation (Geometry/Topology unit tests)
+        run: |
+          cargo test -p uai-core --lib topology
+          cargo test -p uai-core --lib evidence::
 
   system-test:
-    name: ST (system acceptance AC-01~08 + business scenarios UC-01~09)
+    name: ST (system acceptance AC-01~08 + business scenarios UC-01~09 + exit criteria EXIT-001~008)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -100,6 +111,19 @@ jobs:
         with:
           name: st-uc-report
           path: reports/st-uc/
+          if-no-files-found: error
+      # `UAI-POC-EXIT-001~008`（`docs/04-poc-plan/05-exit-criteria.md`）是**第三套**
+      # 独立集合 ⇒ **第三个目录、第三个 KPI**（`exit_criteria_pass_rate` ＋
+      # `exit_criteria_closure_rate`），与 `acceptance_pass_rate` / `scenario_pass_rate`
+      # **互不污染**。执行器 `scripts/run_exit_criteria.ps1` 走**进程内**路径
+      # （不调产品 CLI）⇒ **无需**预先 `cargo build -p uai-cli`。
+      # 准则不通过时**仍写出报告分片**（携带失败清单）⇒ 取证不丢。
+      - name: PoC exit criteria (EXIT-001~008)
+        run: pwsh -File scripts/run_exit_criteria.ps1 -RepoRoot . -TargetDir "${{ github.workspace }}/target" -Jobs 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exit-report
+          path: reports/exit/
           if-no-files-found: error
 
   docs:

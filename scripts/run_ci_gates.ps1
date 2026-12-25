@@ -21,6 +21,17 @@
 #   4 doc      -> cargo test --doc                              （CI job: test 的第 2 步）
 #   5 release  -> cargo build --release --workspace             （CI job: build）
 #   6 doc-build-> cargo doc --no-deps --workspace               （CI job: docs）
+#   7 topology -> cargo test -p uai-core --lib topology         （CI job: test 的第 3 步）
+#   8 evidence -> cargo test -p uai-core --lib evidence::       （CI job: test 的第 3 步）
+#
+# 第 7、8 道是 2026-12-25 第 36 轮补入的: `UAI-POC-EXIT-007` 的「验证方式」=
+# **CI 测试报告** —— 该准则要求「Geometry / Topology 模块可**独立于 Decomposition**
+# 单独运行单元测试」⇒ 若 CI 只跑全量 `cargo test --all-features`，报告里
+# **看不出**这两个模块被单独跑过 ⇒ 门禁形同虚设。
+# 过滤器用**模块名**（libtest 对测试全路径做大小写敏感的子串匹配）:
+#   `topology`  ⇒ `topology::tests::*`（拓扑图 ＋ 几何特征）＋ `topology_features::tests::*`
+#   `evidence::` ⇒ `evidence::tests::*`（Geometry 证据聚合）
+# 刻意**不**跑 `mesh::` —— mesh 解析属 MOD-001 Ingestion，不在 EXIT-007 的范围内。
 #
 # 第 6 道是 2026-12-20 第 25 轮补入的: 此前脚本只跑 `cargo test --doc`,
 # **不覆盖** CI `docs` job 的 `cargo doc --no-deps --workspace` ——
@@ -141,7 +152,9 @@ try {
         @{ Name = '3 test';    Args = @('test', '--all-features', '--no-fail-fast', '-j', '1') },
         @{ Name = '4 doc';     Args = @('test', '--doc', '-j', '1') },
         @{ Name = '5 release'; Args = @('build', '--release', '--workspace', '-j', '1') },
-        @{ Name = '6 doc-build'; Args = @('doc', '--no-deps', '--workspace', '-j', '1') }
+        @{ Name = '6 doc-build'; Args = @('doc', '--no-deps', '--workspace', '-j', '1') },
+        @{ Name = '7 topology'; Args = @('test', '-p', 'uai-core', '--lib', 'topology', '-j', '1') },
+        @{ Name = '8 evidence'; Args = @('test', '-p', 'uai-core', '--lib', 'evidence::', '-j', '1') }
     )
 
     $results = @()
