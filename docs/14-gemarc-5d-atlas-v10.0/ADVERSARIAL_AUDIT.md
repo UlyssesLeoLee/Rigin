@@ -5483,6 +5483,62 @@ CI 传 `-RepoRoot .` ⇒ 报告目录环境变量 `UAI_EXIT_REPORT_DIR` ＝ **�
 ⚠️ 本組の RED は **Rust アサーションではなく実行器スクリプト**（集約段階）で観測 ⇒
 他組と**観測点が異なる**（第十組の注意点 ① に明記）。
 
+#### 7.37.18 升版 0.3.9 的门禁验证（**干净工作树**，HEAD = `15216de`）
+
+**基线**：lane `agent/quality-r13` ／ `D:\rigin-wt\r13`；HEAD = `15216de`
+（`dc42317` 修复 ＋ `82d8d06` 升版 ＋ `15216de` 文档）；`dirty_entries=0`；
+rustc 1.98.0 (88d9e12ae 2026-08-18)；`CARGO_TARGET_DIR` = `E:\DevCache\cargo\target-rigin-q6`；
+`RUSTFLAGS = -D warnings`；本机同时有其他项目的 cargo 并发编译 ⇒ **全程 `-j 1`**。
+
+**8 道门禁**（`scripts/run_ci_gates.ps1`，日志 `E:\DevCache\logs\r36-gates7`）：
+
+| # | 门禁 | Exit | 秒 | 对应 CI job |
+|---|---|---|---|---|
+| 1 | fmt | 0 | 6.2 | `lint` |
+| 2 | clippy | 0 | 202.3 | `lint` |
+| 3 | test | 0 | 840.8 | `test` |
+| 4 | doc | 0 | 14.4 | `test`（第 2 步） |
+| 5 | release | 0 | 76.6 | `build` |
+| 6 | doc-build | 0 | 21.6 | `docs` |
+| 7 | topology | 0 | 34.6 | `test`（第 3 步，EXIT-007 隔离） |
+| 8 | evidence | 0 | 0.7 | `test`（第 3 步，EXIT-007 隔离） |
+
+⇒ **ALL GATES PASSED: 8 / 8**。测试规模 **431** 条 **0 failed / 0 ignored**；
+第 7 道命中 **30** 条（另 **251** 条过滤）、第 8 道命中 **4** 条（另 **277** 条过滤）。
+⚠️ 第 3 道 **840.8 s** 仍是本机最慢的一道（`uai-tests` 的 codegen 与其他项目抢 CPU）——
+**环境级**耗时，非代码失败。
+
+**三套执行器 —— 以 CI 的确切参数形态复跑**（`-RepoRoot .`（**相对**）＋ `-Jobs 0`）：
+
+| 执行器 | Exit | 秒 | KPI | 分片落点（绝对路径 ＋ 新写时间戳） |
+|---|---|---|---|---|
+| `run_st_acceptance.ps1`（AC-01~08） | 0 | 75.7 | `acceptance_pass_rate` = **0.625** | `reports/st`（**10** 份，15:02:37） |
+| `run_st_uc_scenarios.ps1`（UC-01~09） | 0 | 43.8 | `scenario_pass_rate` = **0.5714** | `reports/st-uc`（**8** 份，15:03:22） |
+| `run_exit_criteria.ps1`（EXIT-001~008） | 0 | 49.5 | `exit_criteria_pass_rate` = **0.5** ＋ `exit_criteria_closure_rate` = **0.5** | `reports/exit`（**8** 份 ＋ 2 份聚合产物，15:04:12） |
+
+⚠️ **本次的 `REPORT_DIR` 全部是**绝对**路径**（如 `D:\rigin-wt\r13\reports\exit`）
+⇒ 脚本的 `$RepoRoot` 绝对化**生效**；且**分片时间戳全是本轮新写** ⇒ 不是旧分片。
+
+**Rust 侧的路径解释（独立验证）**：以**相对** `UAI_EXIT_REPORT_DIR=reports/exit` **覆盖**复跑
+⇒ `REPORT_DIR=reports/exit`（相对）⇒ 仍 **exit 0**、`0.5 / 0.5`，分片落在**仓库根**
+（**9** 份，15:04:47）⇒ **相对路径按仓库根解释**生效。
+
+**误落点检查**：`uai-tests/reports/exit` 的 **8** 份全部是**变异验证时**留下的旧文件
+（14:35:26）⇒ 本轮**零新增**；`uai-tests/reports/st` 与 `st-uc` **不存在**
+⇒ 修复后**不再**产生误落点。
+
+**打包与冒烟**：`cargo package --workspace --offline --no-verify` ⇒ **exit 0**
+（yanked 告警 ＝ 已登记的 **B-59**：4 个第三方包）⇒ **未发布到 crates.io**（**B-43**）。
+release 产物冒烟：`uai-cli --version` ⇒ **`uai-cli 0.3.9`**（exit 0，**3 038 208** B）。
+
+**漂移门禁与台账**：三项漂移门禁 **0 漂移 / exit 0**（`split_docs.ps1 -Check` ／
+`generate_index.ps1 -Check` ／ `gen_edge_case_fixtures.ps1 -Check`）；
+BACKLOG **BILLING_OK**（**73** 件 ／ 待决策 **36** ／ 部分关闭 **8** ／ 已关闭 **21**）。
+
+**升版取证**：`cargo update --workspace --offline --verbose` ⇒ **Locking 4 packages** ＋
+**53** 个第三方依赖**全部 `Unchanged`**；`git diff --numstat -- Cargo.lock` ⇒ **`4  4`**
+⇒ diff **恰为 4 行** ⇒ **零新增 / 零移除 / 零降级**。
+
 #### 7.37.19 合并到 `dev` / `main` ＋ 本地 tag `v0.3.9` ＋ push ＋ 远端复核
 
 （本节在合并 / tag / push 后补记。）
