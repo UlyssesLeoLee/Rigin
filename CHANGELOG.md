@@ -20,7 +20,7 @@
 > （**B-43**，经 owner 裁定维持现状）。
 > `Cargo.lock` **仅 4 个成员条目** `version` 联动（实测 `cargo update --workspace --offline
 > --verbose` ⇒ **53 个第三方依赖全部 `Unchanged`**，零新增 / 零移除 / 零降级）。
-> **本版本无 Rust 代码变更** —— 产物为 4 份文档（审计 / BACKLOG / 来源台账 / `AGENTS.md`）。
+> **本版本无 Rust 代码变更** —— 产物为 5 份文档（审计 / BACKLOG / 来源台账 / `AGENTS.md` / 根 `README.md`）。
 > **未 `push`** —— `push origin main` / `push origin v0.3.5` 等用户明确放行（见审计 §7.35.9）。
 
 ### 文档

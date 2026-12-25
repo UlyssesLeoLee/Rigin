@@ -4590,3 +4590,92 @@ git -C D:\Rigin push origin v0.3.4
 | 5 个 `.py` 的移植 | **本轮零**（取证后再定） | **B-61** |
 | crates.io 发布 | **仍被 B-43 阻塞**（license 不碰） | **B-43** |
 | `push origin main` / `push origin v0.3.5` | **未执行**（等用户明确放行） | §7.35.9 |
+
+#### 7.35.9 门禁取证 ＋ 0.3.5 发布（本地；`push` 与 crates.io 发布**均未执行**）
+
+**§7.35.9.1 CI 门禁 —— 第 1 轮**（HEAD `7ae1c42`，脚本自报 `dirty_entries=0`，版本 **0.3.5**）
+
+执行方式：`pwsh -File scripts/run_ci_gates.ps1 -RepoRoot D:\rigin-wt\r11
+-TargetDir E:\DevCache\cargo\target-rigin-q5 -Cargo E:\DevCache\cargo\bin\cargo.exe
+-LogDir E:\DevCache\logs\r34-gates`（`RUSTFLAGS=-D warnings`、`RUSTDOCFLAGS=-D warnings`、
+`rustc 1.98.0 (88d9e12ae 2026-08-18)`）。
+
+| # | 门禁 | exit | 秒 |
+|---|---|---|---|
+| 1 | fmt | **0** | 1.4 |
+| 2 | clippy | **0** | 47.0 |
+| 3 | test | **0** | 263.8 |
+| 4 | doc | **0** | 2.7 |
+| 5 | release | **0** | 83.8 |
+| 6 | doc-build | **0** | 26.7 |
+
+⇒ **ALL GATES PASSED: 6 / 6**（`GATES_EXIT=0`）。
+
+**测试明细**：逐二进制 **13** 个 `test result:` 行 ⇒ **416 passed / 0 failed / 0 ignored**
+（与既有口径「测试 **416** 条」**一致**）；其中 `st_acceptance` **8 passed / 0 failed**（**40.25 s**），
+doc-test **1 passed / 0 failed**（`uai-core\src\numeric.rs - numeric::saturating_floor_to_i64`）。
+
+**ST 验收执行器**：`pwsh -File scripts/run_st_acceptance.ps1 -RepoRoot D:\rigin-wt\r11
+-TargetDir E:\DevCache\cargo\target-rigin-q5 -Cargo E:\DevCache\cargo\bin\cargo.exe -Jobs 1`
+⇒ **exit 0**；8 场景 **8 passed / 0 failed**（**89.22 s**）；
+聚合：`scenarios: 8 / pass: 5 / partial: 3 / fail: 0` ／ `acceptance_pass_rate` = **0.625** ／
+`latency_ms: p50=13734.05  p95=39431.24  p99=39431.24`；
+产物 `reports/st/st-report.{json,md}`（`reports/` 按 `G5D10-GOV-001` §5 **不入库**）。
+⇒ 与第 32 / 33 轮的 `0.625`（5 pass / 3 partial / 0 fail）**同档**，**无回归**。
+
+**release 二进制冒烟**（`target/release/uai-cli.exe`，**v0.3.5**）：`uai-cli --version` ⇒ `uai-cli 0.3.5`；
+`uai-cli --help` 中出现 `corrections`；`uai-cli corrections --store <空目录> --json` ⇒
+`{"status":"success","data":{"total":0,"store_total":0,"records":[]},"error":null}`，**exit 0**。
+
+**§7.35.9.2 版本升版**（提交 `7ae1c42`）：0.3.4 → **0.3.5** —— 根 `Cargo.toml` 的 `[workspace.package] version`
+＋ **4 处**成员间 path 依赖的 `version` 字面量
+（`uai-cli`→`uai-core` ／ `uai-mock-providers`→`uai-core` ／
+`uai-tests`→`uai-core` ／ `uai-tests`→`uai-mock-providers`）
+＋ `uai-cli/Cargo.toml` 里与根对齐的注释行。
+**`Cargo.lock` 仅 4 个成员条目联动**：实测 `cargo update --workspace --offline --verbose`
+⇒ `Locking 4 packages` ＋ **53 个第三方依赖全部 `Unchanged`**（零新增 / 零移除 / 零降级）；
+`Cargo.lock` diff ＝ **4 insertions / 4 deletions**。
+
+**§7.35.9.3 打包校验**：`cargo package --workspace --offline --no-verify` ⇒ **exit 0**
+（4 个 crate 全部 **v0.3.5**：uai-core **34** files / uai-cli **7** files /
+uai-mock-providers **11** files / uai-tests **10** files）；仍有 **4 条 yanked warning**
+（`pin-project-lite v0.2.17` / `serde v1.0.229` / `serde_core v1.0.229` / `serde_derive v1.0.229`）
+⇒ **B-59 依然成立**（升级须改 `Cargo.lock` ⇒ 须显式授权，`AGENTS.md` §3 约束 3）。
+
+**§7.35.9.4 文档与台账门禁**（本轮特有）：
+
+| 检查 | 方法 | 实测结果 |
+|---|---|---|
+| 拆分产物漂移 | `pwsh -File scripts/split_docs.ps1 -Check` | **0 漂移 / exit 0** |
+| 目录索引漂移 | `pwsh -File scripts/generate_index.ps1 -Check` | **0 漂移 / exit 0** |
+| 夹具漂移 | `pwsh -File scripts/gen_edge_case_fixtures.ps1 -Check` | **0 漂移 / exit 0** |
+| 台账汇总逐格对齐 | 自写校验脚本（逐条状态列 → 重算各桶 → 与汇总表比对） | **BILLING_OK**（10 桶逐格一致、合计 **64**、已关闭 **17**） |
+| **影子文件核查** | 列举 `docs/` 顶层 `.md` | **无**（仓内干净 ⇒ **B-64 的隐患尚未发生**） |
+
+**§7.35.9.5 本版本无 Rust 代码变更**（测试仍 **416** 条、CLI 仍 **10** 个子命令）
+⇒ §17.1.2 的变异统计不变（**52 条 ＝ 有牙齿 48 ／ 空转 4**）。
+本轮产物为 **5** 份文档（审计 / BACKLOG / 来源台账 / `AGENTS.md` / 根 `README.md`）。
+
+**§7.35.9.6 授权边界（与第 29~33 轮同一口径）**：
+- `push origin main` / `push origin v0.3.5` **未执行** —— 等用户明确放行
+  （问卷自动选中 **≠** 用户确认）；
+- crates.io **不发布** —— 根 `LICENSE`（AGPL-3.0）与 `Cargo.toml` 的 `MIT OR Apache-2.0`
+  仍不一致（**B-43**，经 owner 裁定维持现状），**license 不碰**；
+- 本地动作（升版 / CHANGELOG / 合并 / tag）**全部可回退**。
+
+#### 7.35.10 合并到 `dev` / `main` ＋ 本地 tag ＋ 远端复核
+
+**执行方式（本地，不 push）**：
+```powershell
+git -C D:\rigin-wt\dev merge --ff-only agent/quality-r11
+git -C D:\Rigin merge --ff-only dev
+git -C D:\Rigin tag -a v0.3.5 -F <msgfile>
+```
+（合并与远端复核的**实测结果**在合并后由**追记提交**补入。）
+
+**放行后要做的 2 步**（**待用户明确指示**才执行）：
+
+```powershell
+git -C D:\Rigin push origin main
+git -C D:\Rigin push origin v0.3.5
+```
