@@ -4679,3 +4679,20 @@ git -C D:\Rigin tag -a v0.3.5 -F <msgfile>
 git -C D:\Rigin push origin main
 git -C D:\Rigin push origin v0.3.5
 ```
+
+**合并与远端复核（实测）**：
+
+| 项 | 值 |
+|---|---|
+| `main` | `8ab0758`（第 34 轮 **5** 个提交：`727b6ff` / `7ae1c42` / `42f75d7` / `8ab0758`） |
+| `dev` | `8ab0758`（与 `main` **同一提交**） |
+| lane `agent/quality-r11` | `8ab0758`（与 `dev` / `main` **同一提交**） |
+| 本地 tag | `v0.3.5`（annotated；tag 对象 `edabade` → 提交 `8ab0758`） |
+| 本地 tag 清单 | `v0.2.0` / `v0.3.0` / `v0.3.1` / `v0.3.2` / `v0.3.3` / `v0.3.4` / `v0.3.5`（**均未 push**） |
+| 远端 refs | `origin/main` = `98b5be9`、`origin/dev` = `d408d79`；远端 tag 仅 `v0.2.0` ⇒ **远端未受影响** |
+| 本地领先 | `main` 领先 `origin/main` **54** 个提交（**落后 0**）；`dev` 领先 `origin/dev` **120** 个提交（**落后 0**） |
+| `main` 上的版本 | `git show HEAD:Cargo.toml` ⇒ `version = "0.3.5"` ✓ |
+| 工作树 | lane / `dev` **干净**；`main` 仅 `?? docs/14-gemarc-5d-atlas-v10.0/models/`（生成物，按 **B-41** **不入库**） |
+
+**说明**：本节所在的**追记提交**在合并与 tag **之后**产生 ⇒ 最终 `main` / `dev` 相对 tag `v0.3.5`
+（指向 `8ab0758`）**领先 1 个提交**（与第 30 / 31 / 32 / 33 轮同一形态）。
