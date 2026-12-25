@@ -4887,3 +4887,127 @@ crates.io 发布仍**双重受阻**）。
 **说明**：本节所在的**追记提交**在合并与 tag **之后**产生 ⇒ 最终 `main` / `dev` 相对 tag `v0.3.6`
 （指向 `031bc01`）**领先 1 个提交**（与第 30 / 31 / 32 / 33 / 34 轮同一形态）。
 
+
+### 7.37 第 36 轮（2026-12-25）：`UAI-POC-EXIT-001~008` 退出准则的可执行化 ＋ CI 的 EXIT-007 模块隔离门禁
+
+#### 7.37.1 本轮口径与范围
+
+- **主题**：把 **L1 最高层验收口径**（`UAI-POC-EXIT-001~008`）从**文档表格**变成**可执行门禁**。
+- **历史状态**（第 24~26 轮已取证，审计 §7.25.2 / §7.26 / §7.27 / §7.28）：8 条准则**逐条**被判定过，
+  但断言**分散**在 `uai-tests/tests/pipeline_integration.rs` / `st_business_scenarios.rs` /
+  `exit_002_counterexample.rs` / `provider_swap.rs` / `mock_contract.rs` 与 `uai-core` 的内联单测里
+  ⇒ **没有单一执行器、没有报告、没有 KPI、CI 里也没有对应 job** ⇒ 「准则是否闭合」只能靠**人读文档**。
+- **本轮不做**：新增外部依赖（**0**）、改 `Cargo.lock`（除升版时 4 个成员条目联动）、
+  改 license（**B-43** 不碰）、改 `Cargo.toml` 的依赖集合。
+- **判定口径（三态 ＋ 两个 KPI）**：
+  | 判定 | 含义 |
+  |---|---|
+  | `pass` | 该准则的**机器可判定期望全部成立**，且无人工/评审残留 |
+  | `partial` | 机器可判定期望成立，但含**人工/评审残留**（`manual_residue` 非空）⇒ 未闭合 |
+  | `fail` | 机器可判定期望**不成立** |
+  - `exit_criteria_pass_rate` = `pass` / 8（**partial 不计入** —— 未闭合就是未闭合）；
+  - `exit_criteria_closure_rate` = （`pass` **且** 无 `manual_residue`）/ 8 —— **全闭合**率。
+
+#### 7.37.2 取证：8 条准则的可判定性（**字段级**依据）
+
+本轮用 **4 个只读取证子代理**（各负责 2 条准则；**只跑 `git show` / `git grep`，未运行 cargo**）
+逐条给出「既有可执行覆盖 / 本轮可补的增量 / 不可判定部分」，要点：
+
+| 准则 | 既有覆盖（HEAD `1f37c23`） | 本轮补的**增量** | 不可判定部分 |
+|---|---|---|---|
+| `EXIT-001` | `pipeline_integration.rs:302` 扫全部 `.obj`（但 `found >= 18` 且「非空」由 `normal` 场景的**固定预置 DSL** 保证 ⇒ **与资产无关**）；7 份 `.dsl` 资产**无 E2E 覆盖** | 资产数**钉 `== 19`** ＋ **规则驱动路径**的结果**随资产而变**（可判定「资产敏感性」）＋ 7 份 `.dsl` 的编译结局 | 「含未知类别」（代码无「类别」概念、`FIX-003` 不在仓内 ⇒ **B-53**）；「不挂起」（无看门狗 ⇒ **B-70**） |
+| `EXIT-002` | `exit_002_counterexample.rs` **3 条** ＋ `st_acceptance.rs` 的 `AC-02` | **三级**置信度（关节/假设/管线）同时分离；`fixtures.toml` 登记与实物**一致**（该 manifest 此前**无任何代码读取**） | 「人工复核」无留痕 |
+| `EXIT-003` | `pipeline_integration.rs:391` 已覆盖**超时**半边（含 API 输出面 ＋ 「真阻塞」防伪断言） | **非超时失败**半边（产品 Mock 的 `LlmMode` 只能产出 `Timeout` ⇒ 须端口级替身）＋ 阶段 7 标 `Degraded` | —— |
+| `EXIT-004` | `pipeline_integration.rs:509`（纯 Mock 对照，**无 `rank` 断言**）＋ `st_business_scenarios.rs:629`（端口替身 ⇒ 有 `rank`） | 「**相应**降低」的**比例性**语义（既有只用 `physics_score = 0.0` ⇒ 全折扣）；**数组顺序**与 `rank` **同时**后移；纯 Mock 的「候选级不可区分」负向守卫 | ——（Mock 契约缺 per-candidate 维度已登记 **B-46**） |
+| `EXIT-005` | `rig_compiler.rs` 与 `pipeline.rs` 的单测（**域层**） | 两条编译链**都**判（`DslError` 6001/6002 ＋ `rig_compiler::CompileError` 三字段 ＋ 6010）＋ 正例对照组（防恒真） | ——（`CompileError` 未接入管线 ⇒ **B-69**） |
+| `EXIT-006` | `pipeline.rs:1303`（域层）＋ `uai-cli/tests/api_cli_integration.rs:804`（CLI 路径） | **进程内** `RunStore` 路径（落盘 → 重开 → 查询不丢轨迹）＋ 未参与阶段标 `Skipped` 的断言 | 「人工检查一次真实运行输出」无入库留痕；刻度非墙钟时间、失败 run 无轨迹 ⇒ **B-67** |
+| `EXIT-007` | `topology.rs` / `topology_features.rs` / `evidence.rs` 的内联单测（**不入任何外部报告**） | **源级**依赖方向守卫（源文件经 `include_str!` **编译期内嵌** ⇒ 门禁不会失效）＋ API 级独立可跑 ＋ **CI 隔离步骤**（此前 CI 只跑全量，报告里**看不出**这两模块被单独跑过） | ——（需求 §15 的「独立于 Topology」是**另一条**约束且当前不满足 ⇒ **B-68**） |
+| `EXIT-008` | `mock_contract.rs`（**8** 条）＋ `provider_swap.rs`（**8** 条，含核心不变性） | **源级**分层守卫（域层零具体 Mock 类型引用、Mock 零占位实现）＋ 装配级断言（配置档是唯一切换面、4 端口可达、错端口不可达、未注册标识报错） | 「架构评审」是人工章节；真实 Provider（**B-44**）与 CLI 入口（**B-45**） |
+
+#### 7.37.3 落地产物
+
+| 产物 | 位置 | 要点 |
+|---|---|---|
+| 退出准则用例 | `uai-tests/tests/exit_criteria.rs`（**新增**，**8** 条） | 走**进程内**路径（不调产品 CLI）⇒ **无需**预先 `cargo build -p uai-cli`；**准则不通过时仍写报告分片**（携带失败清单）⇒ 取证不丢；每条准则的 `notes` 写明「**不覆盖什么**」 |
+| 执行器 | `scripts/run_exit_criteria.ps1`（**新增**，**369** 行） | **零依赖** PowerShell（**本机无 Python**）；报告 `reports/exit/`（**第三个目录** ⇒ 不污染 `acceptance_pass_rate` / `scenario_pass_rate`）；缺失分片补 `fail`（用例 panic 前未写分片）⇒ 报告恒 **8** 条；按「文件名 ＋ 内容」双重排除自身聚合产物 ⇒ **幂等** |
+| CI | `.github/workflows/ci.yml` | `system-test` job 增至**三步**（第三步 ＋ `exit-report` artifact）⇒ **job 数仍为 9**；`test` job 增 **EXIT-007 模块隔离**步骤（`cargo test -p uai-core --lib topology` ＋ `--lib evidence::`） |
+| 本地门禁 | `scripts/run_ci_gates.ps1` | 由 **6** 道增至 **8** 道（第 7、8 道 ＝ 上者的本地等价物） |
+
+#### 7.37.4 实测：退出准则门禁
+
+`cargo test -p uai-tests --test exit_criteria -j 1 -- --nocapture --test-threads=1`
+⇒ **8 passed / 0 failed**（**58.19 s**）；逐条判定：
+
+| 准则 | 判定 | 机器可判定期望 | 人工/评审残留 | 耗时 (ms) |
+|---|---|---|---|---|
+| `EXIT-001` | `partial` | 19 份 `.obj` 全通过产品配置路径；规则驱动路径 **13** 个互异签名（结果随资产而变）；7 份 `.dsl` 结局确定 | 2 | 42 750.6 |
+| `EXIT-002` | `partial` | 三级置信度分离；`fixtures.toml` 两条登记均可定位 | 1 | 15 307.7 |
+| `EXIT-003` | `pass` | 超时（真阻塞 ＋ 实测 ≥ 60 ms）与 2 种非超时失败均降级；标志落 3 个面 | 0 | 76.2 |
+| `EXIT-004` | `pass` | 折扣成比例（0.9 × 0.2 = 0.18）；顺序 ＋ `rank` 同时后移；Mock 场景级预置不可区分候选 | 0 | 3.5 |
+| `EXIT-005` | `pass` | 4 份失败夹具在两条链上均结构化报错；中段失败报 `ArticulationToRig`；3 份正例可编译 | 0 | 2.7 |
+| `EXIT-006` | `partial` | 1..=10 精确覆盖、升序、`end_at > start_at`；阶段 5/9 标 `Skipped`；两次运行逐字段相等；重开 store 不丢轨迹 | 1 | 24.6 |
+| `EXIT-007` | `pass` | 4 个源文件零 Decomposition 符号；几何/拓扑/区域/证据四层独立可跑 | 0 | 4.0 |
+| `EXIT-008` | `partial` | 域层零 Mock 类型引用、Mock 零占位；配置档解析 4 端口；未注册标识报 `UAI-E-3001`；错端口不可达 | 2 | 1.3 |
+
+⇒ **pass 4 ／ partial 4 ／ fail 0** ⇒ `exit_criteria_pass_rate` = **0.5**、
+`exit_criteria_closure_rate` = **0.5**。
+**规则驱动路径对全部 19 份资产均成功**（无结构化拒绝）⇒ 「产出非空结果」在两条路径上都成立。
+
+⚠️ **与既有口径的差异（不改写历史）**：根 `README.md` 此前记「PoC 退出准则 **8 / 8 闭合**」
+（依据是第 24~26 轮的逐条取证）。本轮把准则变成**可执行门禁**后，
+「**机器可判定部分全部通过**」与「**全闭合（无人工/评审残留）**」**不再是同一件事**
+⇒ 新旧两个口径**分列**（README 与 PoC §5.1 均已注明），旧判定作为历史口径**保留、不删改**。
+
+#### 7.37.5 首版缺陷与**同轮自纠**（`EXIT-006` 的 `store_for()` 会清空目录）
+
+首跑结果 **7 passed / 1 failed**（exit **101**），失败点：
+
+```
+thread 'exit_006_processing_run_records_the_full_stage_timeline' panicked at uai-tests\tests\exit_criteria.rs:1304:10:
+status after reopen: JsonSchemaError { field: "run_id", reason: "unknown run_id" }
+```
+
+**根因**：本用例的助手 `store_for(name)` 会**先 `remove_dir_all` 清空目标目录**
+⇒ 「落盘 → **重开** store → 查询」那一步**重新调用**了 `store_for()` ⇒ 把刚写入的 run **删掉**了
+⇒ 查询报 `unknown run_id`。
+**处置**（**同轮自纠**）：改为**复用同一个路径变量**（`store_dir`），不再二次调用 `store_for()`
+⇒ 复跑 **8 / 8 全绿**（58.19 s）。
+**登记**：这是本轮**自己引入**的缺陷 ⇒ 如实登记于此，**不重写历史**；
+它同时验证了执行器的「缺失分片 ⇒ 记 `fail`」机制**真实生效**（该次运行的分片数因此为 7）。
+
+#### 7.37.6 文档与台账同步
+
+- **PoC 源文档** `docs/04-poc-plan/UAI-PoC-Development-Plan.md` 新增 **§5.1「实现状态与门禁（HEAD 对照）」**
+  （8 条准则逐条：机器可判定的断言 ＋ 判定 ＋ 人工/评审残留 ＋ 执行器/KPI/CI 形态），
+  拆分产物 `docs/04-poc-plan/05-exit-criteria.md` 由 `scripts/split_docs.ps1` **幂等重生成**；
+- **BACKLOG**：**新立 4 件** ⇒ **B-67**（`EXIT-006` 的追溯口径三缺口）、**B-68**（需求 §15 与 `EXIT-007`
+  是两条不同约束且 §15 当前不满足）、**B-69**（`rig_compiler::CompileError` 未接入管线 ＋ 4 个
+  `CompileStage` 失败分支零覆盖）、**B-70**（「不挂起」无看门狗）—— 均 **待决策**；
+  汇总随之更新：`待决策` 32 → **36**、`合计` 66 → **70**（已用脚本按逐条状态列重算，与汇总表**逐格对齐**）；
+- **来源台账** **v10.18 → v10.19** ＋ §2.1 **HEAD 对照注记**（`system-test` **3 步骤 ＋ 3 artifact**、
+  `test` job 增 EXIT-007 隔离步骤、**job 数仍为 9**；旧值**不改写**）；
+- **AGENTS.md**（§1 第 36 轮条目 / §2.3 执行器 / §2.4 脚本清单 / §5 CI 表 ＋ 门禁 **6 → 8** 道）、
+  根 **README.md**（新增执行器行 ＋ 测试规模 ＋ 未决项计数 ＋ 退出准则口径分列）、**CHANGELOG.md** `[0.3.7]`。
+
+#### 7.37.7 门禁取证
+
+（本节在门禁实跑后补记。）
+
+#### 7.37.8 升版 0.3.7
+
+版本号 0.3.6 → **0.3.7**：根 `[workspace.package] version` ＋ **4 处**成员间 path 依赖的
+`version` 字面量（＋ `uai-cli/Cargo.toml` 的对齐注释）。实测
+`cargo update --workspace --offline --verbose` ⇒ **Locking 4 packages** ＋ **53** 个第三方依赖**全部 `Unchanged`**；
+`Cargo.lock` 的 diff **恰为 4 行**（4 个成员条目的 `version`）⇒ **零新增 / 零移除 / 零降级**。
+
+#### 7.37.9 授权边界
+
+- 本轮 `push` **已获用户明确放行**（问卷回答「授权推送 main 与新版本 tag」）⇒ 与第 29~35 轮的
+  「问卷自动选中 ≠ 用户确认」不同，本轮是**真实答复**；
+- crates.io **仍不发布** —— 根 `LICENSE`（AGPL-3.0）与 `Cargo.toml` 的 `MIT OR Apache-2.0` 仍不一致
+  （**B-43**，经 owner 裁定维持现状），**license 不碰**；`release.yml` 也只做 `cargo publish --dry-run`；
+- 本地动作（升版 / CHANGELOG / 合并 / tag）**全部可回退**。
+
+#### 7.37.10 合并到 `dev` / `main` ＋ 本地 tag ＋ push ＋ 远端复核
+
+（本节在合并 / tag / push 后补记。）

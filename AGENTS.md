@@ -36,6 +36,14 @@ Universal Rig 表示，经物理验证闭环形成可自我修正的结果。Ske
   （**B-66 关闭**、**B-65 新增**）。本轮另有 **1 处 Rust 修复**：`observability::init()` 的
   fmt layer 改写 `stderr` ⇒ `uai-cli <cmd> --json` 的 **stdout 只承载数据**（此前日志行与
   JSON 载荷同流，消费方解析失败 —— BACKLOG **B-66**）。
+  **第 36 轮（2026-12-25）**：**`UAI-POC-EXIT-001~008` 退出准则落成可执行门禁** —— 新增
+  `uai-tests/tests/exit_criteria.rs`（**8** 条：EXIT-001 ~ 008）＋ `scripts/run_exit_criteria.ps1`
+  （报告 `reports/exit/`，KPI `exit_criteria_pass_rate` ＋ `exit_criteria_closure_rate`）；
+  CI 的 `system-test` job 增至**三步**（第三步 ＋ `exit-report` artifact）、`test` job 增
+  **EXIT-007 模块隔离**步骤（`cargo test -p uai-core --lib topology` ＋ `--lib evidence::`）、
+  本地门禁脚本由 **6** 道增至 **8** 道；测试 423 → **431** 条、CLI 仍 **10** 个子命令、
+  CI 仍 **9** 个 job、BACKLOG 66 → **70** 件（**B-67 ~ B-70 新增**）。
+  ⚠️ 三套集合（`AC-01~08` / `UC-01~09` / `EXIT-001~008`）⇒ **三个目录、三个 KPI**，互不污染。
 
 ### Workspace 结构（4 个成员 crate）
 
@@ -134,6 +142,17 @@ pwsh -NoProfile -File scripts/run_st_uc_scenarios.ps1 -RepoRoot . -TargetDir <la
 ⚠️ **与 `AC-01~08` 是两个不同集合** ⇒ **两个报告目录**（`reports/st/` 与 `reports/st-uc/`）、
 **两个 KPI**（`acceptance_pass_rate` 与 `scenario_pass_rate`）⇒ **互不污染**。
 
+**PoC 退出准则执行器**（`UAI-POC-EXIT-001~008`，第 36 轮新增，产出 `reports/exit/`）：
+
+```powershell
+pwsh -NoProfile -File scripts/run_exit_criteria.ps1 -RepoRoot . -TargetDir <lane 私有 target>
+```
+
+⚠️ 走**进程内**路径（不调产品 CLI）⇒ **无需**先 `cargo build -p uai-cli`（与上两者不同）。
+⚠️ 判定三态：`pass` ＝ 机器可判定期望全成立且无人工残留；`partial` ＝ 成立但含人工/评审残留；
+`fail` ＝ 不成立 ⇒ `partial` **不计入** `exit_criteria_pass_rate`。脚本对**缺失分片**补 `fail`
+（用例 panic 前未写分片）⇒ 报告恒为 8 条。
+
 
 改动前后建议先确认内存余量（并行崩机的唯一可靠预警）：
 
@@ -163,9 +182,10 @@ python scripts/generate_index.py    # 重新生成各目录 README 索引
 `scripts/gen_edge_case_fixtures.ps1`（`tests/fixtures/edge_cases/` 的 **8** 份 `.obj` 夹具生成器；
 `-Check` 只校验漂移不落盘 ⇒ CI `fixture-drift` job）、
 `scripts/refresh_folder_readmes.ps1`（目录 README 漂移检测器；**只报差异、不写盘**）、
-`scripts/run_ci_gates.ps1`（6 道 CI 门禁）、
+`scripts/run_ci_gates.ps1`（8 道 CI 门禁；第 36 轮起 ＋ EXIT-007 的 2 道模块隔离门禁）、
 `scripts/run_st_acceptance.ps1`（ST 验收执行器 ＋ 报告聚合）、
 `scripts/run_st_uc_scenarios.ps1`（ST **业务场景**执行器 `UC-01~09` ＋ `reports/st-uc/` 报告聚合；第 35 轮新增），
+`scripts/run_exit_criteria.ps1`（**PoC 退出准则**执行器 `EXIT-001~008` ＋ `reports/exit/` 报告聚合；第 36 轮新增），
 `scripts/gen_counterexample_fixtures.ps1`（反例夹具确定性生成）、
 `scripts/validate_atlas_architecture.ps1`（图集模型独立校验器）、
 `scripts/cargo-safe.ps1`。**新写自动化脚本一律用 PowerShell 或 Rust**。
@@ -260,8 +280,8 @@ commit 前确认 `git diff --stat` 里没有越界文件（`*.rs` / `docs/**` / 
 | job | 职责 | 命令 |
 |---|---|---|
 | `lint` | 静态质量门禁 | `cargo fmt --all -- --check`、`cargo clippy --all-targets --all-features -- -D warnings` |
-| `test` | 测试 | `cargo test --all-features --no-fail-fast`、`cargo test --doc` |
-| `system-test` | **ST fast（`AC-01~08`）** ＋ `reports/st/` artifact ＋ **ST 业务场景（`UC-01~09`）** ＋ `reports/st-uc/` artifact | `pwsh -File scripts/run_st_acceptance.ps1 -RepoRoot . -TargetDir "${{ github.workspace }}/target" -Jobs 0` ＋ `pwsh -File scripts/run_st_uc_scenarios.ps1 -RepoRoot . -TargetDir "${{ github.workspace }}/target" -Jobs 0` ＋ 2 × `actions/upload-artifact@v4`（`if-no-files-found: error`） |
+| `test` | 测试 ＋ **EXIT-007 模块隔离**（Geometry/Topology 单元测试单独运行） | `cargo test --all-features --no-fail-fast`、`cargo test --doc`、`cargo test -p uai-core --lib topology`、`cargo test -p uai-core --lib evidence::` |
+| `system-test` | **ST fast（`AC-01~08`）** ＋ `reports/st/` artifact ＋ **ST 业务场景（`UC-01~09`）** ＋ `reports/st-uc/` artifact ＋ **PoC 退出准则（`EXIT-001~008`）** ＋ `reports/exit/` artifact | `pwsh -File scripts/run_st_acceptance.ps1 -RepoRoot . -TargetDir "${{ github.workspace }}/target" -Jobs 0` ＋ `pwsh -File scripts/run_st_uc_scenarios.ps1 …` ＋ `pwsh -File scripts/run_exit_criteria.ps1 …` ＋ 3 × `actions/upload-artifact@v4`（`if-no-files-found: error`） |
 | `docs` | 文档构建（**已收紧** `RUSTDOCFLAGS: -D warnings`，断链已修） | `cargo doc --no-deps --workspace` |
 | **`docs-drift`** | **文档产物漂移门禁**（第 31 轮新增）：拆分产物与目录索引必须与源**逐字节一致** | `pwsh -File scripts/split_docs.ps1 -Check`、`pwsh -File scripts/generate_index.ps1 -Check` |
 | `msrv` | MSRV 实证 | `rustup toolchain install 1.98.0` ＋ `cargo +1.98.0 build --workspace` |
