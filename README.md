@@ -41,15 +41,16 @@ Rigin 是 **Universal Articulation Intelligence** 项目的代码与文档仓库
 | FBX 导出 | 自写 ASCII FBX 7.4 写出器，**零新依赖**；两次导出逐字节一致 | `uai-core/src/fbx.rs` ＋ `test_export_fbx_payload_is_fbx_not_json_and_carries_joints` |
 | 人工修正回写 ＋ 经验库 | `correct` 落盘 ＋ **CLI 可查询**（`corrections`）＋ 提交者脱敏 ＋ 规律挖掘数据结构 | `uai-core/src/experience.rs` ＋ `test_correct_unknown_hypothesis_is_rejected` ＋ `test_corrections_json_lists_records` |
 | **ST 验收执行器 ＋ 独立 CI job** | `AC-01~08` 8 条场景可执行 ＋ 报告聚合（`acceptance_pass_rate` ＝ **0.625**）＋ CI `system-test` job 产出 `reports/st/` artifact | `uai-tests/tests/st_acceptance.rs` ＋ `scripts/run_st_acceptance.ps1` ＋ `.github/workflows/ci.yml` |
+| **ST 业务场景执行器（`UC-01~09`）** | **7** 条业务场景用例可执行（UC-01 / 02 / 03 / 04 / 05 / 08 / 09）＋ 报告聚合（`business_scenario_pass_rate` ＝ **0.5714**）＋ CI `system-test` job 第二步产出 `reports/st-uc/` artifact；**与 `AC-01~08` 分属两个集合 ⇒ 两个报告目录、两个 KPI，互不污染** | `uai-tests/tests/st_business_scenarios.rs` ＋ `scripts/run_st_uc_scenarios.ps1` ＋ `.github/workflows/ci.yml`；审计 §7.36 |
 | **文档产物可复现 ＋ CI 漂移门禁** | `docs/**` 拆分产物与目录索引**可重生成**（Python-free 工具，**逐字节**校验）＋ CI 第 **8** 个 job `docs-drift` 把「源改了忘重生成」变成红灯 | `scripts/split_docs.ps1` ＋ `scripts/generate_index.ps1` ＋ `.github/workflows/ci.yml`；审计 §7.32 |
 | **夹具产物可复现 ＋ CI 漂移门禁** | `tests/fixtures/edge_cases/` 的 **8** 份 `.obj` 夹具**可重生成**（Python-free，**零新依赖**，确定性输出）＋ CI 第 **9** 个 job `fixture-drift` 把「夹具损坏 / 丢失」变成红灯 | `scripts/gen_edge_case_fixtures.ps1`（与**已入库 blob** 的 Git blob OID **8/8 逐字节一致**）＋ `.github/workflows/ci.yml`；审计 §7.33 |
 | PoC 退出准则 | `UAI-POC-EXIT-001~008` **8 / 8 闭合** | 判定与逐条证据见审计 [`§7.25`~`§7.31`](docs/14-gemarc-5d-atlas-v10.0/ADVERSARIAL_AUDIT.md) |
 
-**当前测试规模**：**416 passed / 0 failed / 0 ignored**（含 1 条 doc-test；不含 doc-test 为 415）
+**当前测试规模**：**423 passed / 0 failed / 0 ignored**（含 1 条 doc-test；不含 doc-test 为 422）
 —— 逐二进制：`uai-cli` 8 ／ `api_cli_integration` 26 ／ `cli_integration` 10 ／
 `uai-core` 281 ／ `uai-mock-providers` 22 ／ `exit_002_counterexample` 3 ／
 `integration_test` 29 ／ `mock_contract` 9 ／ `pipeline_integration` 11 ／
-`provider_swap` 8 ／ **`st_acceptance` 8**。
+`provider_swap` 8 ／ **`st_acceptance` 8** ／ **`st_business_scenarios` 7**。
 
 ### ❌ 还不存在的（文档已设计，代码未实装）
 
@@ -57,14 +58,14 @@ Rigin 是 **Universal Articulation Intelligence** 项目的代码与文档仓库
 |---|---|---|
 | **真实 Provider 实现** | Local-GPT4All / Local-Rapier **不在依赖树内**（引入即新增外部依赖，须显式授权） | `AGENTS.md` §3 约束 2；BACKLOG **B-44** |
 | **CLI 侧 Provider 配置入口** | `uai-cli` 按 `UAI-API-Reference:67` 只依赖 `uai-core` ⇒ 不装配任何 Provider ⇒ `rig` 走**规则驱动降级路径**（无物理端口 ⇒ `overall_pass = None`） | `uai-cli/src/main.rs:301`；BACKLOG **B-45** |
-| **crates.io 发布** | 根 `LICENSE` 是 AGPL-3.0 而 `Cargo.toml` 声明 `MIT OR Apache-2.0`，**经 owner 裁定维持现状** ⇒ **0.3.1 ~ 0.3.5 均未发布到 crates.io** | BACKLOG **B-43** |
+| **crates.io 发布** | 根 `LICENSE` 是 AGPL-3.0 而 `Cargo.toml` 声明 `MIT OR Apache-2.0`，**经 owner 裁定维持现状** ⇒ **0.3.1 ~ 0.3.6 均未发布到 crates.io** | BACKLOG **B-43** |
 | **Experience Graph 自动写入** | `CorrectionRecord` 无结构化报告字段；`PatternGraph::mine*` **生产调用者为 0** ⇒ 失败案例只能从落盘 run 产物查询 | `uai-core/src/experience.rs`；BACKLOG **B-51** / **B-52** |
 | **`AC-04` 主判据（真实通过率）** | Mock 物理**场景级**预置（`simulate` 丢弃全部输入）⇒ 通过率与资产无关；「正常通过场景 ≥ 70%」实测 **1/7 ≈ 14%** | `uai-mock-providers/src/physics.rs:44`；BACKLOG **B-50** |
 | ~~**CLI 查询修正记录**~~ | **已闭合（`1836ae4`）** —— `uai-cli corrections` 子命令已落地（5 类过滤 ＋ JSON 三段式封装） | `uai-cli/src/main.rs`；BACKLOG **B-54**（已关闭） |
-| **ST 独立 CI job ＋ 覆盖率** | **独立 job 部分已闭合**（`system-test`，产出 `reports/st/` artifact）；**覆盖率仍缺**（`cargo-tarpaulin` 未安装、CI 无覆盖率 job）；**UC-01~09 happy path 场景仍缺** | BACKLOG **B-55**（部分关闭）；审计 §7.31.5 |
+| **ST 独立 CI job ＋ 覆盖率** | **独立 job 与 UC 场景部分已闭合**（`system-test`：第一步 `AC-01~08` ⇒ `reports/st/`，第二步 `UC-01~09` 业务场景 ⇒ `reports/st-uc/`，各上传 artifact）；**覆盖率仍缺**（`cargo-tarpaulin` 未安装、CI 无覆盖率 job）；**UC-06 / UC-07 仍无用例**（前者须先闭合 **B-51** ④，后者规格标 `scenario-v1+` 待裁定） | BACKLOG **B-55**（部分关闭）／**B-65**；审计 §7.36 |
 | **CASE-121/122/123/124/128 的变异证据** | 5 条用例仍无变异证据（仅 CASE-126 有 M-API-1） | BACKLOG **B-32** ⑤ |
 
-> **未决项台账**：本仓共 **64** 件未决项（其中 **31** 件待决策），逐条见
+> **未决项台账**：本仓共 **66** 件未决项（其中 **32** 件待决策），逐条见
 > [`BACKLOG.md`](docs/14-gemarc-5d-atlas-v10.0/BACKLOG.md)。
 > **凡上表未列的能力，不得声称已实现** —— 判定只以本节、上述台账与
 > [实现状态台账](docs/00-project-mgmt/UAI-Implementation-Status.md) 为准。
@@ -143,7 +144,7 @@ $env:PATH="E:\DevCache\cargo\bin;$env:PATH"
 # 编译整个 workspace
 cargo build --workspace -j 1
 
-# 跑全部测试（416 条：uai-cli 44 ／ uai-core 281 ／ uai-mock-providers 22 ／ uai-tests 68 ＋ doc-test 1）
+# 跑全部测试（423 条：uai-cli 44 ／ uai-core 281 ／ uai-mock-providers 22 ／ uai-tests 75 ＋ doc-test 1）
 cargo test --workspace --all-features --no-fail-fast -j 1
 
 # 只跑跨 crate 集成测试
@@ -386,11 +387,11 @@ pwsh -File scripts/generate_index.ps1    # 重新生成各目录 README 索引
 - ✅ **代码已实装核心闭环**：Rust workspace **4 crate** 全部存在并可编译；
   主自动绑定流水线十段端到端实装，`topology` / `evidence` / `joint` / `skeleton` /
   `providers` / `rig_compiler` / `experience` 均已落地并有测试覆盖；
-  测试合计 **416** 条全绿（`uai-core` 281 ／ `uai-cli` 44 ／ `uai-mock-providers` 22 ／ `uai-tests` 68 ＋ doc-test 1）。
+  测试合计 **423** 条全绿（`uai-core` 281 ／ `uai-cli` 44 ／ `uai-mock-providers` 22 ／ `uai-tests` 75 ＋ doc-test 1）。
 - ✅ **PoC 退出准则 `UAI-POC-EXIT-001~008` 全部闭合**（逐条证据见审计 §7.25~§7.29）。
 - ⚠️ **尚未闭合**：真实 Provider 实现（须显式授权新增依赖）、CLI 侧 Provider 配置入口、
   crates.io 发布（license 未对齐）、Experience Graph 自动写入、`AC-04` 主判据；
-  逐条见 [`BACKLOG.md`](docs/14-gemarc-5d-atlas-v10.0/BACKLOG.md)（**64** 件，其中 **31** 件待决策）。
+  逐条见 [`BACKLOG.md`](docs/14-gemarc-5d-atlas-v10.0/BACKLOG.md)（**66** 件，其中 **32** 件待决策）。
 
 > **请勿引用旧版描述**："尚未进入代码实现阶段"的说法已失效。
 > 判定任何能力是否可用，一律以本文「当前实现状态」一节和实现状态台账为准。

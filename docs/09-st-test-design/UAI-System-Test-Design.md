@@ -207,6 +207,30 @@ PoC 阶段 fast/full/nightly 三档; V1+ 阶段加 stress/soak (持续 24h) 用�
 
 本节针对 UAI-REQ-001 §11 定义的 9 个 Use Case (UC-01~09) 与 §10 User Journey 逐一定义 E2E 场景测试。
 
+### 6.0 实现状态（2026-12-25 第 35 轮实测）
+
+> 📌 本小节是**实测记录**，**不是**规格改写：每条「可执行」判定都对应仓内
+> **一条可复跑的用例**（`uai-tests/tests/st_business_scenarios.rs`），
+> 不可判定的部分**逐条登记为 BACKLOG**，**不**在本节改写任何期望。
+> 聚合脚本 `scripts/run_st_uc_scenarios.ps1`，报告 `reports/st-uc/`。
+
+| UC | 本轮用例 | 判定 | 不可判定的部分 |
+|---|---|---|---|
+| UC-01 | `st_uc01_static_mesh_decomposition_produces_part_graph` | pass | 前置资产 **FIX-001 / FIX-002 不在仓内**（用仓内非模板资产代表） |
+| UC-02 | `st_uc02_hypotheses_include_primary_and_alternative` | partial | **逐假设**的 evidence / alternative 字段不在输出面 |
+| UC-03 | `st_uc03_physics_veto_demotes_hypothesis_and_keeps_reports` | pass | —— |
+| UC-04 | `st_uc04_similarity_retrieval_returns_topk_candidates_vector_before_graph` | partial | **逐 Part 节点**的 `similar_patterns` 不在数据模型内 |
+| UC-05 | `st_uc05_human_correction_is_written_into_experience_graph` | pass | —— |
+| UC-06 | —— | **不可执行** | `PatternGraph::mine*` **无生产调用者**（B-51 ④） |
+| UC-07 | —— | **不可执行** | 规格自身标 `scenario-v1+`（V1+ 不在 PoC 范围；B-55 ① 口径待裁定） |
+| UC-08 | `st_uc08_confidence_explanation_separates_positive_and_negative_evidence` | partial | **逐 `joint_candidate`** 的 alternative / reason / validation_result 不在输出面 |
+| UC-09 | `st_uc09_batch_submit_ten_assets_yields_ten_run_ids` | pass | —— |
+
+⚠️ **本节与 §7 的 `AC-01~08` 是两个不同集合** ⇒ 两套执行器、两个报告目录
+（`reports/st/` 与 `reports/st-uc/`）、两个 KPI（`acceptance_pass_rate` 与
+`business_scenario_pass_rate`）⇒ **互不污染**（聚合脚本按「文件名 + 内容」
+双重排除自己的聚合产物，重复执行幂等）。
+
 ### UC-01-E2E: UC-01 E2E: 静态网格结构分解
 
 **类别**: scenario
@@ -1508,6 +1532,18 @@ system-test:
         name: st-report
         path: reports/st/
 ```
+
+⚠️ **本仓实现形态**（2026-12-25 第 35 轮实测）：上例的 `scripts/st_runner.py`
+**本仓不可复跑**（无 Python 解释器）⇒ 实际形态为**两个 PowerShell 等价物**：
+
+| 脚本 | 覆盖集合 | 场景本体 | 报告 |
+|---|---|---|---|
+| `scripts/run_st_acceptance.ps1` | `AC-01~08` | `uai-tests/tests/st_acceptance.rs` | `reports/st/`（`acceptance_pass_rate`） |
+| `scripts/run_st_uc_scenarios.ps1` | `UC-01~09` 业务场景 | `uai-tests/tests/st_business_scenarios.rs` | `reports/st-uc/`（`business_scenario_pass_rate`） |
+
+两者均在 CI 的 `system-test` job 内执行并各自上传 artifact。
+**UC-06 / UC-07 当前无可执行用例**（见 §6.0）⇒ 上表首行「AC-01~08 + UC-01~09
+happy path」中的 UC-06 / UC-07 尚未覆盖（BACKLOG B-55 / B-51）。
 
 ---
 

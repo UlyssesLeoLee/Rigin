@@ -4696,3 +4696,104 @@ git -C D:\Rigin push origin v0.3.5
 
 **说明**：本节所在的**追记提交**在合并与 tag **之后**产生 ⇒ 最终 `main` / `dev` 相对 tag `v0.3.5`
 （指向 `8ab0758`）**领先 1 个提交**（与第 30 / 31 / 32 / 33 轮同一形态）。
+
+---
+
+### 7.36 第 35 轮（2026-12-25）：`UC-01~09` 业务场景的可执行化 ＋ CLI `--json` 数据通道缺陷的修复
+
+#### 7.36.1 本轮口径与范围
+
+**本轮目标**：BACKLOG **B-55** 的剩余面「**UC-01~09 happy path 一条未补**」⇒
+把 `UAI-ST-001` §6 的 9 个业务场景落成**可执行用例**。
+
+| 事项 | 处置 |
+|---|---|
+| 场景集合 | `UC-01~09` 与 `AC-01~08` 是 **两个不同集合** ⇒ **独立文件** ＋ **独立报告目录** ＋ **独立 KPI**；**不**并入 `st_acceptance.rs`（否则 `reports/st/` 的 `acceptance_pass_rate` 被**污染**） |
+| 断言纪律 | 可判定部分写断言；**不可判定部分逐条登记为 BACKLOG**（**B-65**）；**不硬造通过**、**不弱化断言冒充通过**、**不写恒真断言** |
+| 不可执行的场景 | **UC-06**（`PatternGraph::mine*` **生产调用者为 0** ⇒ **B-51** ④）／**UC-07**（规格自身标 `scenario-v1+` ⇒ V1+ 不在 PoC 范围 ⇒ **B-55** ① 口径待裁定）⇒ **如实登记为「不可执行」**，**不假装覆盖** |
+| 途中发现的缺陷 | **新立 B-66** 并**当轮修复**（**不**塞进既有条目改口径） |
+| 产品路径 | 走**产品 CLI** 的断言必须**真的调用** `uai-cli` 二进制（与 `ST-AC-05` 同一纪律）⇒ 执行器须先 `cargo build -p uai-cli` |
+| 外部依赖 / `Cargo.lock` | **零新增外部依赖**；`Cargo.lock` **仅 4 个成员条目** `version` 联动（升版，见 §7.36.8） |
+
+#### 7.36.2 取证：9 个 UC 的可判定性（**字段级**依据）
+
+| UC | 规格期望 | 当前实现的字段依据（HEAD 实测） | 判定 |
+|---|---|---|---|
+| UC-01 | Part Graph 非空含层级 ＋ 节点含 `triggering_rules` ＋ `stage_timeline` 完整 | `StructuralPartGraph.regions` / `.roots`、`Region.parent` / `.children` / `.depth` / `.triggering_rules`（`uai-core/src/partition.rs`）、`ProcessingRunRecord.stage_timeline` | **可执行**（前置资产 FIX-001 / FIX-002 **缺失** ⇒ 用仓内非模板资产代表） |
+| UC-02 | `hypotheses` ≥ 2（1 主 + ≥1 备选）＋ 每条含 confidence / evidence / alternative | `HypothesisSummary` **只有** `id` / `origin` / `confidence` / `is_primary` / `rank` / `source_rule_refs`（`uai-core/src/api.rs`）⇒ **逐假设**的 evidence / alternative **不在输出面**；`Explanation.positive_evidence` / `.alternatives_summary` 为**运行级** | **可执行（运行级）** |
+| UC-03 | 每假设含 `ValidationReport`（MVP 三项）＋ fail 假设 `final_confidence` 降权、rank 靠后 | `PipelineOutput.validations`（逐候选）、`ValidationReport.metrics`、`demote_vetoed_hypothesis` ＋ `rank_hypotheses`（`uai-core/src/confidence.rs`） | **可执行**（但 Mock 物理预置是**场景级** ⇒ 须自带**按候选区分**的端口替身） |
+| UC-04 | 每个 Part 节点 `similar_patterns` 非空 ＋ Vector 先于 Graph ＋ 候选三字段 | `Region` **没有** `similar_patterns` 字段（**逐 Part 节点不可观测**）；`PipelineOutput.similar_patterns` 为**管线级**（`SimilarPattern.pattern_ref` / `.vector_similarity` / `.graph_match_score`）；Vector 与 Graph 同属**阶段 5** ⇒ 先后顺序**不在** `stage_timeline` | **可执行（管线级 ＋ 端口级观测）** |
+| UC-05 | `CorrectionRecord` 写入 Experience Graph ＋ `reason_tags` ＋ `physics_score_at_correction` | `RunStore::correct` → `state.experience`（`uai-core/src/api.rs`）、`CorrectionRecord.reason_tags` / `.physics_score`；产品 CLI `correct` / `corrections` **均已存在** | **可执行** |
+| UC-06 | 新 Pattern 生成 ＋ `pattern_version` 递增 ＋ 失败案例参与挖掘 | `PatternGraph::mine*` **生产调用者为 0**（仅 `experience.rs` 内测试调用）⇒ **B-51** ④ | **不可执行** |
+| UC-07 | Motion Evidence 抽取 ＋ 含 motion 的置信度显著更高 | 规格自身标 `scenario-v1+`；`VideoAdapter` 与 `video/v1/walking_figure.mp4` **均不存在** ⇒ V1+ 不在 PoC 范围 | **不可执行**（**B-55** ① 口径待裁定） |
+| UC-08 | 每 `joint_candidate` 含 confidence / evidence / alternative / reason / validation_result ＋ 正负证据分别列出 | `JointHypothesis` 只有 `id` / `position` / `axis` / `dof` / `confidence` / `evidence`（`JointEvidence`）⇒ 后三项只在**运行级** `Explanation`；`Explanation.positive_evidence` / `.negative_evidence` 是**两个独立列表** | **可执行（运行级）** |
+| UC-09 | 10 个 `run_id` 返回 ＋ 总耗时 < 30 min ＋ 无资产丢失 | `RunStore::batch_submit`；产品 CLI `batch-submit`（`read_dir` **不递归**） | **可执行** |
+
+⇒ **7 条可执行**（UC-01 / 02 / 03 / 04 / 05 / 08 / 09）＋ **2 条不可执行**（UC-06 / UC-07）。
+
+#### 7.36.3 落地产物
+
+| 产物 | 内容 |
+|---|---|
+| `uai-tests/tests/st_business_scenarios.rs`（**新增**） | **7 条**用例：`st_uc01_static_mesh_decomposition_produces_part_graph` / `st_uc02_hypotheses_include_primary_and_alternative` / `st_uc03_physics_veto_demotes_hypothesis_and_keeps_reports` / `st_uc04_similarity_retrieval_returns_topk_candidates_vector_before_graph` / `st_uc05_human_correction_is_written_into_experience_graph` / `st_uc08_confidence_explanation_separates_positive_and_negative_evidence` / `st_uc09_batch_submit_ten_assets_yields_ten_run_ids`。含**端口级间谍**（`SpyVectorStore` / `SpyGraphStore`，记录调用顺序）与**按候选区分**的物理替身（`SelectivePhysics`） |
+| `scripts/run_st_uc_scenarios.ps1`（**新增**） | ST 业务场景执行器 ＋ 报告聚合（**零依赖** PowerShell；先 `cargo build -p uai-cli`；报告 `reports/st-uc/`；KPI `business_scenario_pass_rate`；**按「文件名 ＋ 内容」双重排除**自己的聚合产物 ⇒ 幂等） |
+| `.github/workflows/ci.yml` | `system-test` job **增第 2 步**（UC 场景）＋ **第 2 个 artifact**（`st-uc-report`）⇒ **job 数仍为 9**（加的是 step，**不是** job） |
+| `uai-core/src/observability.rs` | **1 处**改写：`fmt::layer()` 加 `.with_writer(std::io::stderr)` ⇒ **B-66** 的修复（见 §7.36.5） |
+| `docs/09-st-test-design/UAI-System-Test-Design.md` | **§6.0 实现状态**（9 个 UC 逐条：判定 ＋ 用例名 ＋ 不可判定部分）＋ **§13 实现形态注记**（两个 PowerShell 等价物 ＋ 两个报告 ＋ UC-06 / UC-07 未覆盖的登记） |
+| `docs/09-st-test-design/06-business-scenarios.md` / `13-cicd.md` | **拆分产物**（**由 `scripts/split_docs.ps1` 幂等重生成**，**未手工编辑**；`-Check` 0 漂移 / exit 0） |
+
+#### 7.36.4 实测：UC 业务场景
+
+| 项 | 值 |
+|---|---|
+| 用例执行 | **7 passed / 0 failed**（`cargo test -p uai-tests --test st_business_scenarios`） |
+| 判定分布 | **pass 4**（UC-01 / 03 / 05 / 09）／ **partial 3**（UC-02 / 04 / 08）／ **fail 0** |
+| KPI | `business_scenario_pass_rate` ＝ **0.5714**（partial **不计入**通过 —— 未闭合就是未闭合） |
+| 聚合产物 | `reports/st-uc/st-uc-report.json` ＋ `reports/st-uc/st-uc-report.md` |
+| 与 `AC-01~08` 的关系 | `reports/st/` 的 `acceptance_pass_rate` **未受影响**（**两个目录、两个 KPI**） |
+
+**逐条「不覆盖什么」（写在用例 doc 注释 ＋ 报告分片的 `notes` 里）**：
+UC-01 = FIX-001 / FIX-002 资产缺失；UC-02 = 逐假设的 evidence / alternative 粒度；
+UC-03 = 「每假设都有报告」只在**全部候选被验证**时成立（候选循环采用即停 ⇒ **B-58**）；
+UC-04 = 逐 Part 节点的 `similar_patterns`；UC-08 = 逐 `joint_candidate` 的 alternative / reason / validation_result
+⇒ 全部登记为 **B-65**（待决策）。
+
+#### 7.36.5 途中发现的缺陷：`uai-cli <cmd> --json` 的 stdout 被 `tracing` 日志污染
+
+**发现路径**：UC-01 / UC-09 的**产品 CLI** 断言首次执行即失败，报错原文：
+
+```text
+uai-cli ["batch-submit", "…/tests/fixtures/edge_cases", "--store", "…", "--json"] stdout must be pure JSON
+(expected value at line 1 column 1); head: 2026-12-25T01:14:23.734171Z  WARN uai_core::pipeline: 562: mesh validation
+warning warning=DuplicateVertex { position: [[-0.1, -0.08, -0.08]], …
+```
+
+**根因**：`observability::init()`（`uai-core/src/observability.rs`）的 `fmt::layer()` 的
+**默认 writer 是 `stdout`** ⇒ 只要运行期产生任何日志（网格校验告警 / LLM 降级 /
+物理未参与……），**日志行与 JSON 载荷混在同一流里** ⇒ 消费方（`| jq` / `json.loads`）
+**直接解析失败**。此前既有 CLI 集成用例**未暴露**该缺陷，是因为它们用的资产
+**不产生日志**（`cube.obj` 等）⇒ **不是缺陷不存在，是覆盖面没到**。
+
+**修复**：`fmt::layer()` 加 `.with_writer(std::io::stderr)` ⇒ **stdout 只承载数据**、
+日志仍在控制台可见。
+
+**回归护栏**：新用例的 `cli_json` helper **直接**解析 stdout（**不做任何容错**）⇒
+UC-01 / UC-05 / UC-09 三条走**产品 CLI** 的用例同时是那条修复的护栏。
+
+**变异证据（M-OBS-1）**：**修复前**的那次执行（即上面的报错原文）＝「writer ＝ `stdout`」状态下的
+**实测失败** ⇒ 该变异**有牙齿**；修复后复跑 **7 / 7 通过**。
+⇒ §17.1.2 的变异统计：**52 条 → 53 条 ＝ 有牙齿 48 → 49 ／ 空转 4（不变）**。
+
+**登记**：**B-66**（新建，**已关闭**）—— 缺陷在**本轮发现、本轮修复**，故**未**塞进既有条目改口径。
+
+#### 7.36.6 文档与台账同步
+
+| 文档 | 变更 |
+|---|---|
+| `docs/09-st-test-design/UAI-System-Test-Design.md`（**源**） | §6.0 实现状态 ＋ §13 实现形态注记 |
+| `docs/09-st-test-design/06-business-scenarios.md` / `13-cicd.md`（**产物**） | 由 `split_docs.ps1` **幂等重生成**（`-Check` **0 漂移 / exit 0**） |
+| `docs/14-gemarc-5d-atlas-v10.0/BACKLOG.md` | **B-55** 更新（7 条用例落地；UC-06 / UC-07 仍无用例 ⇒ **不得**视为关闭）／**B-65 新增**（待决策）／**B-66 新增**（**已关闭**）＋ 汇总表逐格重算（`待决策` 31 → **32**、`已关闭` 17 → **18**、`合计` 64 → **66**；校验输出 **`BILLING_OK`**，且「关闭记录」表 **18** 行与「已关闭」桶**逐 ID 一致**） |
+| `docs/14-gemarc-5d-atlas-v10.0/00-source/Source-and-Revision-Ledger.md` | **v10.17 → v10.18** ＋ §2.1 **HEAD 对照注记** 1 块（`system-test` 2 步 ＋ 2 artifact；**job 数仍 9**；旧值不改写） |
+| `AGENTS.md` | §1 第 35 轮条目 ＋ §2.3 执行器 ＋ §2.4 脚本清单 ＋ §5 CI 表（`system-test` 两步） |
+| 根 `README.md` | 当前实现状态表（新增 UC 业务场景行 ＋ ST job 行更新）＋ 测试规模 **416 → 423** ＋ 未决项 **64 / 31 → 66 / 32** ＋ 「0.3.1 ~ 0.3.5 未发布」→「**0.3.1 ~ 0.3.6**」 |
+| `CHANGELOG.md` | 新增 `[0.3.6]` |

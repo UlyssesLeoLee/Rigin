@@ -28,6 +28,14 @@ Universal Rig 表示，经物理验证闭环形成可自我修正的结果。Ske
   BACKLOG 60 → **62** 件（**B-57 关闭**、**B-61 / B-62 新增**）；`docs/` 的拆分产物与目录索引
   **从本轮起可重生成**（此前因本机无 Python 而**不可自愈**）。
   引用项目阶段仍**以代码与 `git log` 为准**。
+  **第 35 轮（2026-12-25）**：**`UC-01~09` 业务场景落成可执行用例** —— 新增
+  `uai-tests/tests/st_business_scenarios.rs`（**7** 条：UC-01 / 02 / 03 / 04 / 05 / 08 / 09）
+  ＋ `scripts/run_st_uc_scenarios.ps1`（报告 `reports/st-uc/`，KPI `business_scenario_pass_rate`
+  ＝ **0.5714**）；CI 的 `system-test` job 增至**两步**（第二步 ＋ `st-uc-report` artifact）；
+  测试 416 → **423** 条、CLI 仍 **10** 个子命令、CI 仍 **9** 个 job、BACKLOG 64 → **66** 件
+  （**B-66 关闭**、**B-65 新增**）。本轮另有 **1 处 Rust 修复**：`observability::init()` 的
+  fmt layer 改写 `stderr` ⇒ `uai-cli <cmd> --json` 的 **stdout 只承载数据**（此前日志行与
+  JSON 载荷同流，消费方解析失败 —— BACKLOG **B-66**）。
 
 ### Workspace 结构（4 个成员 crate）
 
@@ -36,7 +44,7 @@ Universal Rig 表示，经物理验证闭环形成可自我修正的结果。Ske
 | `uai-core` | 核心领域逻辑（mesh / skeleton / joint / evidence / pipeline / topology 等模块） |
 | `uai-cli` | 命令行入口（`[[bin]] name = "uai-cli"`，`src/main.rs`） |
 | `uai-mock-providers` | LLM / Physics / Vector / Graph 四类外部依赖的可配置 Mock 实现 |
-| `uai-tests` | 集成测试 crate ＋ **ST 验收执行器**（`tests/st_acceptance.rs`） |
+| `uai-tests` | 集成测试 crate ＋ **ST 验收执行器**（`tests/st_acceptance.rs`）＋ **ST 业务场景执行器**（`tests/st_business_scenarios.rs`） |
 
 根 `Cargo.toml` 通过 `[workspace.package]` 统一 `version = "0.3.1"` / `edition = "2021"` / `rust-version = "1.98"`；
 4 个子 crate 均以 `xxx.workspace = true` + `[lints] workspace = true` 继承，因此**根配置改一次即全 workspace 生效**。
@@ -115,6 +123,18 @@ pwsh -NoProfile -File scripts/run_st_acceptance.ps1 -RepoRoot . -TargetDir <lane
 **不会**构建另一个包的二进制，而 `ST-AC-05` 要**真的调用** `uai-cli corrections`。
 `-Jobs` 控制编译并行度（CI 传 `0` ＝ 用满核；本机须 `-Jobs 1`）。
 
+**ST 业务场景执行器**（`UC-01~09`，第 35 轮新增，产出 `reports/st-uc/`）：
+
+```powershell
+pwsh -NoProfile -File scripts/run_st_uc_scenarios.ps1 -RepoRoot . -TargetDir <lane 私有 target>
+```
+
+⚠️ 与上者**同样**先 `cargo build -p uai-cli` —— `UC-01` / `UC-05` / `UC-09` 走**产品 CLI**
+路径（`rig` / `correct` / `corrections` / `batch-submit`）。
+⚠️ **与 `AC-01~08` 是两个不同集合** ⇒ **两个报告目录**（`reports/st/` 与 `reports/st-uc/`）、
+**两个 KPI**（`acceptance_pass_rate` 与 `business_scenario_pass_rate`）⇒ **互不污染**。
+
+
 改动前后建议先确认内存余量（并行崩机的唯一可靠预警）：
 
 ```powershell
@@ -145,6 +165,7 @@ python scripts/generate_index.py    # 重新生成各目录 README 索引
 `scripts/refresh_folder_readmes.ps1`（目录 README 漂移检测器；**只报差异、不写盘**）、
 `scripts/run_ci_gates.ps1`（6 道 CI 门禁）、
 `scripts/run_st_acceptance.ps1`（ST 验收执行器 ＋ 报告聚合）、
+`scripts/run_st_uc_scenarios.ps1`（ST **业务场景**执行器 `UC-01~09` ＋ `reports/st-uc/` 报告聚合；第 35 轮新增），
 `scripts/gen_counterexample_fixtures.ps1`（反例夹具确定性生成）、
 `scripts/validate_atlas_architecture.ps1`（图集模型独立校验器）、
 `scripts/cargo-safe.ps1`。**新写自动化脚本一律用 PowerShell 或 Rust**。
@@ -240,7 +261,7 @@ commit 前确认 `git diff --stat` 里没有越界文件（`*.rs` / `docs/**` / 
 |---|---|---|
 | `lint` | 静态质量门禁 | `cargo fmt --all -- --check`、`cargo clippy --all-targets --all-features -- -D warnings` |
 | `test` | 测试 | `cargo test --all-features --no-fail-fast`、`cargo test --doc` |
-| `system-test` | **ST fast（`AC-01~08`）** ＋ `reports/st/` artifact | `pwsh -File scripts/run_st_acceptance.ps1 -RepoRoot . -TargetDir "${{ github.workspace }}/target" -Jobs 0` ＋ `actions/upload-artifact@v4`（`if-no-files-found: error`） |
+| `system-test` | **ST fast（`AC-01~08`）** ＋ `reports/st/` artifact ＋ **ST 业务场景（`UC-01~09`）** ＋ `reports/st-uc/` artifact | `pwsh -File scripts/run_st_acceptance.ps1 -RepoRoot . -TargetDir "${{ github.workspace }}/target" -Jobs 0` ＋ `pwsh -File scripts/run_st_uc_scenarios.ps1 -RepoRoot . -TargetDir "${{ github.workspace }}/target" -Jobs 0` ＋ 2 × `actions/upload-artifact@v4`（`if-no-files-found: error`） |
 | `docs` | 文档构建（**已收紧** `RUSTDOCFLAGS: -D warnings`，断链已修） | `cargo doc --no-deps --workspace` |
 | **`docs-drift`** | **文档产物漂移门禁**（第 31 轮新增）：拆分产物与目录索引必须与源**逐字节一致** | `pwsh -File scripts/split_docs.ps1 -Check`、`pwsh -File scripts/generate_index.ps1 -Check` |
 | `msrv` | MSRV 实证 | `rustup toolchain install 1.98.0` ＋ `cargo +1.98.0 build --workspace` |
@@ -248,8 +269,9 @@ commit 前确认 `git diff --stat` 里没有越界文件（`*.rs` / `docs/**` / 
 | `build` | 发布构建 ＋ 产物上传 | `cargo build --release --workspace` → upload `target/release/uai-cli`（Linux，`if-no-files-found: error`）；Windows 产物由 `windows` / `release.yml` 覆盖 |
 | **`fixture-drift`** | **夹具漂移门禁**（第 32 轮新增）：`tests/fixtures/edge_cases/` 的 8 份 `.obj` 必须与生成器**逐字节一致** | `pwsh -File scripts/gen_edge_case_fixtures.ps1 -Check`（**跑在 `windows-latest`**） |
 
-⚠️ `system-test` 与 `test` **存在重复执行**（`cargo test --all-features` 已含 `st_acceptance` 的 8 条用例）。
-保留重复的理由：`system-test` 额外产出 `reports/st/` artifact，且 ST 失败时 **job 名直接指向 ST**。
+⚠️ `system-test` 与 `test` **存在重复执行**（`cargo test --all-features` 已含 `st_acceptance` 的 8 条用例
+与 `st_business_scenarios` 的 7 条用例）。
+保留重复的理由：`system-test` 额外产出 `reports/st/` 与 `reports/st-uc/` 两个 artifact，且 ST 失败时 **job 名直接指向 ST**。
 （消除重复属 CI 结构变更，**须**与 `UAI-ST-001` §13 的门禁口径一并裁定。）
 
 ⚠️ `docs-drift` **跨平台可用的前提**（第 31 轮实测后补正，勿回退）：

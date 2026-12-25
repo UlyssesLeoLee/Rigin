@@ -10,6 +10,64 @@
 
 > 当前 draft。下一版本号待定。
 
+## [0.3.6] - 2026-12-25
+
+> workspace 版本号 `0.3.6`（根 `Cargo.toml` `[workspace.package] version`，4 个成员 crate 经
+> `version.workspace = true` 继承）。发布 tag：`v0.3.6`。
+> 该版本**未发布到 crates.io** —— `release.yml` 只做 `cargo publish --dry-run` 打包校验，
+> 真正的 `cargo publish` 需 registry token 并由 maintainer 本地执行；
+> 且根 `LICENSE`（AGPL-3.0）与 `Cargo.toml` 的 `MIT OR Apache-2.0` 声明仍不一致
+> （**B-43**，经 owner 裁定维持现状）。
+> `Cargo.lock` **仅 4 个成员条目** `version` 联动（实测 `cargo update --workspace --offline
+> --verbose` ⇒ **53 个第三方依赖全部 `Unchanged`**，零新增 / 零移除 / 零降级）。
+> **本版本有 Rust 代码变更**：`uai-core/src/observability.rs`（**1 处** writer 改写 ＋ 缺陷修复）
+> ＋ `uai-tests/tests/st_business_scenarios.rs`（**新增 7 条**业务场景用例）。
+> **未 `push`** —— `push origin main` / `push origin v0.3.6` 等用户明确放行（见审计 §7.36）。
+
+### 新增
+
+- **ST 业务场景执行器（`UC-01~09`）**：BACKLOG **B-55** 的剩余面「UC-01~09 happy path 一条未补」
+  ⇒ 新增 `uai-tests/tests/st_business_scenarios.rs`（**7 条**用例：UC-01 / 02 / 03 / 04 / 05 / 08 / 09）
+  ＋ `scripts/run_st_uc_scenarios.ps1`（**零依赖** PowerShell 执行器 ＋ 报告聚合）。
+  ⚠️ **与 `AC-01~08` 是两个不同集合** ⇒ **两个报告目录**（`reports/st/` 与 `reports/st-uc/`）、
+  **两个 KPI**（`acceptance_pass_rate` 与 `business_scenario_pass_rate`）⇒ **互不污染**。
+  实测 **7 passed / 0 failed**，判定 **pass 4 ／ partial 3 ／ fail 0**
+  （`business_scenario_pass_rate` ＝ **0.5714**）。
+  CI 的 `system-test` job 增至**两步**（第二步 ＋ `st-uc-report` artifact）⇒ **job 数仍为 9**。
+- **UC-04 的「Vector 先于 Graph」由端口级间谍断言**：Vector 与 Graph 同属**阶段 5** ⇒
+  先后顺序**不在** `stage_timeline`；本轮以 `SpyVectorStore` / `SpyGraphStore` 记录调用顺序断言。
+- **UC-03 的「fail 假设 rank 靠后」按候选可判定**：Mock 物理预置是**场景级**（无法区分候选）
+  ⇒ 自带**按候选区分**的端口替身（`SelectivePhysics`），实测「被否决候选置信度被折扣 ＋ rank 靠后」。
+
+### 修复
+
+- **`uai-cli <cmd> --json` 的 stdout 被 `tracing` 日志污染**（**B-66**，本轮发现 ＋ 本轮关闭）：
+  `observability::init()` 的 `fmt::layer()` **默认 writer 是 `stdout`** ⇒ 只要运行期产生任何日志
+  （网格校验告警 / LLM 降级 / 物理未参与……），**日志行与 JSON 载荷混在同一流里** ⇒ 消费方
+  （`| jq` / `json.loads`）**直接解析失败**。实测：`uai-cli batch-submit tests/fixtures/edge_cases
+  --json` 的 stdout 头部是 `… WARN uai_core::pipeline: mesh validation warning …`。
+  修复：fmt layer 改 `.with_writer(std::io::stderr)` ⇒ **stdout 只承载数据**、日志仍在控制台可见。
+  回归护栏：新用例的 `cli_json` helper **直接**解析 stdout（**不做任何容错**）。
+
+### 文档
+
+- **ST 设计书**（源 `docs/09-st-test-design/UAI-System-Test-Design.md`）新增 **§6.0 实现状态**
+  （9 个 UC 逐条：判定 ＋ 用例名 ＋ 不可判定部分）＋ **§13 实现形态注记**（两个 PowerShell 等价物
+  ＋ 两个报告 ＋ UC-06 / UC-07 未覆盖的登记）；拆分产物 `06-business-scenarios.md` / `13-cicd.md`
+  由 `scripts/split_docs.ps1` **幂等重生成**（`-Check` **0 漂移 / exit 0**）。
+- **新立 B-65**：`UC-01` / `02` / `04` / `08` 的**部分期望在当前实现上不可判定**
+  （FIX-001 / FIX-002 资产缺失 ＋ 逐假设 / 逐 Part 节点 / 逐 `joint_candidate` 的粒度差）—— **待决策**。
+- **B-55 更新**：UC 场景已落成 **7 条**可执行用例，但 **UC-06**（须先闭合 **B-51** ④）与
+  **UC-07**（规格标 `scenario-v1+`，口径待裁定）仍无用例 ⇒ 本条**不得**视为关闭。
+- BACKLOG 汇总更新：`待决策` 31 → **32**（B-65 入）、`已关闭` 17 → **18**（B-66 入）、
+  `合计` 64 → **66**；已用脚本按逐条状态列重算，与汇总表**逐格对齐**（校验输出 `BILLING_OK`），
+  且「关闭记录」表 **18** 行与「已关闭」桶**逐 ID 一致**。
+- 来源台账 **v10.17 → v10.18**（§2.1 追加 HEAD 对照注记：`system-test` **2 步 ＋ 2 artifact**，
+  **job 数仍 9**；旧值不改写）；`AGENTS.md` 与根 `README.md` 同步（测试规模 **416 → 423**、
+  未决项 **64 / 31 → 66 / 32**、「**0.3.1 ~ 0.3.5 未发布**」→「**0.3.1 ~ 0.3.6 未发布**」）。
+- 变异统计：**52 → 53 条 ＝ 有牙齿 48 → 49 ／ 空转 4（不变）**（新增 **M-OBS-1**：writer 改回
+  `stdout` ⇒ UC-01 / UC-09 的 `cli_json` 直接解析失败 —— 修复前的实测失败输出即该变异的证据）。
+
 ## [0.3.5] - 2026-12-24
 
 > workspace 版本号 `0.3.5`（根 `Cargo.toml` `[workspace.package] version`，4 个成员 crate 经
