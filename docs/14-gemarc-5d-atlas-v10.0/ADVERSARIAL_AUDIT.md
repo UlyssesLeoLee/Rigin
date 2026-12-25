@@ -4845,3 +4845,45 @@ clippy 告警 —— `doc_markdown` × **4**（`PoC` / `validation_result` 未�
   仍不一致（**B-43**，经 owner 裁定维持现状），**license 不碰**；
 - 本地动作（升版 / CHANGELOG / 合并 / tag）**全部可回退**。
 
+#### 7.36.10 合并到 `dev` / `main` ＋ 本地 tag ＋ 远端复核
+
+**执行方式（本地，不 push）**：
+
+```powershell
+git -C D:\rigin-wt\dev merge --ff-only agent/quality-r12
+git -C D:\Rigin merge --ff-only dev
+git -C D:\Rigin tag -a v0.3.6 -F <msgfile>
+```
+
+**合并与远端复核（实测）**：
+
+| 项 | 值 |
+|---|---|
+| `main` | `031bc01`（第 35 轮 **7** 个提交：`a9e2b76` / `540e274` / `5a0f9a1` / `ecc0bf8` / `5e2f4d8` / `05ee6fb` / `031bc01`） |
+| `dev` | `031bc01`（与 `main` **同一提交**） |
+| lane `agent/quality-r12` | `031bc01`（与 `dev` / `main` **同一提交**） |
+| 本地 tag | `v0.3.6`（annotated；tag 对象 `cdcec4c` → 提交 `031bc01`） |
+| 本地 tag 清单 | `v0.2.0` / `v0.3.0` / `v0.3.1` / `v0.3.2` / `v0.3.3` / `v0.3.4` / `v0.3.5` / `v0.3.6`（**均未 push**） |
+| 远端 refs（`git ls-remote` 实测） | `refs/heads/main` ＝ `98b5be9`、`refs/heads/dev` ＝ `d408d79`；远端 tag 仅 `v0.2.0` ⇒ **远端未受影响** |
+| 本地领先 | `main` 领先 `origin/main` **62** 个提交（**落后 0**）；`dev` 领先 `origin/dev` **128** 个提交（**落后 0**） |
+| `main` 上的版本 | `git show HEAD:Cargo.toml` ⇒ `version = "0.3.6"` ✓ |
+| 工作树 | lane / `dev` **干净**；`main` 仅 `?? docs/14-gemarc-5d-atlas-v10.0/models/`（生成物，按 **B-41** **不入库**） |
+
+⚠️ **远端查询的实录**：本次 `git ls-remote --heads origin` **前两次**因
+`SSL_ERROR_SYSCALL` 失败、**第三次**成功 ⇒ 记为**瞬时网络故障**，不计入仓库状态。
+
+**放行后要做的 2 步**（**待用户明确指示**才执行）：
+
+```powershell
+git -C D:\Rigin push origin main
+git -C D:\Rigin push origin v0.3.6
+```
+
+⚠️ `push origin v0.3.6` 会触发 `.github/workflows/release.yml`（`v*` tag 触发）⇒
+**全量门禁 ＋ `cargo publish --dry-run` ＋ 三平台构建 ＋ artifact 上传**（**不**做真正的
+`cargo publish` —— 需 registry token ＋ 人工确认；且 **B-43** 的 license 未裁定前
+crates.io 发布仍**双重受阻**）。
+
+**说明**：本节所在的**追记提交**在合并与 tag **之后**产生 ⇒ 最终 `main` / `dev` 相对 tag `v0.3.6`
+（指向 `031bc01`）**领先 1 个提交**（与第 30 / 31 / 32 / 33 / 34 轮同一形态）。
+
