@@ -5241,9 +5241,15 @@ if ($Jobs -gt 0) { $jobArgs = @('-j', "$Jobs") }
 第 35 轮在**台账**里记了 53 条就收工，**没有回头改矩阵** ⇒ 本轮由
 「**逐格核对合计与逐組行**」发现。**合计数字必须由逐組行推导，不得独立书写。**
 
-#### 7.37.14 升版 0.3.8 的门禁验证（**干净工作树**，HEAD = `046bcb1`）
+#### 7.37.14 升版 0.3.8 的门禁验证（**干净工作树**）
 
-**基线**：lane `agent/quality-r13` ／ `D:\rigin-wt\r13`；HEAD = `046bcb1`
+⚠️ **本节记录两轮门禁**：第 1 轮在**升版提交** `046bcb1` 上（版本升版改 `Cargo.lock`
+⇒ 全部 crate 指纹失效 ⇒ 最慢）；第 2 轮在**追加本节追记后的 HEAD** `e62d208` 上
+（= 发布候选；与第 1 轮的**唯一差异是本审计文件的 Markdown 追加** ⇒ 对 Rust 编译与门禁行为**零影响**）。
+**发布提交** ＝ 含本节的提交，它与 `e62d208` 的差异**仍然只有本审计文件的 Markdown**
+⇒ 可用 `git show <tag>:docs/14-gemarc-5d-atlas-v10.0/ADVERSARIAL_AUDIT.md` 逐字节复核。
+
+**第 1 轮**：lane `agent/quality-r13` ／ `D:\rigin-wt\r13`；HEAD = `046bcb1`
 （`684715f` 修复 ＋ `046bcb1` 升版）；`dirty_entries=0`；
 rustc 1.98.0 (88d9e12ae 2026-08-18)；`CARGO_TARGET_DIR` = `E:\DevCache\cargo\target-rigin-q6`；
 `RUSTFLAGS = -D warnings`；本机同时有其他项目的 cargo 并发编译 ⇒ **全程 `-j 1`**。
@@ -5302,6 +5308,19 @@ BACKLOG **BILLING_OK**（**72** 件 ／ 待决策 **36** ／ 部分关闭 **8** 
 ⚠️ **环境约束如实登记**：本机同时有其他项目的 cargo 并发编译；版本升版改动了
 `Cargo.lock` ⇒ **全部 crate 的编译指纹失效** ⇒ 第 3 道门禁的 `uai-tests` codegen
 是本轮最慢的一道（**512 s**）。这是**环境级**耗时，不是代码失败。
+
+**第 2 轮（发布候选，HEAD = `e62d208`，`dirty_entries=0`；日志 `E:\DevCache\logs\r36-gates5`）**：
+
+| # | 门禁 | Exit | 秒 | | # | 门禁 | Exit | 秒 |
+|---|---|---|---|---|---|---|---|---|
+| 1 | fmt | 0 | 1.5 | | 5 | release | 0 | 0.7 |
+| 2 | clippy | 0 | 2.5 | | 6 | doc-build | 0 | 0.7 |
+| 3 | test | 0 | 219.0 | | 7 | topology | 0 | 1.3 |
+| 4 | doc | 0 | 5.4 | | 8 | evidence | 0 | 0.5 |
+
+⇒ **ALL GATES PASSED: 8 / 8**（第 7 道命中 **30** 条 / 另 **251** 条被过滤；
+第 8 道命中 **4** 条 / 另 **277** 条被过滤 —— 与第 1 轮一致）。
+耗时骤降（`test` **512 s → 219 s**）是因编译指纹已就绪 ⇒ 与代码无关。
 
 #### 7.37.15 合并到 `dev` / `main` ＋ 本地 tag `v0.3.8` ＋ push ＋ 远端复核
 
