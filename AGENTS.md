@@ -30,7 +30,7 @@ Universal Rig 表示，经物理验证闭环形成可自我修正的结果。Ske
   引用项目阶段仍**以代码与 `git log` 为准**。
   **第 35 轮（2026-12-25）**：**`UC-01~09` 业务场景落成可执行用例** —— 新增
   `uai-tests/tests/st_business_scenarios.rs`（**7** 条：UC-01 / 02 / 03 / 04 / 05 / 08 / 09）
-  ＋ `scripts/run_st_uc_scenarios.ps1`（报告 `reports/st-uc/`，KPI `business_scenario_pass_rate`
+  ＋ `scripts/run_st_uc_scenarios.ps1`（报告 `reports/st-uc/`，KPI `scenario_pass_rate`
   ＝ **0.5714**）；CI 的 `system-test` job 增至**两步**（第二步 ＋ `st-uc-report` artifact）；
   测试 416 → **423** 条、CLI 仍 **10** 个子命令、CI 仍 **9** 个 job、BACKLOG 64 → **66** 件
   （**B-66 关闭**、**B-65 新增**）。本轮另有 **1 处 Rust 修复**：`observability::init()` 的
@@ -132,7 +132,7 @@ pwsh -NoProfile -File scripts/run_st_uc_scenarios.ps1 -RepoRoot . -TargetDir <la
 ⚠️ 与上者**同样**先 `cargo build -p uai-cli` —— `UC-01` / `UC-05` / `UC-09` 走**产品 CLI**
 路径（`rig` / `correct` / `corrections` / `batch-submit`）。
 ⚠️ **与 `AC-01~08` 是两个不同集合** ⇒ **两个报告目录**（`reports/st/` 与 `reports/st-uc/`）、
-**两个 KPI**（`acceptance_pass_rate` 与 `business_scenario_pass_rate`）⇒ **互不污染**。
+**两个 KPI**（`acceptance_pass_rate` 与 `scenario_pass_rate`）⇒ **互不污染**。
 
 
 改动前后建议先确认内存余量（并行崩机的唯一可靠预警）：

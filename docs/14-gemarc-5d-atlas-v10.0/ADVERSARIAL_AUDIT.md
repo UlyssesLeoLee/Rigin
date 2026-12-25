@@ -4736,12 +4736,13 @@ git -C D:\Rigin push origin v0.3.5
 | 产物 | 内容 |
 |---|---|
 | `uai-tests/tests/st_business_scenarios.rs`（**新增**） | **7 条**用例：`st_uc01_static_mesh_decomposition_produces_part_graph` / `st_uc02_hypotheses_include_primary_and_alternative` / `st_uc03_physics_veto_demotes_hypothesis_and_keeps_reports` / `st_uc04_similarity_retrieval_returns_topk_candidates_vector_before_graph` / `st_uc05_human_correction_is_written_into_experience_graph` / `st_uc08_confidence_explanation_separates_positive_and_negative_evidence` / `st_uc09_batch_submit_ten_assets_yields_ten_run_ids`。含**端口级间谍**（`SpyVectorStore` / `SpyGraphStore`，记录调用顺序）与**按候选区分**的物理替身（`SelectivePhysics`） |
-| `scripts/run_st_uc_scenarios.ps1`（**新增**） | ST 业务场景执行器 ＋ 报告聚合（**零依赖** PowerShell；先 `cargo build -p uai-cli`；报告 `reports/st-uc/`；KPI `business_scenario_pass_rate`；**按「文件名 ＋ 内容」双重排除**自己的聚合产物 ⇒ 幂等） |
+| `scripts/run_st_uc_scenarios.ps1`（**新增**） | ST 业务场景执行器 ＋ 报告聚合（**零依赖** PowerShell；先 `cargo build -p uai-cli`；报告 `reports/st-uc/`；KPI `scenario_pass_rate`；**按「文件名 ＋ 内容」双重排除**自己的聚合产物 ⇒ 幂等） |
 | `.github/workflows/ci.yml` | `system-test` job **增第 2 步**（UC 场景）＋ **第 2 个 artifact**（`st-uc-report`）⇒ **job 数仍为 9**（加的是 step，**不是** job） |
 | `uai-core/src/observability.rs` | **1 处**改写：`fmt::layer()` 加 `.with_writer(std::io::stderr)` ⇒ **B-66** 的修复（见 §7.36.5） |
 | `docs/09-st-test-design/UAI-System-Test-Design.md` | **§6.0 实现状态**（9 个 UC 逐条：判定 ＋ 用例名 ＋ 不可判定部分）＋ **§13 实现形态注记**（两个 PowerShell 等价物 ＋ 两个报告 ＋ UC-06 / UC-07 未覆盖的登记） |
 | `docs/09-st-test-design/06-business-scenarios.md` / `13-cicd.md` | **拆分产物**（**由 `scripts/split_docs.ps1` 幂等重生成**，**未手工编辑**；`-Check` 0 漂移 / exit 0） |
 | 报告分片的 `scenario_id` | 采用规格 §14.1 的 **`ST-UC-01~09`** 约定（与 `AC` 侧的 `ST-AC-01~08` **同形**）⇒ 报告可直接与 §14.1 / §14.2 的需求追踪表对接（**首版曾用 `UC-01~09`，本轮已对齐**） |
+| KPI 名 | 采用规格 §12.7.5（拆分产物 `12-acceptance-kpi.md` §7.5）的 **`scenario_pass_rate`**（业务场景通过率）—— 与 `AC` 侧的 `acceptance_pass_rate` **成对**（**首版曾用 `business_scenario_pass_rate`，本轮已对齐**） |
 
 #### 7.36.4 实测：UC 业务场景
 
@@ -4749,7 +4750,7 @@ git -C D:\Rigin push origin v0.3.5
 |---|---|
 | 用例执行 | **7 passed / 0 failed**（`cargo test -p uai-tests --test st_business_scenarios`） |
 | 判定分布 | **pass 4**（UC-01 / 03 / 05 / 09）／ **partial 3**（UC-02 / 04 / 08）／ **fail 0** |
-| KPI | `business_scenario_pass_rate` ＝ **0.5714**（partial **不计入**通过 —— 未闭合就是未闭合） |
+| KPI | `scenario_pass_rate` ＝ **0.5714**（partial **不计入**通过 —— 未闭合就是未闭合） |
 | 聚合产物 | `reports/st-uc/st-uc-report.json` ＋ `reports/st-uc/st-uc-report.md` |
 | 与 `AC-01~08` 的关系 | `reports/st/` 的 `acceptance_pass_rate` **未受影响**（**两个目录、两个 KPI**） |
 
@@ -4798,3 +4799,48 @@ UC-01 / UC-05 / UC-09 三条走**产品 CLI** 的用例同时是那条修复的�
 | `AGENTS.md` | §1 第 35 轮条目 ＋ §2.3 执行器 ＋ §2.4 脚本清单 ＋ §5 CI 表（`system-test` 两步） |
 | 根 `README.md` | 当前实现状态表（新增 UC 业务场景行 ＋ ST job 行更新）＋ 测试规模 **416 → 423** ＋ 未决项 **64 / 31 → 66 / 32** ＋ 「0.3.1 ~ 0.3.5 未发布」→「**0.3.1 ~ 0.3.6**」 |
 | `CHANGELOG.md` | 新增 `[0.3.6]` |
+
+#### 7.36.7 门禁与 ST 验收（实测）
+
+| 轮次 | HEAD | 门禁 | 耗时（s，依次 fmt／clippy／test／doc／release／doc-build） |
+|---|---|---|---|
+| 第 1 轮（工作树，未提交） | — | **5 / 6**（**clippy 红**） | 0.70 ／ **101（失败）** ／ 624.70 ／ 3.00 ／ 75.10 ／ 21.30 |
+| 第 2 轮 | `ecc0bf8`（`dirty_entries=0`） | **6 / 6** | 0.90 ／ 1.00 ／ 132.00 ／ 4.80 ／ 0.50 ／ 0.60 |
+| 第 3 轮（最终） | `5e2f4d8`（`dirty_entries=0`） | **6 / 6** | 2.30 ／ 12.40 ／ 202.20 ／ 5.20 ／ 0.80 ／ 0.80 |
+
+⚠️ **第 1 轮的 clippy 曾红，本轮已同轮自纠（如实登记）**：首版用例文件有 **5** 处
+clippy 告警 —— `doc_markdown` × **4**（`PoC` / `validation_result` 未加反引号）
+＋ `needless_borrows_for_generic_args` × **1**（`read_dir(&fixture(...))` 的多余借用）
+⇒ 已逐条修正（补反引号 ＋ 去掉多余借用）⇒ 复跑 **exit 0**。
+**不重写历史**：第 1 轮的红灯记录在此保留（第 33 轮 §7.34.8 同一纪律）。
+
+| 项 | 值 |
+|---|---|
+| 测试总数 | **423 passed / 0 failed / 0 ignored**（416 ＋ 新增 7；含 1 条 doc-test） |
+| ST 验收（`AC-01~08`，`scripts/run_st_acceptance.ps1`） | exit 0，**8 / 8 passed**（90.67 s）；判定 pass 5 ／ partial 3 ／ fail 0；`acceptance_pass_rate` ＝ **0.625**（**与既有口径一致**，未被本轮改动）；latency p50 = 15218.94 ms ／ p95 = 40114.23 ms ／ p99 = 40114.23 ms |
+| UC 业务场景（`scripts/run_st_uc_scenarios.ps1`） | exit 0，**7 / 7 passed**（45.00 s）；判定 pass 4 ／ partial 3 ／ fail 0；`scenario_pass_rate` ＝ **0.5714**；latency p50 = 5.66 ms ／ p95 = 39078.18 ms ／ p99 = 39078.18 ms；分片 ID 实测为 **`ST-UC-01` ~ `ST-UC-09`**（§14.1 约定） |
+| `cargo package --workspace --offline --no-verify` | exit 0；4 个 crate 均 **v0.3.6**；**4 个**第三方包的 yanked warning（`pin-project-lite v0.2.17` / `serde v1.0.229` / `serde_core v1.0.229` / `serde_derive v1.0.229`）⇒ **B-59 仍在** |
+| release 冒烟 | `uai-cli --version` ⇒ **`uai-cli 0.3.6`** |
+| 文档漂移 | `split_docs.ps1 -Check` **0 漂移 / exit 0**；`generate_index.ps1 -Check` **0 漂移 / exit 0**；`gen_edge_case_fixtures.ps1 -Check` **0 漂移 / exit 0** |
+| BACKLOG 逐格校验 | **`BILLING_OK`**（合计 **66**、待决策 **32**、已关闭 **18**；「关闭记录」表 **18** 行与「已关闭」桶**逐 ID 一致**） |
+
+#### 7.36.8 升版 0.3.6
+
+- **6 处**（与第 30~34 轮同口径）：根 `Cargo.toml` 的 `[workspace.package] version` ＋
+  `uai-cli/Cargo.toml` 的版本对齐注释 ＋ `uai-cli` 的 `uai-core` 依赖 ＋
+  `uai-mock-providers/Cargo.toml` 的 `uai-core` 依赖 ＋ `uai-tests/Cargo.toml` 的
+  `uai-core` / `uai-mock-providers` 依赖；
+  `uai-core/Cargo.toml` **无版本字面量**（`version.workspace = true` 继承）⇒ **未改动**。
+- `Cargo.lock`：**仅 4 个成员条目** `version` 联动（**4+ / 4−**）；实测
+  `cargo update --workspace --offline --verbose` ⇒ **`Locking 4 packages`** ＋
+  **53 个第三方依赖全部 `Unchanged`**（零新增 / 零移除 / 零降级）。
+- **零新增外部依赖**（`AGENTS.md` §3 约束 2 遵守）；`unsafe_code = "forbid"` 未动。
+
+#### 7.36.9 授权边界（与第 29~34 轮同一口径）
+
+- `push origin main` / `push origin v0.3.6` **未执行** —— 等用户明确放行
+  （问卷自动选中 **≠** 用户确认）；
+- crates.io **不发布** —— 根 `LICENSE`（AGPL-3.0）与 `Cargo.toml` 的 `MIT OR Apache-2.0`
+  仍不一致（**B-43**，经 owner 裁定维持现状），**license 不碰**；
+- 本地动作（升版 / CHANGELOG / 合并 / tag）**全部可回退**。
+

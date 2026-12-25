@@ -23,6 +23,13 @@
 > **本版本有 Rust 代码变更**：`uai-core/src/observability.rs`（**1 处** writer 改写 ＋ 缺陷修复）
 > ＋ `uai-tests/tests/st_business_scenarios.rs`（**新增 7 条**业务场景用例）。
 > **未 `push`** —— `push origin main` / `push origin v0.3.6` 等用户明确放行（见审计 §7.36）。
+> **门禁**：两轮各 **6 / 6** 全绿（HEAD `ecc0bf8` 与最终 `5e2f4d8`，均 `dirty_entries=0`）；
+> 测试 **423** passed / 0 failed；ST 验收（`AC-01~08`）**8 / 8**（`acceptance_pass_rate` ＝ **0.625**）；
+> UC 业务场景 **7 / 7**（`scenario_pass_rate` ＝ **0.5714**）；
+> `cargo package --workspace --offline --no-verify` exit 0（4 crate 均 v0.3.6）；
+> release 冒烟 `uai-cli --version` ⇒ **`uai-cli 0.3.6`**。
+> ⚠️ **第 1 轮门禁的 clippy 曾红**（首版用例文件 5 处告警：`doc_markdown` × 4 ＋
+> `needless_borrows_for_generic_args` × 1）⇒ **本轮已同轮自纠**并复跑为绿（审计 §7.36.7）。
 
 ### 新增
 
@@ -30,9 +37,9 @@
   ⇒ 新增 `uai-tests/tests/st_business_scenarios.rs`（**7 条**用例：UC-01 / 02 / 03 / 04 / 05 / 08 / 09）
   ＋ `scripts/run_st_uc_scenarios.ps1`（**零依赖** PowerShell 执行器 ＋ 报告聚合）。
   ⚠️ **与 `AC-01~08` 是两个不同集合** ⇒ **两个报告目录**（`reports/st/` 与 `reports/st-uc/`）、
-  **两个 KPI**（`acceptance_pass_rate` 与 `business_scenario_pass_rate`）⇒ **互不污染**。
+  **两个 KPI**（`acceptance_pass_rate` 与 `scenario_pass_rate`）⇒ **互不污染**。
   实测 **7 passed / 0 failed**，判定 **pass 4 ／ partial 3 ／ fail 0**
-  （`business_scenario_pass_rate` ＝ **0.5714**）。
+  （`scenario_pass_rate` ＝ **0.5714**）。
   CI 的 `system-test` job 增至**两步**（第二步 ＋ `st-uc-report` artifact）⇒ **job 数仍为 9**。
 - **UC-04 的「Vector 先于 Graph」由端口级间谍断言**：Vector 与 Graph 同属**阶段 5** ⇒
   先后顺序**不在** `stage_timeline`；本轮以 `SpyVectorStore` / `SpyGraphStore` 记录调用顺序断言。

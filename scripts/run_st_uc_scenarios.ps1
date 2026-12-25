@@ -21,7 +21,7 @@ ST 业务场景执行器（`UAI-ST-001` §6 `UC-01~09`）。
 1. 执行业务场景（`cargo test -p uai-tests --test st_business_scenarios`）；
 2. 聚合各场景写出的 JSON 分片（`reports/st-uc/UC-*.json`）；
 3. 产出 `reports/st-uc/st-uc-report.json` ＋ `reports/st-uc/st-uc-report.md`，
-   含 `business_scenario_pass_rate`（partial **不计入**通过 —— 未闭合就是未闭合）；
+   含 `scenario_pass_rate`（partial **不计入**通过 —— 未闭合就是未闭合）；
 4. 场景执行失败 ⇒ 退出码非 0。
 
 用法:
@@ -196,7 +196,7 @@ try {
         scenario_passed = $passed
         scenario_partial = $partial
         scenario_failed = $failed
-        business_scenario_pass_rate = $rate
+        scenario_pass_rate = $rate
         latency_p50_ms = [math]::Round($p50, 2)
         latency_p95_ms = [math]::Round($p95, 2)
         latency_p99_ms = [math]::Round($p99, 2)
@@ -224,7 +224,7 @@ try {
     $md += "- 场景总数: **$total**（pass **$passed** ／ partial **$partial** ／ fail **$failed**）"
     # ⚠️ 反引号在 PowerShell 的双引号字符串里是**转义字符** ⇒ Markdown 代码跨度
     # 须用**双反引号**转义（否则首字母会被吃掉）。
-    $md += "- ``business_scenario_pass_rate``: **$rate**（partial **不计入**通过 —— 未闭合就是未闭合）"
+    $md += "- ``scenario_pass_rate``: **$rate**（partial **不计入**通过 —— 未闭合就是未闭合）"
     $md += "- 延迟: p50 = **$([math]::Round($p50, 2)) ms** ／ p95 = **$([math]::Round($p95, 2)) ms** ／ p99 = **$([math]::Round($p99, 2)) ms**"
     $md += ''
     $md += '| 场景 | 判定 | 耗时 (ms) | 说明 |'
@@ -242,7 +242,7 @@ try {
     Write-Host ''
     Write-Host '===== ST UC REPORT ====='
     Write-Host "scenarios: $total  pass: $passed  partial: $partial  fail: $failed"
-    Write-Host "business_scenario_pass_rate: $rate"
+    Write-Host "scenario_pass_rate: $rate"
     Write-Host "latency_ms: p50=$([math]::Round($p50, 2))  p95=$([math]::Round($p95, 2))  p99=$([math]::Round($p99, 2))"
     Write-Host "report: $jsonPath"
     Write-Host "report: $mdPath"

@@ -30,7 +30,7 @@
 
 ⚠️ **本节与 §7 的 `AC-01~08` 是两个不同集合** ⇒ 两套执行器、两个报告目录
 （`reports/st/` 与 `reports/st-uc/`）、两个 KPI（`acceptance_pass_rate` 与
-`business_scenario_pass_rate`）⇒ **互不污染**（聚合脚本按「文件名 + 内容」
+`scenario_pass_rate`）⇒ **互不污染**（聚合脚本按「文件名 + 内容」
 双重排除自己的聚合产物，重复执行幂等）。
 
 ### UC-01-E2E: UC-01 E2E: 静态网格结构分解

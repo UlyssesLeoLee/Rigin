@@ -228,7 +228,7 @@ PoC 阶段 fast/full/nightly 三档; V1+ 阶段加 stress/soak (持续 24h) 用�
 
 ⚠️ **本节与 §7 的 `AC-01~08` 是两个不同集合** ⇒ 两套执行器、两个报告目录
 （`reports/st/` 与 `reports/st-uc/`）、两个 KPI（`acceptance_pass_rate` 与
-`business_scenario_pass_rate`）⇒ **互不污染**（聚合脚本按「文件名 + 内容」
+`scenario_pass_rate`）⇒ **互不污染**（聚合脚本按「文件名 + 内容」
 双重排除自己的聚合产物，重复执行幂等）。
 
 ### UC-01-E2E: UC-01 E2E: 静态网格结构分解
@@ -1539,7 +1539,7 @@ system-test:
 | 脚本 | 覆盖集合 | 场景本体 | 报告 |
 |---|---|---|---|
 | `scripts/run_st_acceptance.ps1` | `AC-01~08` | `uai-tests/tests/st_acceptance.rs` | `reports/st/`（`acceptance_pass_rate`） |
-| `scripts/run_st_uc_scenarios.ps1` | `UC-01~09` 业务场景 | `uai-tests/tests/st_business_scenarios.rs` | `reports/st-uc/`（`business_scenario_pass_rate`） |
+| `scripts/run_st_uc_scenarios.ps1` | `UC-01~09` 业务场景 | `uai-tests/tests/st_business_scenarios.rs` | `reports/st-uc/`（`scenario_pass_rate`） |
 
 两者均在 CI 的 `system-test` job 内执行并各自上传 artifact。
 **UC-06 / UC-07 当前无可执行用例**（见 §6.0）⇒ 上表首行「AC-01~08 + UC-01~09
