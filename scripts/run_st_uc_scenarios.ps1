@@ -144,7 +144,7 @@ try {
         $results = @()
         # 聚合必须**幂等**：上一轮自己产出的聚合文件 `st-uc-report.json` 落在
         # 同一目录 ⇒ 必须按「文件名 + 内容」双重排除，否则会被当成一个场景。
-        Get-ChildItem -Path $reportDir -Filter 'UC-*.json' -File |
+        Get-ChildItem -Path $reportDir -Filter 'ST-UC-*.json' -File |
             Where-Object {
                 $_.Name -notlike '*-metrics.json' -and
                 $_.Name -notlike 'st-uc-report*'

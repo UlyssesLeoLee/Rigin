@@ -4741,6 +4741,7 @@ git -C D:\Rigin push origin v0.3.5
 | `uai-core/src/observability.rs` | **1 处**改写：`fmt::layer()` 加 `.with_writer(std::io::stderr)` ⇒ **B-66** 的修复（见 §7.36.5） |
 | `docs/09-st-test-design/UAI-System-Test-Design.md` | **§6.0 实现状态**（9 个 UC 逐条：判定 ＋ 用例名 ＋ 不可判定部分）＋ **§13 实现形态注记**（两个 PowerShell 等价物 ＋ 两个报告 ＋ UC-06 / UC-07 未覆盖的登记） |
 | `docs/09-st-test-design/06-business-scenarios.md` / `13-cicd.md` | **拆分产物**（**由 `scripts/split_docs.ps1` 幂等重生成**，**未手工编辑**；`-Check` 0 漂移 / exit 0） |
+| 报告分片的 `scenario_id` | 采用规格 §14.1 的 **`ST-UC-01~09`** 约定（与 `AC` 侧的 `ST-AC-01~08` **同形**）⇒ 报告可直接与 §14.1 / §14.2 的需求追踪表对接（**首版曾用 `UC-01~09`，本轮已对齐**） |
 
 #### 7.36.4 实测：UC 业务场景
 

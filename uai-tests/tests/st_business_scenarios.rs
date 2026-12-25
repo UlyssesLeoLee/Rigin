@@ -40,6 +40,9 @@
 //!   `cargo build -p uai-cli`（`scripts/run_st_uc_scenarios.ps1` 已内置该步骤；
 //!   CI 的 `system-test` job 同）。
 //! - 报告目录由环境变量 `UAI_ST_UC_REPORT_DIR` 覆盖（默认：仓库根 `reports/st-uc/`）。
+//! - 报告分片的 `scenario_id` 采用规格 §14.1 的 **`ST-UC-01~09`** 约定
+//!   （与 `AC` 侧的 `ST-AC-01~08` 同形）⇒ 报告可直接与 §14.1 / §14.2 的
+//!   需求追踪表对接。
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -439,7 +442,7 @@ fn st_uc01_static_mesh_decomposition_produces_part_graph() {
     );
 
     write_report(
-        "UC-01",
+        "ST-UC-01",
         "pass",
         started.elapsed().as_secs_f64() * 1000.0,
         &[
@@ -585,7 +588,7 @@ fn st_uc02_hypotheses_include_primary_and_alternative() {
     );
 
     write_report(
-        "UC-02",
+        "ST-UC-02",
         "partial",
         started.elapsed().as_secs_f64() * 1000.0,
         &[
@@ -736,7 +739,7 @@ fn st_uc03_physics_veto_demotes_hypothesis_and_keeps_reports() {
     );
 
     write_report(
-        "UC-03",
+        "ST-UC-03",
         "pass",
         started.elapsed().as_secs_f64() * 1000.0,
         &[
@@ -890,7 +893,7 @@ fn st_uc04_similarity_retrieval_returns_topk_candidates_vector_before_graph() {
     );
 
     write_report(
-        "UC-04",
+        "ST-UC-04",
         "partial",
         started.elapsed().as_secs_f64() * 1000.0,
         &[
@@ -1023,7 +1026,7 @@ fn st_uc05_human_correction_is_written_into_experience_graph() {
     );
 
     write_report(
-        "UC-05",
+        "ST-UC-05",
         "pass",
         started.elapsed().as_secs_f64() * 1000.0,
         &[
@@ -1150,7 +1153,7 @@ fn st_uc08_confidence_explanation_separates_positive_and_negative_evidence() {
     );
 
     write_report(
-        "UC-08",
+        "ST-UC-08",
         "partial",
         started.elapsed().as_secs_f64() * 1000.0,
         &[
@@ -1325,7 +1328,7 @@ fn st_uc09_batch_submit_ten_assets_yields_ten_run_ids() {
     );
 
     write_report(
-        "UC-09",
+        "ST-UC-09",
         "pass",
         elapsed_ms,
         &[
