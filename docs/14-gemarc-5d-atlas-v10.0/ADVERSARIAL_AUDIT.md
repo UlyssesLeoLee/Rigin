@@ -4991,7 +4991,60 @@ status after reopen: JsonSchemaError { field: "run_id", reason: "unknown run_id"
 
 #### 7.37.7 门禁取证
 
-（本节在门禁实跑后补记。）
+**归档门禁**：在**干净工作树**（`dirty_entries=0`）上跑 `scripts/run_ci_gates.ps1` 的**全部 8 道**
+（HEAD = `a2af0226d4ed4b40a5214f60471a7b238a6a3d70`，`rustc 1.98.0 (88d9e12ae 2026-08-18)`，
+日志目录 `E:\DevCache\logs\r36-gates2`，`CARGO_TARGET_DIR=E:\DevCache\cargo\target-rigin-q6`）：
+
+| # | 门禁 | 命令 | exit | 秒 |
+|---|---|---|---|---|
+| 1 | fmt | `cargo fmt --all -- --check` | **0** | 39.6 |
+| 2 | clippy | `cargo clippy --all-targets --all-features -j 1 -- -D warnings` | **0** | 87.5 |
+| 3 | test | `cargo test --all-features --no-fail-fast -j 1` | **0** | 1474.4 |
+| 4 | doc | `cargo test --doc -j 1` | **0** | 66.3 |
+| 5 | release | `cargo build --release --workspace -j 1` | **0** | 1843.8 |
+| 6 | doc-build | `cargo doc --no-deps --workspace -j 1` | **0** | 571.4 |
+| 7 | topology（EXIT-007 隔离） | `cargo test -p uai-core --lib topology -j 1` | **0** | 807.1 |
+| 8 | evidence（EXIT-007 隔离） | `cargo test -p uai-core --lib evidence:: -j 1` | **0** | 6.8 |
+
+⇒ **ALL GATES PASSED: 8 / 8**（脚本 exit 0）。
+
+第 3 道的**测试规模**（逐二进制实测，`0 failed` / `0 ignored`）：
+uai-cli 8 ／ api_cli_integration 26 ／ cli_integration 10 ／ uai-core 281 ／
+uai-mock-providers 22 ／ exit_002_counterexample 3 ／ **exit_criteria 8** ／
+integration_test 29 ／ mock_contract 9 ／ pipeline_integration 11 ／ provider_swap 8 ／
+st_acceptance 8 ／ st_business_scenarios 7 ＝ **430** ＋ doc-test **1** ＝ **431**。
+
+第 7、8 道的**隔离证据**：过滤器 `topology` 实际命中 **30** 条
+（`topology::tests::*` ＋ `topology_features::tests::*`，另 **251** 条被过滤掉）；
+过滤器 `evidence::` 命中 **4** 条（另 **277** 条被过滤掉）
+⇒ 「Geometry / Topology **独立于 Decomposition** 单独运行」在 CI 报告里**看得见**
+（此前全量 `cargo test` 报告里**看不出**这两个模块被单独跑过 —— 这正是第 7、8 道门禁补的缺口）。
+
+**三套执行器与 KPI（同一 HEAD）**：
+
+| 执行器 | 集合 | 报告目录 | KPI |
+|---|---|---|---|
+| `run_st_acceptance.ps1` | `AC-01~08` | `reports/st/` | `acceptance_pass_rate` = **0.625**（8 条：pass 5 ／ partial 3 ／ fail 0） |
+| `run_st_uc_scenarios.ps1` | `UC-01~09` | `reports/st-uc/` | `scenario_pass_rate` = **0.5714**（7 条：pass 4 ／ partial 3 ／ fail 0） |
+| `run_exit_criteria.ps1` | `EXIT-001~008` | `reports/exit/` | `exit_criteria_pass_rate` = **0.5** ／ `exit_criteria_closure_rate` = **0.5**（8 条：pass 4 ／ partial 4 ／ fail 0，含人工残留 **4**） |
+
+**其他取证**：
+
+- `cargo package --workspace --offline --no-verify` ⇒ **exit 0**（`Packaged 11 files, 222.2KiB`）；
+  期间出现 `serde v1.0.229` 等 **yanked** 告警 ⇒ 已登记 **B-59**，**本轮不改 `Cargo.lock`**；
+- release 产物冒烟：`target/release/uai-cli.exe --version` ⇒ **`uai-cli 0.3.7`**（exit 0，
+  二进制 **3 038 208** B，构建于 12:56:51）；
+- 三项漂移门禁：`split_docs.ps1 -Check` ／ `generate_index.ps1 -Check` ／
+  `gen_edge_case_fixtures.ps1 -Check` ⇒ **0 漂移 / exit 0**（0 / 0 / 0）；
+- BACKLOG 汇总校验 ⇒ `BILLING_OK`（逐条总数 **70** ／ 待决策 **36** ／ 部分关闭 **8** ／ 已关闭 **18**）。
+
+⚠️ **本轮门禁的环境约束（如实登记）**：本机同时有 **5~14 个其他项目的 cargo** 并发编译
+（`D:\Physis`、vmio、aiweb-console、star-api-rest 等），空闲物理内存一度只剩 **0.51 GB**
+（总 31.76 GB）⇒ 单个测试 crate 的 codegen 跑了 **> 30 min**，一次单跑退出准则用例被
+**30 min 超时**杀掉（**环境级失败，非代码失败**）；本 lane 始终保持 `-j 1`
+（同一时刻只有 **1** 个 rustc），以避开 `AGENTS.md` §2.2 记载的
+`0xc0000409 STATUS_STACK_BUFFER_OVERRUN` 崩机。门禁耗时因此**显著**高于往轮
+（如实记录，**不折算**）。
 
 #### 7.37.8 升版 0.3.7
 
@@ -5011,3 +5064,43 @@ status after reopen: JsonSchemaError { field: "run_id", reason: "unknown run_id"
 #### 7.37.10 合并到 `dev` / `main` ＋ 本地 tag ＋ push ＋ 远端复核
 
 （本节在合并 / tag / push 后补记。）
+
+#### 7.37.11 第二个自纠项：上一轮行尾归一脚本引入的**游离 CR** ＋ 缺失的端口 trait import
+
+**症状**（第 36 轮门禁第 1 轮，2026-12-25 06:24~06:35）：
+
+| 门禁 | 结果 |
+|---|---|
+| 1 `fmt` | **绿**（`gate-1-fmt.log` 0 字节） |
+| 2 `clippy` | **红** —— **14** 处，全部在 `exit_criteria.rs` |
+| 3 `test` | **红** —— 编译失败：`use of undeclared type VectorProvider` / `GraphProvider` |
+
+本轮为修 clippy 而补做行尾归一后，`cargo fmt --all -- --check` **反而变红**，
+且 `rustc` 的报错行里出现**游离的 `␍` 符号**、`Select-String` 报出的行号（如 **3123**）
+与 `rustc` 报的行号（**1686**）**对不上** ⇒ 指向「源码字节被改坏」。
+
+**字节级取证**：
+
+| 文件 | 症状 | 修复后 |
+|---|---|---|
+| `uai-tests/tests/exit_criteria.rs` | **1691** 行**全部**以 `0D 0A 0D` 结尾（CRLF 之后多一个**游离 CR**）；孤立 CR **1593** 个（落到**下一行行首**） | **73711** 字节（与损坏前记录的体积**一致**）、1691 行、孤立 CR **0**、纯 CRLF |
+| `CHANGELOG.md` | **45** 行同症状（`[0.3.7]` 段） | 45360 字节、575 行、孤立 CR **0**、纯 CRLF |
+
+**根因**（会话快照 `g000000000013` 第 369 行取到原始脚本）：上一轮的 CRLF 归一脚本把 CR
+**追加在 LF 之后**（`$out.Add($b[$i])` **先于** `$out.Add(0x0D)`）⇒ 每行变成 `LF CR`
+⇒ 游离 CR 落到**下一行行首**。上一轮的复核脚本只统计「**LF 之前**有没有 CR」，
+于是把 `LF CR` 判成「纯 LF」⇒ **误报为「归一未生效」**，缺陷被推迟到本轮才暴露。
+
+**处置**（**同轮自纠**）：删除所有「后面不跟 LF」的 `0x0D`（保留真 CRLF）⇒ 恢复为纯 CRLF；
+再用 `cargo fmt --all`（**写模式**）规范化，`cargo fmt --all -- --check` **exit 0**、
+`cargo clippy --all-targets --all-features -- -D warnings` **exit 0**。
+修复后 `exit_criteria.rs` 体积与损坏前记录**完全一致**（73711 字节）
+⇒ 修复**只移除了游离 CR，未改动正文**。
+
+**另一个真实缺陷（同一批）**：clippy 修复把闭包换成 `LlmProvider::name` / `PhysicsProvider::name` /
+`VectorProvider::name` / `GraphProvider::name` 时，**只补了前两个 trait 的 import**，
+`VectorProvider` / `GraphProvider` **未导入** ⇒ `use of undeclared type`（编译失败）。
+已补：`use uai_core::providers::{..., GraphProvider, ..., VectorProvider}`。
+
+**登记**：两处均为**本轮自己引入**的缺陷 ⇒ 如实登记于此，**不重写历史**；
+亦再次印证 `AGENTS.md` §2 的纪律：**行尾归一只认「字节级复核」，不信脚本自述**。
