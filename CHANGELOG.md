@@ -10,6 +10,60 @@
 
 > 当前 draft。下一版本号待定。
 
+## [0.3.7] - 2026-12-25
+
+> workspace 版本号 `0.3.7`（根 `Cargo.toml` `[workspace.package] version`，4 个成员 crate 经
+> `version.workspace = true` 继承）。发布 tag：`v0.3.7`。
+> 该版本**未发布到 crates.io** —— `release.yml` 只做 `cargo publish --dry-run` 打包校验，
+> 真正的 `cargo publish` 需 registry token 并由 maintainer 本地执行；
+> 且根 `LICENSE`（AGPL-3.0）与 `Cargo.toml` 的 `MIT OR Apache-2.0` 声明仍不一致
+> （**B-43**，经 owner 裁定维持现状）。
+> `Cargo.lock` **仅 4 个成员条目** `version` 联动（实测 `cargo update --workspace --offline
+> --verbose` ⇒ **53 个第三方依赖全部 `Unchanged`**，零新增 / 零移除 / 零降级；
+> `Cargo.lock` 的 diff **恰为 4 行**）。
+> **本版本有 Rust 代码变更**：`uai-tests/tests/exit_criteria.rs`（**新增 8 条**退出准则用例）。
+> **本版本的 `push`** —— `push origin main` ＋ `push origin v0.3.7` 经用户**明确放行**后执行；
+> `push origin v0.3.7` 会触发 `release.yml`（全量门禁 ＋ dry-run ＋ 三平台构建）。
+> ⚠️ **实际执行结果以审计 §7.37.10 的远端复核实录为准**（本条在 push 之前提交，不预写结果）。
+
+### 新增
+
+- **PoC 退出准则门禁（`UAI-POC-EXIT-001~008`）**：新增 `uai-tests/tests/exit_criteria.rs`
+  （**8 条**用例 ＋ `reports/exit/EXIT-0NN.json` 分片 ＋ `scripts/run_exit_criteria.ps1`
+  （**369** 行、**零依赖** PowerShell 执行器 ＋ 报告聚合）。
+  ⚠️ **三套集合互不污染**：`AC-01~08`（`reports/st/`、`acceptance_pass_rate`）／
+  `UC-01~09`（`reports/st-uc/`、`scenario_pass_rate`）／`EXIT-001~008`
+  （`reports/exit/`、`exit_criteria_pass_rate` ＋ `exit_criteria_closure_rate`）
+  ⇒ **三个目录、三个 KPI**。
+  判定三态：`pass`（机器可判定期望全成立且无人工残留）／`partial`（成立但含**人工/评审残留**
+  ⇒ **不计入通过**）／`fail`（不成立）；缺失分片补 `fail` ⇒ 报告恒 **8** 条。
+  实测 **8 passed / 0 failed**，判定 **pass 4 ／ partial 4 ／ fail 0**
+  ⇒ `exit_criteria_pass_rate` = **0.5**、`exit_criteria_closure_rate` = **0.5**。
+- **CI**：`system-test` job 增至**三步**（第三步 ＋ `exit-report` artifact）⇒ **job 数仍为 9**；
+  `test` job 增 **EXIT-007 模块隔离**步骤（`cargo test -p uai-core --lib topology` ＋
+  `--lib evidence::`）—— 该准则的「验证方式」＝ **CI 测试报告**，此前全量 `cargo test`
+  **看不出**这两个模块被单独跑过；本地门禁脚本 `scripts/run_ci_gates.ps1` 同步由 **6** 道增至 **8** 道。
+
+### 变更
+
+- **退出准则的判定口径分列**：第 36 轮之前，8 条准则的实现状态只由审计 §7.25~§7.31 的**逐条取证**
+  给出（根 `README.md` 记为「**8 / 8 闭合**」）。变成**可执行门禁**后，
+  「**机器可判定部分全部通过**」与「**全闭合（无人工/评审残留）**」**不再是同一件事**
+  ⇒ 新旧两个口径**分列**（根 `README.md` ＋ `docs/04-poc-plan/05-exit-criteria.md` §5.1），
+  **旧判定作为历史口径保留、不删改**。
+- **BACKLOG 新立 4 件**：**B-67**（`EXIT-006` 的追溯口径三缺口）、**B-68**（需求 §15 与 `EXIT-007`
+  是两条不同约束且 §15 当前不满足）、**B-69**（`rig_compiler::CompileError` 未接入管线 ＋
+  4 个 `CompileStage` 失败分支零覆盖）、**B-70**（「不挂起」无看门狗）—— 均 **待决策**；
+  台账 **66 → 70** 件、待决策 **32 → 36** 件。
+
+### 修复（本轮自己引入、同轮自纠）
+
+- `EXIT-006` 的助手 `store_for()` 会**先清空目录** ⇒ 「落盘 → **重开** store → 查询」那一步
+  把刚写入的 run 删掉 ⇒ 首跑 **7 passed / 1 failed**（exit 101）⇒ 已改为**复用同一路径**
+  ⇒ 复跑 **8 / 8**。如实登记于审计 §7.37.5，**不重写历史**。
+- 首版 clippy 曾红（新用例文件 **14 处**：`redundant_closure_for_method_calls` × 12 ＋
+  `doc_markdown` × 1 ＋ `needless_pass_by_value` × 1）⇒ **同轮自纠**并复跑为绿（审计 §7.37.7）。
+
 ## [0.3.6] - 2026-12-25
 
 > workspace 版本号 `0.3.6`（根 `Cargo.toml` `[workspace.package] version`，4 个成员 crate 经
