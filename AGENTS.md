@@ -167,6 +167,15 @@ python scripts/generate_index.py    # 重新生成各目录 README 索引
 `fix_mesh_parse` / `ipa_standardize_existing` / `ipa_standards` / `reorganize_docs` /
 `update_split_scripts`）的产物**已入库**、**不再需要复跑**，第 33 轮起**标注为历史归档**；
 **5** 个仍需处置（4 份测试设计书/技术选型书生成器 ＋ `gen_atlas_architecture.py`）—— 见 BACKLOG **B-61**。
+第 34 轮对 B-61 ① 的**前提**做了取证（审计 §7.35）：4 个「产物型生成器」的 `OUTPUT` 全部指向
+**仓库重组前的扁平布局** `D:\Rigin\docs\*.md`（旧路径下的 4 个文件**均已不存在**）
+⇒ 即便本机装了 Python，也**只会在 `docs/` 根写出影子文档**、**不更新入库产物**；
+且这 4 个路径**不在** `split_docs.py` 的 `SOURCES` 表与 `generate_index.py` 的目录清单内
+⇒ **三个漂移门禁（`split_docs.ps1 -Check` / `generate_index.ps1 -Check` / `refresh_folder_readmes.ps1`）
+都覆盖不到 `docs/` 顶层的散落 `.md`** ⇒ 新立 BACKLOG **B-64**（影子文档 ＋ 门禁盲区）。
+（`gen_atlas_architecture.py` 是 5 个中**唯一路径正确**的：`REPO` 相对脚本自身，
+输出到按 **B-41** 不入库的 `models/` ⇒ **无影子风险**。）
+⇒ **不预判**「这 4 份文档的唯一事实来源是生成器还是入库文档」；两个可执行选项见审计 §7.35.6。
 目录 README 生成器的模板已陈旧（12/12 漂移）⇒ 见 **B-63**。
 
 ---

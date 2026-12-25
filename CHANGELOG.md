@@ -10,6 +10,39 @@
 
 > 当前 draft。下一版本号待定。
 
+## [0.3.5] - 2026-12-24
+
+> workspace 版本号 `0.3.5`（根 `Cargo.toml` `[workspace.package] version`，4 个成员 crate 经
+> `version.workspace = true` 继承）。发布 tag：`v0.3.5`。
+> 该版本**未发布到 crates.io** —— `release.yml` 只做 `cargo publish --dry-run` 打包校验，
+> 真正的 `cargo publish` 需 registry token 并由 maintainer 本地执行；
+> 且根 `LICENSE`（AGPL-3.0）与 `Cargo.toml` 的 `MIT OR Apache-2.0` 声明仍不一致
+> （**B-43**，经 owner 裁定维持现状）。
+> `Cargo.lock` **仅 4 个成员条目** `version` 联动（实测 `cargo update --workspace --offline
+> --verbose` ⇒ **53 个第三方依赖全部 `Unchanged`**，零新增 / 零移除 / 零降级）。
+> **本版本无 Rust 代码变更** —— 产物为 4 份文档（审计 / BACKLOG / 来源台账 / `AGENTS.md`）。
+> **未 `push`** —— `push origin main` / `push origin v0.3.5` 等用户明确放行（见审计 §7.35.9）。
+
+### 文档
+
+- **B-61 ① 的前提取证**（审计 §7.35）：4 个「产物型生成器」的 `OUTPUT` **指向仓库重组前的扁平布局**
+  `D:\Rigin\docs\*.md`（旧路径下的 4 个文件**均已不存在**）⇒ 即便有 Python 也**只会在 `docs/` 根
+  写出影子文档**、**不更新入库产物**；这 4 份入库文档**确系生成器产物**（表格单元格级字面量
+  覆盖率 **99.2 ~ 99.6%**，章节骨架与 `SECTION_STRUCTURES` 逐项一致）⇒ **技术层面可复现**，
+  但移植需**连带**移植共享库 `ipa_standards.py`（整套 **388 907 B**）
+  ⇒ **① 的关闭条件「移植 ⇒ 产物可再生」并不自动成立**（移植只解决「能跑」，
+  **不解决「谁是唯一事实来源」**）⇒ **不预判**，收敛为两个可执行选项交 owner 裁定。
+- **新立 B-64**：4 个生成器的陈旧输出路径 ⇒ **影子文档 ＋ 漂移门禁盲区**
+  （`split_docs.ps1 -Check` / `generate_index.ps1 -Check` / `refresh_folder_readmes.ps1`
+  均**不覆盖** `docs/` 顶层的散落 `.md`）；当前 `docs/` 顶层**无**任何 `.md`
+  ⇒ **仓内干净**，隐患**尚未发生**。
+- **附带更正**：B-61 的**逐条行**与第 33 轮汇总段**脱钩**（「余 11 个」vs「剩余面 5 个」）
+  ⇒ 已按 `AGENTS.md` §2.4 的实际口径更正为「**11** 个不可复跑，其中 **6** 个已标注历史归档
+  ⇒ **仍需处置 5** 个」。
+- BACKLOG 汇总更新：`待决策` 30 → **31**（B-64 入）、`部分关闭` **8**、`已关闭` **17**、
+  `合计` 63 → **64**；已用脚本按逐条状态列重算，与汇总表**逐格对齐**（校验输出 `BILLING_OK`）。
+- 来源台账 **v10.16 → v10.17**；`AGENTS.md` §2.4 同步 B-61 ① 取证结论与 B-64 登记。
+
 ## [0.3.4] - 2026-12-24
 
 > workspace 版本号 `0.3.4`（根 `Cargo.toml` `[workspace.package] version`，4 个成员 crate 经
