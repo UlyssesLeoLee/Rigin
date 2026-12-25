@@ -4429,3 +4429,22 @@ git -C D:\Rigin tag -a v0.3.4 -F <msgfile>
 git -C D:\Rigin push origin main
 git -C D:\Rigin push origin v0.3.4
 ```
+
+**合并与远端复核（实测）**：
+
+| 项 | 值 |
+|---|---|
+| `main` | `fd273d0`（第 33 轮 **7** 个提交） |
+| `dev` | `fd273d0`（与 `main` **同一提交**） |
+| lane `agent/quality-r10` | `fd273d0`（与 `dev` / `main` **同一提交**） |
+| 本地 tag | `v0.3.4`（annotated；tag 对象 `1ad6d27` → 提交 `fd273d0`） |
+| 本地 tag 清单 | `v0.2.0` / `v0.3.0` / `v0.3.1` / `v0.3.2` / `v0.3.3` / `v0.3.4`（**均未 push**） |
+| 远端 refs | `origin/main` = `98b5be9`、`origin/dev` = `d408d79`；远端 tag 仅 `v0.2.0` ⇒ **远端未受影响** |
+| 本地领先 | `main` 领先 `origin/main` **49** 个提交（**落后 0**）；`dev` 领先 `origin/dev` **115** 个提交（**落后 0**） |
+| `main` 上的版本 | `git show HEAD:Cargo.toml` ⇒ `version = "0.3.4"` ✓ |
+| 工作树 | lane / `dev` **干净**；`main` 仅 `?? docs/14-gemarc-5d-atlas-v10.0/models/`（生成物，按 **B-41** **不入库**） |
+
+**说明**：本节所在的**追记提交**在合并与 tag **之后**产生 ⇒ 最终 `main` / `dev` 相对 tag `v0.3.4`
+（指向 `fd273d0`）**领先 1 个提交**（与第 30 / 31 / 32 轮同一形态）。
+
+**release 二进制冒烟**（`target/release/uai-cli.exe`，v0.3.4）见 §7.34.9。
