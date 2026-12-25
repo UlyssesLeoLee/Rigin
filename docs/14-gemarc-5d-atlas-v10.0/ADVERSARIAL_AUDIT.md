@@ -5240,3 +5240,69 @@ if ($Jobs -gt 0) { $jobArgs = @('-j', "$Jobs") }
 ⚠️ **教训**：「台账已声称同步」**不等于**「文档已同步」——
 第 35 轮在**台账**里记了 53 条就收工，**没有回头改矩阵** ⇒ 本轮由
 「**逐格核对合计与逐組行**」发现。**合计数字必须由逐組行推导，不得独立书写。**
+
+#### 7.37.14 升版 0.3.8 的门禁验证（**干净工作树**，HEAD = `046bcb1`）
+
+**基线**：lane `agent/quality-r13` ／ `D:\rigin-wt\r13`；HEAD = `046bcb1`
+（`684715f` 修复 ＋ `046bcb1` 升版）；`dirty_entries=0`；
+rustc 1.98.0 (88d9e12ae 2026-08-18)；`CARGO_TARGET_DIR` = `E:\DevCache\cargo\target-rigin-q6`；
+`RUSTFLAGS = -D warnings`；本机同时有其他项目的 cargo 并发编译 ⇒ **全程 `-j 1`**。
+
+**8 道门禁**（`scripts/run_ci_gates.ps1`，日志 `E:\DevCache\logs\r36-gates4`）：
+
+| # | 门禁 | Exit | 秒 | 对应 CI job |
+|---|---|---|---|---|
+| 1 | fmt | 0 | 5.2 | `lint` |
+| 2 | clippy | 0 | 161.0 | `lint` |
+| 3 | test | 0 | 512.0 | `test` |
+| 4 | doc | 0 | 9.5 | `test`（第 2 步） |
+| 5 | release | 0 | 109.5 | `build` |
+| 6 | doc-build | 0 | 36.4 | `docs` |
+| 7 | topology | 0 | 40.6 | `test`（第 3 步，EXIT-007 隔离） |
+| 8 | evidence | 0 | 0.8 | `test`（第 3 步，EXIT-007 隔离） |
+
+⇒ **ALL GATES PASSED: 8 / 8**（13:46:47 → ≈14:01，约 **15 min**）。
+
+**测试规模**：**431** 条（430 ＋ doc-test 1）**0 failed / 0 ignored**
+（对 15 条 `test result:` 行逐条求和复核）。
+
+**隔离证据**（第 7、8 道）：`topology` 过滤器命中 **30** 条（另 **251** 条被过滤）；
+`evidence::` 命中 **4** 条（另 **277** 条被过滤）
+⇒ 「Geometry / Topology 可独立于 Decomposition 单独运行」在 CI 报告里**看得见**。
+
+**三套执行器（`-Jobs 0` ＝ CI 的确切参数）**：
+
+| 执行器 | Exit | 秒 | KPI |
+|---|---|---|---|
+| `run_st_acceptance.ps1`（AC-01~08） | 0 | 75.4 | `acceptance_pass_rate` = **0.625** |
+| `run_st_uc_scenarios.ps1`（UC-01~09） | 0 | 33.2 | `scenario_pass_rate` = **0.5714** |
+| `run_exit_criteria.ps1`（EXIT-001~008） | 0 | 37.3 | `exit_criteria_pass_rate` = **0.5** ＋ `exit_criteria_closure_rate` = **0.5** |
+
+⇒ **三个目录、三个 KPI，互不污染**；退出准则 **8 / 8 passed**
+（判定 `pass` **4** ／ `partial` **4** ／ `fail` **0** —— `partial` 含人工/评审残留，
+**不计入通过** ⇒ 两个 KPI 都是 **0.5**）。
+
+⚠️ **本节是「CI 路径已验证」的证据**：三个执行器**必须**用 **CI 的 `-Jobs 0`** 复跑，
+否则本地用 `-Jobs 1` 会**覆盖不到** `-j 0` 这条路径（这正是 v0.3.7 红灯潜伏 5 轮的根因，
+见 §7.37.12）。本次三个脚本**均 exit 0** ⇒ CI 的 `system-test` job 的三步**本地等价物已通**。
+
+**打包与冒烟**：`cargo package --workspace --offline --no-verify` ⇒ **exit 0**
+（yanked 告警 ＝ 已登记的 **B-59**：4 个第三方包 `pin-project-lite` / `serde` /
+`serde_core` / `serde_derive`）⇒ **未发布到 crates.io**（**B-43**，license 不碰）。
+release 产物冒烟：`uai-cli --version` ⇒ **`uai-cli 0.3.8`**（exit 0，**3 038 208** B）。
+
+**漂移门禁与台账**：三项漂移门禁 **0 漂移 / exit 0**（`split_docs.ps1 -Check` ／
+`generate_index.ps1 -Check` ／ `gen_edge_case_fixtures.ps1 -Check`）；
+BACKLOG **BILLING_OK**（**72** 件 ／ 待决策 **36** ／ 部分关闭 **8** ／ 已关闭 **20**）。
+
+**升版取证**：`cargo update --workspace --offline --verbose` ⇒ **Locking 4 packages** ＋
+**53** 个第三方依赖**全部 `Unchanged`**；`git diff --numstat -- Cargo.lock` ⇒ **`4  4`**
+⇒ diff **恰为 4 行** ⇒ **零新增 / 零移除 / 零降级**。
+
+⚠️ **环境约束如实登记**：本机同时有其他项目的 cargo 并发编译；版本升版改动了
+`Cargo.lock` ⇒ **全部 crate 的编译指纹失效** ⇒ 第 3 道门禁的 `uai-tests` codegen
+是本轮最慢的一道（**512 s**）。这是**环境级**耗时，不是代码失败。
+
+#### 7.37.15 合并到 `dev` / `main` ＋ 本地 tag `v0.3.8` ＋ push ＋ 远端复核
+
+（本节在合并 / tag / push 后补记。）
