@@ -54,7 +54,7 @@ Universal Rig 表示，经物理验证闭环形成可自我修正的结果。Ske
 | `uai-mock-providers` | LLM / Physics / Vector / Graph 四类外部依赖的可配置 Mock 实现 |
 | `uai-tests` | 集成测试 crate ＋ **ST 验收执行器**（`tests/st_acceptance.rs`）＋ **ST 业务场景执行器**（`tests/st_business_scenarios.rs`） |
 
-根 `Cargo.toml` 通过 `[workspace.package]` 统一 `version = "0.3.8"` / `edition = "2021"` / `rust-version = "1.98"`；
+根 `Cargo.toml` 通过 `[workspace.package]` 统一 `version = "0.3.9"` / `edition = "2021"` / `rust-version = "1.98"`；
 4 个子 crate 均以 `xxx.workspace = true` + `[lints] workspace = true` 继承，因此**根配置改一次即全 workspace 生效**。
 
 ⚠️ **唯一的例外 —— 成员间 path 依赖的 `version` 是硬编码字面量，不随 `[workspace.package]` 继承**：
@@ -189,6 +189,12 @@ python scripts/generate_index.py    # 重新生成各目录 README 索引
 ⚠️ **三个执行器的 `-Jobs` 语义**：`-Jobs <= 0` ＝ **不传** cargo 的 `-j`（用满核）——
 **cargo 拒绝 `-j 0`**（报 `error: jobs may not be 0`，exit 101）；
 CI 传的就是 `-Jobs 0` ⇒ 脚本里**不得**把 `$Jobs` 原样拼进 `-j`（第 36 轮踩坑，见审计 §7.37.12）。
+⚠️ **三个执行器的报告目录**：脚本**必须**把 `$RepoRoot` 绝对化（`Resolve-Path`）——
+`cargo test` 把测试进程的 CWD 设为**包根**（`uai-tests/`），聚合脚本的 CWD 是**仓库根**；
+若报告目录是**相对**路径，分片会落进 `uai-tests/reports/...` 而聚合在仓库根**找不到**
+（第 36 轮踩坑，见审计 §7.37.16）⇒ Rust 侧对相对路径**按仓库根解释**。
+⚠️ **三个执行器在运行前清旧分片** —— 否则本轮没写出分片时会读到**上一轮**的分片 ⇒ **假绿**
+（第 36 轮踩坑，见审计 §7.37.17）。
 `scripts/gen_counterexample_fixtures.ps1`（反例夹具确定性生成）、
 `scripts/validate_atlas_architecture.ps1`（图集模型独立校验器）、
 `scripts/cargo-safe.ps1`。**新写自动化脚本一律用 PowerShell 或 Rust**。

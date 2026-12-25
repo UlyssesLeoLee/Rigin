@@ -60,7 +60,7 @@ Rigin 是 **Universal Articulation Intelligence** 项目的代码与文档仓库
 |---|---|---|
 | **真实 Provider 实现** | Local-GPT4All / Local-Rapier **不在依赖树内**（引入即新增外部依赖，须显式授权） | `AGENTS.md` §3 约束 2；BACKLOG **B-44** |
 | **CLI 侧 Provider 配置入口** | `uai-cli` 按 `UAI-API-Reference:67` 只依赖 `uai-core` ⇒ 不装配任何 Provider ⇒ `rig` 走**规则驱动降级路径**（无物理端口 ⇒ `overall_pass = None`） | `uai-cli/src/main.rs:301`；BACKLOG **B-45** |
-| **crates.io 发布** | 根 `LICENSE` 是 AGPL-3.0 而 `Cargo.toml` 声明 `MIT OR Apache-2.0`，**经 owner 裁定维持现状** ⇒ **0.3.1 ~ 0.3.8 均未发布到 crates.io** | BACKLOG **B-43** |
+| **crates.io 发布** | 根 `LICENSE` 是 AGPL-3.0 而 `Cargo.toml` 声明 `MIT OR Apache-2.0`，**经 owner 裁定维持现状** ⇒ **0.3.1 ~ 0.3.9 均未发布到 crates.io** | BACKLOG **B-43** |
 | **Experience Graph 自动写入** | `CorrectionRecord` 无结构化报告字段；`PatternGraph::mine*` **生产调用者为 0** ⇒ 失败案例只能从落盘 run 产物查询 | `uai-core/src/experience.rs`；BACKLOG **B-51** / **B-52** |
 | **`AC-04` 主判据（真实通过率）** | Mock 物理**场景级**预置（`simulate` 丢弃全部输入）⇒ 通过率与资产无关；「正常通过场景 ≥ 70%」实测 **1/7 ≈ 14%** | `uai-mock-providers/src/physics.rs:44`；BACKLOG **B-50** |
 | ~~**CLI 查询修正记录**~~ | **已闭合（`1836ae4`）** —— `uai-cli corrections` 子命令已落地（5 类过滤 ＋ JSON 三段式封装） | `uai-cli/src/main.rs`；BACKLOG **B-54**（已关闭） |

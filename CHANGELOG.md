@@ -10,6 +10,53 @@
 
 > 当前 draft。下一版本号待定。
 
+## [0.3.9] - 2026-12-25
+
+> workspace 版本号 `0.3.9`（根 `Cargo.toml` `[workspace.package] version`，4 个成员 crate 经
+> `version.workspace = true` 继承）。发布 tag：`v0.3.9`。
+> 该版本**未发布到 crates.io** —— `release.yml` 只做 `cargo publish --dry-run` 打包校验，
+> 真正的 `cargo publish` 需 registry token 并由 maintainer 本地执行；
+> 且根 `LICENSE`（AGPL-3.0）与 `Cargo.toml` 的 `MIT OR Apache-2.0` 声明仍不一致
+> （**B-43**，经 owner 裁定维持现状）。
+> `Cargo.lock` **仅 4 个成员条目** `version` 联动（**53** 个第三方依赖全部 `Unchanged`，
+> 零新增 / 零移除 / 零降级；`Cargo.lock` 的 diff **恰为 4 行**）。
+> ⚠️ **本版本有 Rust 代码变更**（3 个测试文件的 `report_dir()`，共 **3** 处）。
+> **本版本的 `push`** —— `push origin main` ＋ `push origin v0.3.9` 经用户**明确放行**后执行；
+> 实际结果以审计 §7.37.19 的远端复核实录为准（本条在 push 之前提交，不预写结果）。
+
+### 修复（本轮发现、同轮自纠）
+
+- **CI `system-test` job 的第二个潜伏缺陷：报告分片落点错位 ＋ 旧分片掩蔽（假绿）**
+  （v0.3.8 的 CI run `51856145644` 红灯）：`cargo test` 本身是 **8 passed / 0 failed**，
+  真正红的是**报告聚合** —— 「缺失准则分片: EXIT-001~008 ⇒ 记为 fail」× 8 ⇒
+  `exit_criteria_pass_rate: 0`。根因是两个互为因果的缺陷：
+  ① **落点错位** —— `cargo test` 把测试进程的 CWD 设为**包根**（`uai-tests/`），
+  聚合脚本的 CWD 是**仓库根**；CI 传 `-RepoRoot .` ⇒ 报告目录环境变量是**相对**路径
+  ⇒ 分片落进 `uai-tests/reports/exit/`，聚合在仓库根**找不到**；
+  ② **旧分片掩蔽** —— 聚合前不清旧分片 ⇒ 本次没写出分片时会读到**上一轮**的分片
+  ⇒ 报出**过期**结论（本地实测：同一「零分片」故障下，无清旧分片时报 **0.5 / 0.5 假绿**，
+  有清旧分片时报 **0 / 0 红**）。
+  **修复**：三个执行器脚本把 `$RepoRoot` **绝对化**（`Resolve-Path`）＋ **运行前清掉旧分片**
+  （`-AggregateOnly` 模式不清）；三个 Rust 用例的 `report_dir()` 对**相对**路径
+  **按仓库根解释**（与默认分支同基准）；`.gitignore` 增 `/uai-tests/reports/`。
+  详见审计 §7.37.16 / §7.37.17；BACKLOG **B-73**（**已关闭**）。
+
+### 变更
+
+- 升版 0.3.8 → 0.3.9：根 `[workspace.package]` ＋ **4 处**成员间 path 依赖字面量
+  ＋ `uai-cli/Cargo.toml` 的对齐注释（共 **6** 处）。
+- `uai-tests/tests/exit_criteria.rs` / `st_acceptance.rs` / `st_business_scenarios.rs`：
+  `report_dir()` 的相对路径解析（各 **1** 处）。
+
+### 验证
+
+- 干净工作树（`dirty_entries=0`）**8 / 8** 门禁全绿 ＋ 三套执行器以 **CI 的确切参数**
+  （`-RepoRoot .` ＋ `-Jobs 0`）复跑全绿 ＋ `cargo package` exit 0 ＋ release 冒烟
+  ⇒ 逐条实测见审计 **§7.37.18**（验证）／**§7.37.19**（发布）。
+- 变异验证 **M-REPORT-1 / M-REPORT-2**：整体回退修复 ⇒ 分片实测落到
+  `uai-tests/reports/exit/`（8 份新文件）而仓库根 **0** 份新增 ⇒ 聚合读不到 ⇒ 红；
+  恢复后 ⇒ 绿 ⇒ 两个修复**都有牙齿**（矩阵 §17.1.2 第十組）。
+
 ## [0.3.8] - 2026-12-25
 
 > workspace 版本号 `0.3.8`（根 `Cargo.toml` `[workspace.package] version`，4 个成员 crate 经
