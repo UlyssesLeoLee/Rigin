@@ -5541,4 +5541,89 @@ BACKLOG **BILLING_OK**（**73** 件 ／ 待决策 **36** ／ 部分关闭 **8** 
 
 #### 7.37.19 合并到 `dev` / `main` ＋ 本地 tag `v0.3.9` ＋ push ＋ 远端复核
 
-（本节在合并 / tag / push 后补记。）
+**合并（本地）**：
+
+| 项 | 值 |
+|---|---|
+| lane 分支 / worktree | `agent/quality-r13` ／ `D:\rigin-wt\r13` |
+| lane 提交 | `dc42317`（fix B-73）→ `82d8d06`（chore 升版 0.3.9）→ `15216de`（docs）→ `70e1fb3`（docs §7.37.18） |
+| 合并到 `dev` | `git -C D:\rigin-wt\dev merge --ff-only agent/quality-r13` ⇒ **Fast-forward** `440f29b..70e1fb3`（20 files，+404 / −20） |
+| 合并到 `main` | `git -C D:\Rigin merge --ff-only dev` ⇒ **Fast-forward** `440f29b..70e1fb3` |
+| 合并后 HEAD | `70e1fb3407c568ebc3a88ad2935102c4d843d825`（main = dev = lane） |
+
+**本地 annotated tag**：
+
+| 项 | 值 |
+|---|---|
+| tag | `v0.3.9`（annotated） |
+| tag 对象 | `522b620796c7eaf9b93f29b6e02f07bb8e0087ee` |
+| 指向的提交 | `70e1fb3407c568ebc3a88ad2935102c4d843d825` |
+
+**push（已获用户明确放行）**：
+
+| 项 | 实录 |
+|---|---|
+| `git push origin main` | `440f29b..70e1fb3  main -> main`（**快进**，无历史改写） |
+| `git push origin v0.3.9` | `* [new tag]  v0.3.9 -> v0.3.9` |
+
+**远端复核（push 后的 `git ls-remote` 实录）**：
+
+```
+d408d7975321a36bb018b4bc83f7f8e9311b03c2	refs/heads/dev
+70e1fb3407c568ebc3a88ad2935102c4d843d825	refs/heads/main
+4607d9bc470bb832b75b7b398bf4122c1e8f9a76	refs/tags/v0.3.8
+440f29b90771f4d29015e1883b76f76bc805c49b	refs/tags/v0.3.8^{}
+522b620796c7eaf9b93f29b6e02f07bb8e0087ee	refs/tags/v0.3.9
+70e1fb3407c568ebc3a88ad2935102c4d843d825	refs/tags/v0.3.9^{}
+```
+
+本地 vs 远端：`git rev-list --left-right --count origin/main...main` ⇒ **0 / 0**；
+`git merge-base --is-ancestor origin/main main` ⇒ **exit 0**（快进）。
+⚠️ **`origin/dev` 未推送**（仍为 `d408d79`）—— 授权范围是「**main ＋ 新版本 tag**」⇒ **不推**。
+
+**远端 workflow 实录（`gh run`）**：
+
+| run | workflow | 结论 | 说明 |
+|---|---|---|---|
+| `51861779184` | **CI**（`main` push） | **success** | **9 / 9** job **全绿** —— 含 **`system-test` job 全 10 步绿**（step 5 ST 验收 ／ 7 UC 场景 ／ **9 退出准则** ／ 10 artifact 上传）。**这是本仓 CI 首次 9/9 全绿**（v0.3.7 因 `-j 0` 红、v0.3.8 因分片落点红） |
+| `51861785413` | **Release**（`v0.3.9` push） | **success** | **5 / 5** job 绿：`Verify (fmt+clippy+test)` ／ `cargo publish --dry-run` ／ Linux ／ Windows ／ macOS ⇒ **三平台产物齐全** |
+
+**CI 上的执行器实录**（`system-test` job 日志）—— 与本地**完全一致**：
+
+| 执行器 | CI 上的 `REPORT_DIR` | KPI | 判定分布 |
+|---|---|---|---|
+| ST 验收（AC-01~08） | `/home/runner/work/Rigin/Rigin/reports/st`（**绝对**） | `acceptance_pass_rate` = **0.625** | pass **5** ／ partial **3** ／ fail **0** |
+| UC 场景（UC-01~09） | `/home/runner/work/Rigin/Rigin/reports/st-uc`（**绝对**） | `scenario_pass_rate` = **0.5714** | pass **4** ／ partial **3** ／ fail **0** |
+| 退出准则（EXIT-001~008） | `/home/runner/work/Rigin/Rigin/reports/exit`（**绝对**） | `exit_criteria_pass_rate` = **0.5** ＋ `exit_criteria_closure_rate` = **0.5** | pass **4** ／ partial **4** ／ fail **0** |
+
+⚠️ **CI 上的 `REPORT_DIR` 是绝对路径** ⇒ §7.37.17 的脚本侧修复**在 CI 上确实生效**
+（v0.3.8 时实录是相对的 `./reports/exit`）。
+
+**artifact 体积对比**（同一 run 家族）：
+
+| artifact | v0.3.8（分片落点错位） | **v0.3.9（修复后）** |
+|---|---|---|
+| `st-report` | **655 B**（空报告） | **6 737 B** |
+| `st-uc-report` | **664 B**（空报告） | **8 180 B** |
+| `exit-report` | **未产出**（step 10 被跳过） | **15 526 B** |
+
+⇒ **报告不再是空的**，这是 B-73 闭合的**端到端**证据。
+
+**Release 第 1 次尝试的 macOS job 被取消（如实登记）**：第 1 次尝试 **4 / 5** 绿，
+`Build uai-cli-macos` 在 GitHub runner 队列中等待 **15 min** 后被**取消**
+（`startedAt` 23:06:17 → `completedAt` 23:21:17，**未执行任何 step、无日志 blob**）
+⇒ 属 **GitHub 侧 runner 调度**，**非**仓库代码失败 ⇒ 执行
+`gh run rerun 51861785413 --failed`（**只重跑被取消的 job**，第 1 次尝试的记录**保留**）
+⇒ 第 2 次尝试 **5 / 5 全绿**。三平台产物：
+`uai-cli-v0.3.9-uai-cli-macos`（1 324 535 B）／
+`uai-cli-v0.3.9-uai-cli-windows-x86_64.exe`（1 205 411 B）／
+`uai-cli-v0.3.9-uai-cli-linux-x86_64`（1 459 487 B）。
+
+⚠️ **口径更正（不溯及改写历史，只登记事实）**：`release.yml` 只做 **`actions/upload-artifact@v4`**，
+**不创建** GitHub Release 对象 ⇒ `gh release list` 为**空**，本仓**至今没有任何 GitHub Release**。
+⇒ §7.37.10 里「⇒ **GitHub Release 产物已生成**」的表述**不精确**，实为
+「**workflow artifact** 已生成」。
+
+⚠️ **不发布 crates.io**：根 `LICENSE`（AGPL-3.0）与 `Cargo.toml` 的 `MIT OR Apache-2.0`
+仍不一致（**B-43**，经 owner 裁定维持现状）⇒ **license 不碰**；
+`release.yml` 只做 `cargo publish --dry-run`（本次**已通过**）。
