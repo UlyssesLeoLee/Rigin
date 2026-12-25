@@ -59,7 +59,7 @@ jobs:
       - run: cargo test --doc
 
   system-test:
-    name: ST (system acceptance AC-01~08)
+    name: ST (system acceptance AC-01~08 + business scenarios UC-01~09)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -86,6 +86,20 @@ jobs:
         with:
           name: st-report
           path: reports/st/
+          if-no-files-found: error
+      # `UAI-ST-001` §6 的**业务场景** `UC-01~09`（与上面的 `AC-01~08` 是
+      # **两个不同集合**）⇒ **两个目录、两份报告**：`reports/st/` 的
+      # `acceptance_pass_rate` 与 `reports/st-uc/` 的
+      # `business_scenario_pass_rate` **互不污染**（两个聚合脚本都按
+      # 「文件名 + 内容」双重排除自己的聚合产物，合并执行也幂等）。
+      # 该脚本同样先 `cargo build -p uai-cli` —— UC-01 / UC-05 / UC-09 走
+      # **产品 CLI** 路径（`rig` / `correct` / `corrections` / `batch-submit`）。
+      - name: ST business scenarios (UC-01~09)
+        run: pwsh -File scripts/run_st_uc_scenarios.ps1 -RepoRoot . -TargetDir "${{ github.workspace }}/target" -Jobs 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: st-uc-report
+          path: reports/st-uc/
           if-no-files-found: error
 
   docs:

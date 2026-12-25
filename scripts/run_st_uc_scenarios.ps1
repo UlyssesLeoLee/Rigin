@@ -1,0 +1,262 @@
+#!/usr/bin/env pwsh
+<#
+ST 业务场景执行器（`UAI-ST-001` §6 `UC-01~09`）。
+
+与 `scripts/run_st_acceptance.ps1` 的分工：
+
+| 脚本 | 覆盖集合 | 场景本体 | 报告目录 |
+|---|---|---|---|
+| `run_st_acceptance.ps1` | 验收标准 `AC-01~08` | `uai-tests/tests/st_acceptance.rs` | `reports/st/` |
+| **本脚本** | 业务场景 `UC-01~09` | `uai-tests/tests/st_business_scenarios.rs` | `reports/st-uc/` |
+
+**为什么分目录**：`acceptance_pass_rate`（`UAI-ST-001` §12.7.5 的度量采集口径）
+只统计 `AC-01~08` 八个场景 ⇒ 把 `UC-*` 分片放进 `reports/st/` 会**污染**该 KPI。
+两个目录、两份报告、两个聚合产物，互不干扰。
+
+**为什么是 PowerShell 而不是 Python**：本机**无 Python**（实测 `python` / `py`
+均 NOT FOUND），且仓库内所有 `scripts/*.py` 在本机**不可复跑**
+（已登记于审计文档）。本脚本用纯 PowerShell 内建实现，**零依赖**、可在本机复跑。
+
+职责（与 `run_st_acceptance.ps1` 一一对应）：
+1. 执行业务场景（`cargo test -p uai-tests --test st_business_scenarios`）；
+2. 聚合各场景写出的 JSON 分片（`reports/st-uc/UC-*.json`）；
+3. 产出 `reports/st-uc/st-uc-report.json` ＋ `reports/st-uc/st-uc-report.md`，
+   含 `business_scenario_pass_rate`（partial **不计入**通过 —— 未闭合就是未闭合）；
+4. 场景执行失败 ⇒ 退出码非 0。
+
+用法:
+  pwsh -File scripts/run_st_uc_scenarios.ps1
+  pwsh -File scripts/run_st_uc_scenarios.ps1 -RepoRoot D:\rigin-wt\r12 -TargetDir E:\DevCache\cargo\target-rigin-q5
+  # CI (ubuntu-latest，pwsh 在 runner 上预装):
+  pwsh -File scripts/run_st_uc_scenarios.ps1 -RepoRoot . -TargetDir "${{ github.workspace }}/target" -Jobs 0
+#>
+
+param(
+    # 仓库根（默认取本脚本所在目录的上一级）
+    [string]$RepoRoot = (Split-Path -Parent $PSScriptRoot),
+    # 私有 target 目录（避免与他人 lane 抢同一把锁）。
+    # **不设默认值** —— 缺省取系统临时目录下的 `rigin-st-uc-target`，
+    # 以免在非 Windows 平台上生成形如 `E:\DevCache\...` 的畸形目录名。
+    [string]$TargetDir = '',
+    # cargo 可执行文件（默认取 PATH 上的 rustup proxy —— 它按仓库根
+    # rust-toolchain.toml 解析 toolchain，与 CI 的 1.98.0 一致）
+    [string]$Cargo = '',
+    # 只跑指定场景（默认全部 UC-*）。每个值是 libtest 的**单个**过滤串
+    # （子串匹配）；给多个时**逐个串行执行**（libtest 只接受一个位置过滤参数）。
+    [string[]]$Only = @(),
+    # 编译并行度（`-j`）。本机内存吃紧 ⇒ 缺省 1；CI 可传 0（用满核）。
+    [int]$Jobs = 1,
+    # 只聚合已有分片，**不**执行场景
+    [switch]$AggregateOnly
+)
+
+$ErrorActionPreference = 'Continue'
+
+if ([string]::IsNullOrWhiteSpace($Cargo)) {
+    $cmd = Get-Command cargo -ErrorAction SilentlyContinue
+    if ($cmd) {
+        $Cargo = $cmd.Source
+    }
+    else {
+        # 与 `run_st_acceptance.ps1` 同口径：优先用 **rustup proxy**
+        # （`<CARGO_HOME>/bin/cargo.exe`）；**不要**退到某个 toolchain 目录里的
+        # cargo.exe（那会绕过 1.98 pin）。
+        $proxy = Join-Path $env:CARGO_HOME 'bin\cargo.exe'
+        if (-not [string]::IsNullOrWhiteSpace($env:CARGO_HOME) -and (Test-Path $proxy)) {
+            $Cargo = $proxy
+        }
+        else {
+            Write-Host 'cargo 未找到（PATH 上没有 cargo，且 $CARGO_HOME\bin\cargo.exe 不存在）' -ForegroundColor Red
+            exit 2
+        }
+    }
+}
+
+if (-not (Test-Path $Cargo)) {
+    Write-Host "cargo 未找到: $Cargo" -ForegroundColor Red
+    exit 2
+}
+
+if ([string]::IsNullOrWhiteSpace($TargetDir)) {
+    $TargetDir = Join-Path ([System.IO.Path]::GetTempPath()) 'rigin-st-uc-target'
+}
+
+$env:CARGO_TARGET_DIR = $TargetDir
+$env:RUSTFLAGS = '-D warnings'
+$env:RUST_BACKTRACE = '1'
+# 报告目录（与 `reports/st/` 分离，避免污染 `acceptance_pass_rate`）
+if ([string]::IsNullOrWhiteSpace($env:UAI_ST_UC_REPORT_DIR)) {
+    $env:UAI_ST_UC_REPORT_DIR = Join-Path $RepoRoot 'reports/st-uc'
+}
+
+Push-Location $RepoRoot
+try {
+    Write-Host "REPO=$RepoRoot"
+    Write-Host "CARGO=$Cargo  TARGET_DIR=$TargetDir  REPORT_DIR=$env:UAI_ST_UC_REPORT_DIR  JOBS=$Jobs"
+
+    $testExit = 0
+
+    if (-not $AggregateOnly) {
+        # ---- 0. 先构建 uai-cli ----
+        # UC-01 / UC-05 / UC-09 走**产品 CLI** 路径（`rig` / `correct` /
+        # `corrections` / `batch-submit`），而 `cargo test -p uai-tests
+        # --test st_business_scenarios` **不会**构建另一个包的二进制
+        # ⇒ 必须显式构建，否则用例找不到二进制。
+        Write-Host ''
+        Write-Host '===== BUILD uai-cli ====='
+        & $Cargo build -p uai-cli -j $Jobs
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "构建 uai-cli 失败 (exit=$LASTEXITCODE)" -ForegroundColor Red
+            exit $LASTEXITCODE
+        }
+
+        # ---- 1. 执行业务场景 ----
+        $cargoArgs = @('test', '-p', 'uai-tests', '--test', 'st_business_scenarios', '-j', "$Jobs", '--', '--nocapture', '--test-threads=1')
+        Write-Host ''
+        Write-Host '===== ST BUSINESS SCENARIOS (UC-01~09) ====='
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        if ($Only.Count -gt 0) {
+            foreach ($scenario in $Only) {
+                Write-Host "--- scenario filter: $scenario ---"
+                & $Cargo @cargoArgs $scenario
+                if ($LASTEXITCODE -ne 0) { $testExit = $LASTEXITCODE }
+            }
+        }
+        else {
+            & $Cargo @cargoArgs
+            $testExit = $LASTEXITCODE
+        }
+        $sw.Stop()
+        Write-Host ("EXIT=$testExit  SECONDS=" + [math]::Round($sw.Elapsed.TotalSeconds, 1))
+    }
+    else {
+        Write-Host ''
+        Write-Host '===== ST BUSINESS SCENARIOS（跳过：-AggregateOnly）====='
+    }
+
+    # ---- 2. 聚合分片 ----
+    $reportDir = $env:UAI_ST_UC_REPORT_DIR
+    if (-not (Test-Path $reportDir)) {
+        Write-Host "无报告目录（场景未写出分片）: $reportDir" -ForegroundColor Yellow
+        $results = @()
+    }
+    else {
+        $results = @()
+        # 聚合必须**幂等**：上一轮自己产出的聚合文件 `st-uc-report.json` 落在
+        # 同一目录 ⇒ 必须按「文件名 + 内容」双重排除，否则会被当成一个场景。
+        Get-ChildItem -Path $reportDir -Filter 'UC-*.json' -File |
+            Where-Object {
+                $_.Name -notlike '*-metrics.json' -and
+                $_.Name -notlike 'st-uc-report*'
+            } |
+            ForEach-Object {
+                try {
+                    $rec = Get-Content -LiteralPath $_.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+                    $hasId = $rec.PSObject.Properties.Name -contains 'scenario_id'
+                    $hasVerdict = $rec.PSObject.Properties.Name -contains 'verdict'
+                    if ($hasId -and $hasVerdict -and
+                        -not [string]::IsNullOrWhiteSpace($rec.scenario_id) -and
+                        $rec.verdict -in @('pass', 'partial', 'fail')) {
+                        $results += $rec
+                    }
+                    else {
+                        Write-Host "跳过非场景分片: $($_.Name)" -ForegroundColor Yellow
+                    }
+                }
+                catch {
+                    Write-Host "分片解析失败: $($_.FullName)" -ForegroundColor Yellow
+                }
+            }
+        $results = @($results | Sort-Object scenario_id)
+    }
+
+    # ---- 3. 汇总 ----
+    $total = $results.Count
+    $passed = @($results | Where-Object { $_.verdict -eq 'pass' }).Count
+    $partial = @($results | Where-Object { $_.verdict -eq 'partial' }).Count
+    $failed = @($results | Where-Object { $_.verdict -eq 'fail' }).Count
+    $rate = if ($total -gt 0) { [math]::Round($passed / $total, 4) } else { 0.0 }
+
+    # 幂等性自检：场景数必须等于**互异** `scenario_id` 数
+    $distinctIds = @($results | ForEach-Object { $_.scenario_id } | Sort-Object -Unique)
+    if ($distinctIds.Count -ne $total) {
+        Write-Host "场景数($total)与互异 scenario_id 数($($distinctIds.Count))不一致 —— 存在重复分片" -ForegroundColor Red
+        exit 1
+    }
+
+    $latencies = @($results | Where-Object { $null -ne $_.elapsed_ms } | ForEach-Object { [double]$_.elapsed_ms } | Sort-Object)
+    $p50 = if ($latencies.Count -gt 0) { $latencies[[math]::Floor($latencies.Count * 0.5)] } else { 0.0 }
+    $p95 = if ($latencies.Count -gt 0) { $latencies[[math]::Min($latencies.Count - 1, [math]::Ceiling($latencies.Count * 0.95) - 1)] } else { 0.0 }
+    $p99 = if ($latencies.Count -gt 0) { $latencies[[math]::Min($latencies.Count - 1, [math]::Ceiling($latencies.Count * 0.99) - 1)] } else { 0.0 }
+
+    $summary = [ordered]@{
+        generated_by = 'scripts/run_st_uc_scenarios.ps1'
+        repo = $RepoRoot
+        scenario_total = $total
+        scenario_passed = $passed
+        scenario_partial = $partial
+        scenario_failed = $failed
+        business_scenario_pass_rate = $rate
+        latency_p50_ms = [math]::Round($p50, 2)
+        latency_p95_ms = [math]::Round($p95, 2)
+        latency_p99_ms = [math]::Round($p99, 2)
+        scenarios = @($results | ForEach-Object {
+                [ordered]@{
+                    scenario_id = $_.scenario_id
+                    verdict = $_.verdict
+                    elapsed_ms = $_.elapsed_ms
+                    notes = @($_.notes)
+                }
+            })
+    }
+
+    $jsonPath = Join-Path $reportDir 'st-uc-report.json'
+    $mdPath = Join-Path $reportDir 'st-uc-report.md'
+    New-Item -ItemType Directory -Force -Path $reportDir | Out-Null
+    [System.IO.File]::WriteAllText(
+        $jsonPath,
+        ($summary | ConvertTo-Json -Depth 8),
+        [System.Text.UTF8Encoding]::new($false))
+
+    $md = @()
+    $md += '# ST 业务场景报告（`UAI-ST-001` §6 `UC-01~09`）'
+    $md += ''
+    $md += "- 场景总数: **$total**（pass **$passed** ／ partial **$partial** ／ fail **$failed**）"
+    # ⚠️ 反引号在 PowerShell 的双引号字符串里是**转义字符** ⇒ Markdown 代码跨度
+    # 须用**双反引号**转义（否则首字母会被吃掉）。
+    $md += "- ``business_scenario_pass_rate``: **$rate**（partial **不计入**通过 —— 未闭合就是未闭合）"
+    $md += "- 延迟: p50 = **$([math]::Round($p50, 2)) ms** ／ p95 = **$([math]::Round($p95, 2)) ms** ／ p99 = **$([math]::Round($p99, 2)) ms**"
+    $md += ''
+    $md += '| 场景 | 判定 | 耗时 (ms) | 说明 |'
+    $md += '|---|---|---|---|'
+    foreach ($r in $summary.scenarios) {
+        $notes = ($r.notes -join '；')
+        $md += "| $($r.scenario_id) | $($r.verdict) | $($r.elapsed_ms) | $notes |"
+    }
+    $md += ''
+    [System.IO.File]::WriteAllText(
+        $mdPath,
+        (($md -join "`r`n") + "`r`n"),
+        [System.Text.UTF8Encoding]::new($false))
+
+    Write-Host ''
+    Write-Host '===== ST UC REPORT ====='
+    Write-Host "scenarios: $total  pass: $passed  partial: $partial  fail: $failed"
+    Write-Host "business_scenario_pass_rate: $rate"
+    Write-Host "latency_ms: p50=$([math]::Round($p50, 2))  p95=$([math]::Round($p95, 2))  p99=$([math]::Round($p99, 2))"
+    Write-Host "report: $jsonPath"
+    Write-Host "report: $mdPath"
+
+    if ($testExit -ne 0) {
+        Write-Host "业务场景执行失败 (exit=$testExit)" -ForegroundColor Red
+        exit $testExit
+    }
+    if ($failed -gt 0) {
+        Write-Host "存在失败场景: $failed" -ForegroundColor Red
+        exit 1
+    }
+    exit 0
+}
+finally {
+    Pop-Location
+}
