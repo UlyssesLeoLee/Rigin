@@ -240,12 +240,20 @@ try {
             }
     }
 
-    # 按 `criterion_id` 建索引（重复分片 ⇒ 保留先出现的那份，并告警）
+    # 按 `criterion_id` 建索引。
+    # ⚠️ **第 38 轮统一口径（审计 §7.39）**：本脚手本原为「重复分片 ⇒ **告警但仍绿**」，
+    # 而第 37 轮给 ST / UC 两个脚本加的「按清单补齐」让**重复分片检测失效**
+    # ⇒ 三个执行器的口径一度**不一致**（本脚手本有告警，ST / UC 完全静默）。
+    # ⇒ 统一为「**告警 ＋ 门禁红**」：分片是「一条准则一份」的事实来源，
+    #    出现两份 ⇒ 要么是残留、要么是写分片的代码有 bug ⇒ 聚合器**不得**静默择一
+    #    （那会让 KPI 取决于文件名排序）。
     $byId = @{}
     foreach ($r in $results) {
         $cid = $r.Record.criterion_id
         if ($byId.ContainsKey($cid)) {
-            Write-Host "重复准则分片: $cid（保留 $($byId[$cid].Source)，忽略 $($r.Source)）" -ForegroundColor Yellow
+            Write-Host "重复准则分片: $cid（已有 $($byId[$cid].Source)，又见 $($r.Source)）" -ForegroundColor Red
+            Write-Host '⇒ 同一准则出现多份分片 ⇒ 聚合器**不得**静默择一（那会让 KPI 取决于文件名排序）' -ForegroundColor Red
+            exit 1
         }
         else {
             $byId[$cid] = $r

@@ -181,9 +181,12 @@ try {
     if (-not (Test-Path $reportDir)) {
         Write-Host "无报告目录（场景未写出分片）: $reportDir" -ForegroundColor Yellow
         $results = @()
+        $resultSources = @()
     }
     else {
         $results = @()
+        # 与 `$results` **索引对齐**的分片文件名（供重复分片自检定位）
+        $resultSources = @()
         # ⚠️ **聚合必须幂等**（2026-12-23 第 30 轮修正）：
         # ① 上一轮**自己产出的聚合文件** `st-report.json` 就落在同一目录里，而
         #    Windows 上 `Get-ChildItem -Filter 'ST-*.json'` **大小写不敏感**
@@ -214,6 +217,7 @@ try {
                         }
                         else {
                             $results += $rec
+                            $resultSources += $_.Name
                         }
                     }
                     else {
@@ -224,7 +228,42 @@ try {
                     Write-Host "分片解析失败: $($_.FullName)" -ForegroundColor Yellow
                 }
             }
-        $results = @($results | Sort-Object scenario_id)
+        # ⚠️ **排序必须成对**（记录 ＋ 来源文件名）—— 第 38 轮自审发现：
+        #    只排 `$results` 而不排 `$resultSources` ⇒ 两个数组**索引错位**
+        #    ⇒ 重复分片时**报给操作者的文件名会指错**（检测结论仍正确，但定位信息错误）。
+        #    ⇒ 这里把「记录 ＋ 文件名」打成对再排序，保持「索引对齐」不变式。
+        if ($results.Count -gt 0) {
+            $paired = @()
+            for ($i = 0; $i -lt $results.Count; $i++) {
+                $paired += [pscustomobject]@{ rec = $results[$i]; source = $resultSources[$i] }
+            }
+            $paired = @($paired | Sort-Object { $_.rec.scenario_id })
+            $results = @($paired | ForEach-Object { $_.rec })
+            $resultSources = @($paired | ForEach-Object { $_.source })
+        }
+    }
+
+    # ---- 2.45 重复分片自检（**必须在补齐之前**）----
+    # ⚠️ **第 38 轮自纠（审计 §7.39）**：第 37 轮的「按预期 id 清单补齐」使
+    # **重复分片检测失效** —— 补齐按清单构造报告 ⇒ 补齐后 `$results` 恒为「一 id 一条」
+    # ⇒ 放在补齐**之后**的互异性检查**永远**不可能触发 ⇒ 重复分片被**静默择一**。
+    # **实测（机器判定 `M_DUP_REGRESSION_CONFIRMED`）**：在重复分片判定为 `pass` 时，
+    # 第 37 轮版脚本 **exit 0（绿）** 且 `acceptance_pass_rate` 由 **0.625** 静默抬高到
+    # **0.75**；第 36 轮末的旧脚本 **exit 1（红）** ⇒ **这是第 37 轮引入的回归**。
+    # ⇒ 修复：把互异性检查移到**原始**分片集合上（补齐之前）。
+    $dupMap = @{}
+    for ($i = 0; $i -lt $results.Count; $i++) {
+        $sid = $results[$i].scenario_id
+        if (-not $dupMap.ContainsKey($sid)) { $dupMap[$sid] = @() }
+        $dupMap[$sid] += $resultSources[$i]
+    }
+    $dups = @($dupMap.GetEnumerator() | Where-Object { $_.Value.Count -gt 1 })
+    if ($dups.Count -gt 0) {
+        foreach ($d in $dups) {
+            Write-Host ("重复场景分片: {0}（{1} 份: {2}）" -f $d.Key, $d.Value.Count, ($d.Value -join ', ')) -ForegroundColor Red
+        }
+        Write-Host '⇒ 同一场景出现多份分片：要么是残留，要么是写分片的代码有 bug ⇒ 聚合器**不得**静默择一（那会让 KPI 取决于文件名排序）' -ForegroundColor Red
+        exit 1
     }
 
     # ---- 2.5 缺失分片补 `fail`（**报告恒 8 条**）----
