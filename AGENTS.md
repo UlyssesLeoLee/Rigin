@@ -44,6 +44,17 @@ Universal Rig 表示，经物理验证闭环形成可自我修正的结果。Ske
   本地门禁脚本由 **6** 道增至 **8** 道；测试 423 → **431** 条、CLI 仍 **10** 个子命令、
   CI 仍 **9** 个 job、BACKLOG 66 → **70** 件（**B-67 ~ B-70 新增**）。
   ⚠️ 三套集合（`AC-01~08` / `UC-01~09` / `EXIT-001~008`）⇒ **三个目录、三个 KPI**，互不污染。
+  **第 37 轮（2026-12-25）**：**ST / UC 执行器的「空报告绿灯」漏洞 ＋ 版本同步门禁** ——
+  两个聚合脚本（`run_st_acceptance.ps1` / `run_st_uc_scenarios.ps1`）原先把「**0 条场景**」计为
+  `$failed` = 0 ⇒ `if ($failed -gt 0)` **不触发** ⇒ **空报告也 exit 0** ⇒ v0.3.8 的 CI 里
+  ST 与 UC 两步在**空报告**下是**绿灯**（只有退出准则那步红，因为它早已把缺失分片补成 `fail`）
+  ⇒ 现按**预期 id 清单**补齐缺失分片为 `fail`（报告条数**恒为** 8 / 7，缺失必红）；
+  新增 `scripts/check_version_sync.ps1`（**零依赖**、跨平台）＋ CI `lint` job 增**第 4 步**
+  （**job 数仍 9**）＋ 本地门禁由 **8** 道增至 **9** 道；测试仍 **431** 条、CLI 仍 **10** 个
+  子命令、BACKLOG 73 → **75** 件（**B-74 / B-75 新增并关闭**）。
+  ⚠️ 本轮另有 **3 处自造缺陷**（升版漏改 1 处成员间 path 依赖字面量、文档补丁 helper 造的
+  **41 个 `CR CR LF`**、同一 helper 的锚点命中**单元格**而非**行边界**导致 BACKLOG 表格两行
+  被拼成一行 —— **被 BACKLOG 账单自检拦下**）—— **均同轮自纠**，详见审计 §7.38。
 
 ### Workspace 结构（4 个成员 crate）
 
@@ -54,7 +65,7 @@ Universal Rig 表示，经物理验证闭环形成可自我修正的结果。Ske
 | `uai-mock-providers` | LLM / Physics / Vector / Graph 四类外部依赖的可配置 Mock 实现 |
 | `uai-tests` | 集成测试 crate ＋ **ST 验收执行器**（`tests/st_acceptance.rs`）＋ **ST 业务场景执行器**（`tests/st_business_scenarios.rs`） |
 
-根 `Cargo.toml` 通过 `[workspace.package]` 统一 `version = "0.3.9"` / `edition = "2021"` / `rust-version = "1.98"`；
+根 `Cargo.toml` 通过 `[workspace.package]` 统一 `version = "0.3.10"` / `edition = "2021"` / `rust-version = "1.98"`；
 4 个子 crate 均以 `xxx.workspace = true` + `[lints] workspace = true` 继承，因此**根配置改一次即全 workspace 生效**。
 
 ⚠️ **唯一的例外 —— 成员间 path 依赖的 `version` 是硬编码字面量，不随 `[workspace.package]` 继承**：
@@ -62,6 +73,15 @@ Universal Rig 表示，经物理验证闭环形成可自我修正的结果。Ske
 （共 4 处）。**升 workspace 版本时必须同步这 4 处**，否则 `cargo` 解析阶段直接失败
 （实测：workspace `0.2.0` ＋ 依赖仍写 `0.1.0` ⇒ `failed to select a version for the requirement
 `uai-core = "^0.1.0"`` / `candidate versions found which didn't match: 0.2.0`）。
+
+⚠️ **2026-12-25 第 37 轮更正（HEAD 对照，不改写上句）**：上句「否则 `cargo` 解析阶段直接失败」
+**只在依赖字面量与 workspace 版本落在不同 caret 区间时成立**。因 path 依赖的 `version` 是
+**caret 需求**（`^0.3.8` ＝ `>=0.3.8, <0.4.0`），只要新版本**仍在同一区间内**
+（如 `0.3.8` → `0.3.10`），**cargo 解析成功、`Cargo.lock` 不变 ⇒ 漏改是「静默」的**。
+实测：v0.3.9 的升版提交 `82d8d06` 漏改了 `uai-tests/Cargo.toml` 的 `uai-mock-providers` 一行
+（对照：0.3.8 的升版提交 `5f5d04f` 两行都改了）⇒ cargo 全程**无任何报错**。
+⇒ 只能靠 `scripts/check_version_sync.ps1` **机械化**兜住（CI `lint` job 第 4 步 ＋ 本地第 9 道
+门禁），详见审计 §7.38。
 同步后 `Cargo.lock` 中 4 个成员条目会随之联动（**第三方依赖不动** ——
 2026-12-23 第 29 轮实测 `cargo update --workspace --offline` 输出
 `Locking 4 packages` ＋ `53 unchanged dependencies`）。
@@ -182,10 +202,14 @@ python scripts/generate_index.py    # 重新生成各目录 README 索引
 `scripts/gen_edge_case_fixtures.ps1`（`tests/fixtures/edge_cases/` 的 **8** 份 `.obj` 夹具生成器；
 `-Check` 只校验漂移不落盘 ⇒ CI `fixture-drift` job）、
 `scripts/refresh_folder_readmes.ps1`（目录 README 漂移检测器；**只报差异、不写盘**）、
-`scripts/run_ci_gates.ps1`（8 道 CI 门禁；第 36 轮起 ＋ EXIT-007 的 2 道模块隔离门禁）、
+`scripts/run_ci_gates.ps1`（**9** 道 CI 门禁；第 36 轮起 ＋ EXIT-007 的 2 道模块隔离门禁；
+**第 37 轮起 ＋ 版本同步门禁**）、
 `scripts/run_st_acceptance.ps1`（ST 验收执行器 ＋ 报告聚合）、
 `scripts/run_st_uc_scenarios.ps1`（ST **业务场景**执行器 `UC-01~09` ＋ `reports/st-uc/` 报告聚合；第 35 轮新增），
 `scripts/run_exit_criteria.ps1`（**PoC 退出准则**执行器 `EXIT-001~008` ＋ `reports/exit/` 报告聚合；第 36 轮新增），
+`scripts/check_version_sync.ps1`（**版本同步**校验器：根 `[workspace.package] version` vs 各成员
+`Cargo.toml` 里**带 `path` 的**依赖 `version` 字面量，逐一比对，不一致即**逐条打印并 exit 1**；
+**零依赖**、跨平台；第 37 轮新增 —— 因 caret 需求会让不一致**静默通过** cargo 解析，见 §1 的更正注记），
 ⚠️ **三个执行器的 `-Jobs` 语义**：`-Jobs <= 0` ＝ **不传** cargo 的 `-j`（用满核）——
 **cargo 拒绝 `-j 0`**（报 `error: jobs may not be 0`，exit 101）；
 CI 传的就是 `-Jobs 0` ⇒ 脚本里**不得**把 `$Jobs` 原样拼进 `-j`（第 36 轮踩坑，见审计 §7.37.12）。
@@ -195,6 +219,12 @@ CI 传的就是 `-Jobs 0` ⇒ 脚本里**不得**把 `$Jobs` 原样拼进 `-j`�
 （第 36 轮踩坑，见审计 §7.37.16）⇒ Rust 侧对相对路径**按仓库根解释**。
 ⚠️ **三个执行器在运行前清旧分片** —— 否则本轮没写出分片时会读到**上一轮**的分片 ⇒ **假绿**
 （第 36 轮踩坑，见审计 §7.37.17）。
+⚠️ **三个执行器按预期 id 清单补齐缺失分片为 `fail`** —— 否则「**0 条场景**」会让
+`$failed` = 0 ⇒ `if ($failed -gt 0)` **不触发** ⇒ **空报告也 exit 0**
+（第 37 轮踩坑，见审计 §7.38）⇒ 报告条数**恒为** 8 / 7 / 8。
+⚠️ **三个执行器对预期 id 清单外的分片「告警后跳过」** —— 补齐逻辑按清单构造报告 ⇒ 清单外的
+分片**不会**进入报告 ⇒ 必须**显式告警**，否则会被**静默丢弃**（第 37 轮补入，与
+`run_exit_criteria.ps1` 的「跳过未知准则分片」**同构**）。
 `scripts/gen_counterexample_fixtures.ps1`（反例夹具确定性生成）、
 `scripts/validate_atlas_architecture.ps1`（图集模型独立校验器）、
 `scripts/cargo-safe.ps1`。**新写自动化脚本一律用 PowerShell 或 Rust**。
@@ -288,7 +318,7 @@ commit 前确认 `git diff --stat` 里没有越界文件（`*.rs` / `docs/**` / 
 
 | job | 职责 | 命令 |
 |---|---|---|
-| `lint` | 静态质量门禁 | `cargo fmt --all -- --check`、`cargo clippy --all-targets --all-features -- -D warnings` |
+| `lint` | 静态质量门禁 | `cargo fmt --all -- --check`、`cargo clippy --all-targets --all-features -- -D warnings`、**版本同步**（`pwsh -File scripts/check_version_sync.ps1` —— 第 37 轮新增，见 §1 的 caret 更正注记） |
 | `test` | 测试 ＋ **EXIT-007 模块隔离**（Geometry/Topology 单元测试单独运行） | `cargo test --all-features --no-fail-fast`、`cargo test --doc`、`cargo test -p uai-core --lib topology`、`cargo test -p uai-core --lib evidence::` |
 | `system-test` | **ST fast（`AC-01~08`）** ＋ `reports/st/` artifact ＋ **ST 业务场景（`UC-01~09`）** ＋ `reports/st-uc/` artifact ＋ **PoC 退出准则（`EXIT-001~008`）** ＋ `reports/exit/` artifact | `pwsh -File scripts/run_st_acceptance.ps1 -RepoRoot . -TargetDir "${{ github.workspace }}/target" -Jobs 0` ＋ `pwsh -File scripts/run_st_uc_scenarios.ps1 …` ＋ `pwsh -File scripts/run_exit_criteria.ps1 …` ＋ 3 × `actions/upload-artifact@v4`（`if-no-files-found: error`） |
 | `docs` | 文档构建（**已收紧** `RUSTDOCFLAGS: -D warnings`，断链已修） | `cargo doc --no-deps --workspace` |
