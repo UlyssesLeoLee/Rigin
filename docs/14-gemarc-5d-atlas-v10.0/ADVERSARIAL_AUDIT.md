@@ -5903,3 +5903,13 @@ $RemoteRuns
 ⚠️ **不发布 crates.io**：根 `LICENSE`（AGPL-3.0）与 `Cargo.toml` 的 `MIT OR Apache-2.0`
 仍不一致（**B-43**，经 owner 裁定维持现状）⇒ **license 不碰**；
 `release.yml` 只做 `cargo publish --dry-run`。
+
+⚠️ **一处发布后的更正（tag 之后）**：CHANGELOG `[0.3.10]` 段的「变更」摘要行原写
+「仅 **2** 个 PowerShell 执行器脚本 ＋ 文档 ＋ 版本号」—— 该枚举**不全**：本版本实际含
+**4** 个 PowerShell 脚本（2 个执行器 ＋ **新增**的 `check_version_sync.ps1` ＋ `run_ci_gates.ps1`）
+＋ **2** 处 workflow（`ci.yml` ＋ `release.yml`）＋ 文档 ＋ 版本号。
+⇒ **tag 之后**更正为完整枚举（**不改变**任何发布事实、**不移动** `v0.3.10` tag；
+该段「变更」「修复」「验证」三条子列表本就逐项列全 ⇒ 只是摘要行与明细对齐）。
+
+**追记提交自身的 CI 实录**：审计 §7.38.12 的追记提交（`c4a583c`）push 后触发的 CI run
+`51916188449` ＝ **success 9 / 9**（与 §7.38.12 记的发布提交 run `51915459773` 同为全绿）。
