@@ -43,6 +43,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all -- --check
       - run: cargo clippy --all-targets --all-features -- -D warnings
+      # 成员间 path 依赖的 `version` 字面量必须与 workspace 版本同步
+      # （caret 需求 `^x.y.z` 会让不一致**静默通过** cargo 解析 ⇒ 只能靠本步兜住；
+      #  2026-12-25 第 37 轮取证：v0.3.9 的升版漏改过一处，见审计 §7.38）。
+      - name: Version sync (workspace vs member path deps)
+        shell: pwsh
+        run: pwsh -File scripts/check_version_sync.ps1
 
   test:
     name: Test

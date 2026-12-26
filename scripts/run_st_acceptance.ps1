@@ -50,6 +50,14 @@ param(
 
 $ErrorActionPreference = 'Continue'
 
+# 场景集合**固定为 8 条**（`docs/09-st-test-design/07-acceptance.md` 的 `AC-01~08`，
+# 分片 `scenario_id` = `ST-AC-01` ~ `ST-AC-08`）⇒ **缺失的分片补 `fail`**，
+# 聚合结果的 `scenario_total` **恒为 8**（与 `run_exit_criteria.ps1` 的 `CriteriaIds` 同构）。
+$ScenarioIds = @(
+    'ST-AC-01', 'ST-AC-02', 'ST-AC-03', 'ST-AC-04',
+    'ST-AC-05', 'ST-AC-06', 'ST-AC-07', 'ST-AC-08'
+)
+
 if ([string]::IsNullOrWhiteSpace($Cargo)) {
     $cmd = Get-Command cargo -ErrorAction SilentlyContinue
     if ($cmd) {
@@ -197,7 +205,16 @@ try {
                     if ($hasId -and $hasVerdict -and
                         -not [string]::IsNullOrWhiteSpace($rec.scenario_id) -and
                         $rec.verdict -in @('pass', 'partial', 'fail')) {
-                        $results += $rec
+                        # ⚠️ **预期 id 清单外的分片**（2026-12-25 第 37 轮补入，与
+                        # `run_exit_criteria.ps1` 的「跳过未知准则分片」**同构**）——
+                        # 补齐逻辑按清单构造报告 ⇒ 清单外的分片**不会**进入报告 ⇒
+                        # 必须**显式告警**，否则「多出来的场景」会被**静默丢弃**。
+                        if ($ScenarioIds -notcontains $rec.scenario_id) {
+                            Write-Host "跳过未知场景分片: $($_.Name) (scenario_id=$($rec.scenario_id))" -ForegroundColor Yellow
+                        }
+                        else {
+                            $results += $rec
+                        }
                     }
                     else {
                         Write-Host "跳过非场景分片: $($_.Name)" -ForegroundColor Yellow
@@ -209,6 +226,33 @@ try {
             }
         $results = @($results | Sort-Object scenario_id)
     }
+
+    # ---- 2.5 缺失分片补 `fail`（**报告恒 8 条**）----
+    # ⚠️ **「0 条场景」会让 `$failed` = 0** ⇒ `if ($failed -gt 0)` **不触发**
+    # ⇒ **空报告也 exit 0**（2026-12-25 v0.3.8 的 CI 实录：ST 与 UC 两步在**空报告**下
+    #   **绿灯** —— 只有退出准则那步红，因为它把缺失分片补成了 fail）。
+    # ⇒ 这里与 `run_exit_criteria.ps1` **同构**：按预期 id 清单补齐，缺失即 `fail`
+    # ⇒ 报告条数恒为 8、缺失必红 ⇒ **空报告无法再伪装成绿灯**。
+    $byId = @{}
+    foreach ($r in $results) {
+        if (-not $byId.ContainsKey($r.scenario_id)) { $byId[$r.scenario_id] = $r }
+    }
+    $padded = @()
+    foreach ($sid in $ScenarioIds) {
+        if ($byId.ContainsKey($sid)) {
+            $padded += $byId[$sid]
+        }
+        else {
+            Write-Host "缺失场景分片: $sid ⇒ 记为 fail" -ForegroundColor Yellow
+            $padded += [pscustomobject]@{
+                scenario_id = $sid
+                verdict = 'fail'
+                elapsed_ms = 0
+                notes = @('报告分片缺失：用例可能在写分片前 panic')
+            }
+        }
+    }
+    $results = $padded
 
     # ---- 3. 汇总（§12.7.5 `acceptance_pass_rate`） ----
     $total = $results.Count

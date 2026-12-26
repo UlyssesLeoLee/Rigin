@@ -1,4 +1,8 @@
-# Runs the 5 CI gates locally, with CI semantics.
+# Runs the 9 CI gates locally, with CI semantics.
+#
+# 2026-12-25 第 37 轮补入第 9 道（version）: 校验 workspace 版本与成员间 path 依赖的
+# `version` 字面量**同步** —— 该字面量是 **caret 需求**（`^x.y.z`）⇒ 不一致会
+# **静默通过** cargo 解析 ⇒ 只能靠机械校验兜住（scripts/check_version_sync.ps1）。
 #
 # 来源: 会话 mvs_ee916c19（对抗式审核功能完善度检查）在 2026-12-19 的取证书据脚本，
 # 原件在 E:\DevCache\rigin-gates.ps1；该会话因 compaction_failed 中断后，脚本未入库，
@@ -23,6 +27,7 @@
 #   6 doc-build-> cargo doc --no-deps --workspace               （CI job: docs）
 #   7 topology -> cargo test -p uai-core --lib topology         （CI job: test 的第 3 步）
 #   8 evidence -> cargo test -p uai-core --lib evidence::       （CI job: test 的第 3 步）
+#   9 version  -> pwsh -File scripts/check_version_sync.ps1     （CI job: lint 的第 4 步）
 #
 # 第 7、8 道是 2026-12-25 第 36 轮补入的: `UAI-POC-EXIT-007` 的「验证方式」=
 # **CI 测试报告** —— 该准则要求「Geometry / Topology 模块可**独立于 Decomposition**
@@ -55,7 +60,7 @@ param(
     # rust-toolchain.toml 解析 toolchain，与 CI 的 1.98.0 一致；
     # 直接调 toolchain 目录里的 cargo.exe 会绕过该 pin）
     [string]$Cargo = '',
-    # 只跑指定门禁（默认全部 6 道）
+    # 只跑指定门禁（默认全部 9 道）
     [string[]]$Only = @(),
     # 门禁输出日志目录（可选；给出则每道门禁的**完整**输出写入
     # `<目录>/gate-<n>-<name>.log`，便于事后取证；不给则用系统临时目录）
@@ -121,6 +126,12 @@ else {
 }
 New-Item -ItemType Directory -Force -Path $gateLogDir | Out-Null
 
+# 仓库根**绝对化**（2026-12-25 第 37 轮）: 与 run_st_acceptance.ps1 /
+# run_st_uc_scenarios.ps1 / run_exit_criteria.ps1 同口径 —— 脚本侧必须拿到
+# 绝对路径, 否则第 9 道门禁把 `-RepoRoot` 透传给子进程时, 相对路径会随
+# 子进程的 CWD 解释成别的目录。
+$RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
+
 Push-Location $RepoRoot
 try {
     $head = (& git rev-parse HEAD).Trim()
@@ -146,6 +157,24 @@ try {
         }
     }
 
+    # 第 9 道门禁**不是** cargo 命令 ⇒ 需 `Exe` 字段覆盖可执行文件
+    # （前 8 道缺省用 `$Cargo`）。用**独立的 pwsh 子进程**执行, 与 CI 的
+    # `pwsh -File scripts/check_version_sync.ps1` 形态一致 ⇒ 退出码可直传。
+    $pwshExe = $null
+    $pwshCmd = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($pwshCmd) {
+        $pwshExe = $pwshCmd.Source
+    }
+    elseif (Test-Path (Join-Path $PSHOME 'pwsh.exe')) {
+        $pwshExe = Join-Path $PSHOME 'pwsh.exe'
+    }
+    if (-not $pwshExe) {
+        Write-Host 'pwsh 未找到: 无法执行第 9 道门禁（版本同步校验）。' -ForegroundColor Red
+        Write-Host '请安装 PowerShell 7+（pwsh）, 或手动运行 scripts/check_version_sync.ps1。' -ForegroundColor Yellow
+        exit 2
+    }
+    $versionSyncScript = Join-Path $RepoRoot 'scripts/check_version_sync.ps1'
+
     $gates = @(
         @{ Name = '1 fmt';     Args = @('fmt', '--all', '--', '--check') },
         @{ Name = '2 clippy';  Args = @('clippy', '--all-targets', '--all-features', '-j', '1', '--', '-D', 'warnings') },
@@ -154,7 +183,8 @@ try {
         @{ Name = '5 release'; Args = @('build', '--release', '--workspace', '-j', '1') },
         @{ Name = '6 doc-build'; Args = @('doc', '--no-deps', '--workspace', '-j', '1') },
         @{ Name = '7 topology'; Args = @('test', '-p', 'uai-core', '--lib', 'topology', '-j', '1') },
-        @{ Name = '8 evidence'; Args = @('test', '-p', 'uai-core', '--lib', 'evidence::', '-j', '1') }
+        @{ Name = '8 evidence'; Args = @('test', '-p', 'uai-core', '--lib', 'evidence::', '-j', '1') },
+        @{ Name = '9 version'; Exe = $pwshExe; Args = @('-NoProfile', '-File', $versionSyncScript, '-RepoRoot', $RepoRoot) }
     )
 
     $results = @()
@@ -170,7 +200,8 @@ try {
         # 同一命令直通（`| Tee-Object`）则正常跑完。
         # 改为把输出重定向到**文件**（无管道、无读者依赖）后再取尾部。
         $gateLog = Join-Path $gateLogDir ('gate-{0}.log' -f ($g.Name -replace '\s', '-'))
-        & $Cargo @($g.Args) *> $gateLog
+        $exe = if ($g.ContainsKey('Exe') -and $g.Exe) { $g.Exe } else { $Cargo }
+        & $exe @($g.Args) *> $gateLog
         $code = $LASTEXITCODE
         $sw.Stop()
         $seconds = [math]::Round($sw.Elapsed.TotalSeconds, 1)
