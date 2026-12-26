@@ -10,6 +10,67 @@
 
 > 当前 draft。下一版本号待定。
 
+## [0.3.10] - 2026-12-25
+
+> workspace 版本号 `0.3.10`（根 `Cargo.toml` `[workspace.package] version`，4 个成员 crate 经
+> `version.workspace = true` 继承）。发布 tag：`v0.3.10`。
+> 该版本**未发布到 crates.io** —— `release.yml` 只做 `cargo publish --dry-run` 打包校验，
+> 真正的 `cargo publish` 需 registry token 并由 maintainer 本地执行；
+> 且根 `LICENSE`（AGPL-3.0）与 `Cargo.toml` 的 `MIT OR Apache-2.0` 声明仍不一致
+> （**B-43**，经 owner 裁定维持现状）。
+> `Cargo.lock` **仅 4 个成员条目** `version` 联动（**53** 个第三方依赖全部 `Unchanged`，
+> 零新增 / 零移除 / 零降级；`Cargo.lock` 的 diff **恰为 4 行**）。
+> **本版本无 Rust 代码变更**（仅 2 个 PowerShell 执行器脚本 ＋ 文档 ＋ 版本号）。
+> **本版本的 `push`** —— `push origin main` ＋ `push origin v0.3.10` 经用户**明确放行**后执行；
+> 实际结果以审计 §7.38 的远端复核实录为准（本条在 push 之前提交，不预写结果）。
+
+### 修复（本轮发现、同轮自纠）
+
+- **ST / UC 两个执行器的「空报告绿灯」漏洞**（第 36 轮 v0.3.8 的 CI 实录暴露）：
+  聚合逻辑把「**0 条场景**」算成 `$failed` = 0 ⇒ 末尾的 `if ($failed -gt 0) { exit 1 }`
+  **不触发** ⇒ **空报告也 exit 0** ⇒ v0.3.8 的 CI 里 **ST 验收与 UC 业务场景两步在
+  空报告下是绿灯**（只有退出准则那步红 —— 因为它早已把缺失分片补成 `fail`）。
+  **修复**：两个脚本引入**预期 id 清单**（ST：`ST-AC-01~08` 共 **8** 条；UC：`ST-UC-01~05` /
+  `08` / `09` 共 **7** 条）并**按清单补齐** —— 缺失的分片记为 `fail`
+  ⇒ 报告条数**恒为** 8 / 7、**缺失必红** ⇒ **空报告无法再伪装成绿灯**。
+  **变异验证 M-GUARD-1**：回退守卫 ⇒ 空报告重新变成 `scenarios: 0` 且 **exit 0**（绿灯）；
+  恢复 ⇒ **exit 1** ⇒ 守卫**有牙齿**。详见审计 §7.38；BACKLOG **B-74**（**已关闭**）。
+- **v0.3.9 的升版漏改成员间 path 依赖的 `version` 字面量**（本轮发现、同轮自纠）：
+  升版提交 `82d8d06` 只改了 `uai-tests/Cargo.toml` 的 `uai-core` 一行，**漏了同文件的
+  `uai-mock-providers` 一行** ⇒ 该字面量停留在 `0.3.8`；因 path 依赖是 **caret 需求**
+  （`^0.3.8` ＝ `>=0.3.8, <0.4.0`）⇒ `0.3.10` **仍满足** ⇒ **cargo 解析成功、`Cargo.lock`
+  不变** ⇒ **缺陷是「静默」的**。**修复**：补齐该行 ＋ 新增 `scripts/check_version_sync.ps1`
+  机械化兜住（CI `lint` job 第 **4** 步 ＋ 本地门禁**第 9** 道）。
+  **变异验证 M-GATE9-1**：字面量改回 `0.3.8` ⇒ 第 9 道 **exit 1**；还原 ⇒ **exit 0**
+  ⇒ 门禁**有牙齿**。详见审计 §7.38；BACKLOG **B-75**（**已关闭**）。
+- 本轮**另有 2 处过程性缺陷**（均同轮自纠，**对产物无影响**，详见审计 §7.38.7 / §7.38.8）：
+  ① 文档补丁 helper 把 CRLF 文本插进 LF 文本 ⇒ `CHANGELOG.md` 产生 **41** 个 `CR CR LF`
+  ⇒ 已按字节折叠 ⇒ 复核 **0 CRCRLF / 0 孤立 CR**；② 同一 helper 的锚点命中 BACKLOG 表格的
+  **状态单元格**而非行边界 ⇒ B-73 / B-74 被拼成一行 ⇒ **被 BACKLOG 账单自检拦下**
+  （`BILLING_MISMATCH`）⇒ 已从 `git show HEAD:` 取回**原始**行重建 ⇒ 复核 **`BILLING_OK`**。
+
+### 变更
+
+- 升版 0.3.9 → 0.3.10：根 `[workspace.package]` ＋ **4 处**成员间 path 依赖字面量
+  ＋ `uai-cli/Cargo.toml` 的对齐注释（共 **6** 处）；`Cargo.lock` **仅 4 个成员条目**联动，
+  **53** 个第三方依赖全部 `Unchanged`（diff **恰 4 行**）。
+- `scripts/run_st_acceptance.ps1` / `run_st_uc_scenarios.ps1`：预期 id 清单 ＋ 缺失分片补
+  `fail` ＋ 清单外分片**告警后跳过**（各 **2** 处）⇒ 报告条数**恒为** 8 / 7、缺失必红。
+- 新增 `scripts/check_version_sync.ps1`（**零依赖** PowerShell，**跨平台**）：校验根
+  `[workspace.package] version` 与各成员 `Cargo.toml` 里**带 `path` 的**依赖 `version` 字面量
+  **同步** —— 因 path 依赖是 **caret 需求**，不一致会**静默通过** cargo 解析。
+- CI `lint` job 增**第 4 步**「Version sync (workspace vs member path deps)」（`shell: pwsh`）
+  ⇒ **job 数仍 9**；本地门禁 `scripts/run_ci_gates.ps1` 由 **8** 道增至 **9** 道
+  （新增第 9 道 `version`；并为门禁数组增 `Exe` 字段以支持**非 cargo** 命令）。
+
+### 验证
+
+- 干净工作树（`dirty_entries=0`）**9 / 9** 门禁全绿（第 9 道 ＝ 版本同步校验）＋ 三套执行器
+  以 **CI 的确切参数**（`-RepoRoot .` ＋ `-Jobs 0`）复跑全绿 ⇒ 逐条实测见审计 **§7.38**。
+- 守卫的正反验证：正常聚合 ⇒ **8** 条（pass 5／partial 3／fail 0，`acceptance_pass_rate` **0.625**）
+  ／ **7** 条（pass 4／partial 3／fail 0，`scenario_pass_rate` **0.5714**）；
+  空报告 ⇒ **8** fail ／ **7** fail 且 **exit 1**。
+
 ## [0.3.9] - 2026-12-25
 
 > workspace 版本号 `0.3.9`（根 `Cargo.toml` `[workspace.package] version`，4 个成员 crate 经

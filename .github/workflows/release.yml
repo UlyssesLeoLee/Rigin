@@ -38,10 +38,21 @@ jobs:
       - run: cargo test --all-features --no-fail-fast
       - run: cargo test --doc
       - run: cargo doc --no-deps --workspace
+      # 与 `ci.yml` 的 `lint` job **保持一致**（该 job 的注释即如此声明）——
+      # `ci.yml` 的 `lint` job 第 4 步是版本同步校验（第 37 轮补入），本 job 原先**缺**这一项。
+      # tag checkout 必须是干净工作区，版本字面量若漏改 ⇒ `cargo publish` 会带着
+      # 与实际发布版本**错配**的依赖版本号。故发布前必须过这一关。
+      - name: Version sync (workspace vs member path deps)
+        shell: pwsh
+        run: pwsh -File scripts/check_version_sync.ps1
 
   # 打包校验。**全部 4 个 crate 现已可打包** —— 三个下游 crate 的 inter-member
   # path 依赖已补上 `version = "0.1.0"` (发布时 cargo 会剥掉 `path`, 改用
   # crates.io 版本, 因此 `version` 是必需的)。
+  # ⚠️ **HEAD 对照 (2026-12-25 第 37 轮)**: 上句的 `0.1.0` 是 **2026-10-06 当时**的字面量;
+  # 该字面量**随 workspace 版本逐次升版**(当前 `0.3.10`), 成员间 path 依赖的 `version`
+  # 必须与根 `[workspace.package] version` **同步** —— 因 caret 需求(`^x.y.z`)会让不一致
+  # **静默通过** cargo 解析 ⇒ 由 `scripts/check_version_sync.ps1` 机械化兜住。
   #
   # 实测 (cargo package --workspace --offline --no-verify, 2026-10-06):
   #   uai-core            -> OK (14 files, 395.6KiB)

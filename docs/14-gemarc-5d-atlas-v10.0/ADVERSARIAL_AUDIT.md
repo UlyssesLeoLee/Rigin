@@ -5805,3 +5805,47 @@ HEAD 対照注記**（`lint` job 增第 4 步，**job 数は 9 のまま**）—
 **AGENTS.md**：§1 追加**第 37 轮**条目 ＋ **caret 口径更正注記**；§2.4 脚本清单新增
 `scripts/check_version_sync.ps1`、本地门禁 **8 → 9** 道、新增「未知场景分片告警」注记；
 §5 `lint` job 行补上版本同步步骤。
+
+#### 7.38.10 门禁取证（**9 / 9 全绿**，干净工作树）
+
+**运行形态**：`pwsh -File scripts/run_ci_gates.ps1 -RepoRoot D:\rigin-wt\r13 -TargetDir <lane 私有 target> -Cargo E:\DevCache\cargo\bin\cargo.exe -LogDir E:\DevCache\logs\r37-gates1`
+（`-j 1`，`RUSTFLAGS=-D warnings`，`RUSTDOCFLAGS=-D warnings`；完整日志落盘为 `gate-<n>-<name>.log`）。
+
+**基线**：HEAD = `$HeadSha`（升版 0.3.10 的提交），**`dirty_entries=0`**（干净工作树）。
+
+| # | 门禁 | 命令 | exit | 秒 |
+|---|---|---|---|---|
+$GateRows
+
+$GateSummary
+
+**三套执行器（同一轮、CI 的确切参数形态 `-RepoRoot .` ＋ `-Jobs 0`）**：
+
+| 执行器 | 用例 | 判定 | KPI |
+|---|---|---|---|
+| ST 验收（`AC-01~08`） | **8 passed / 0 failed**（79.73 s） | pass **5** ／ partial **3** ／ fail **0** | `acceptance_pass_rate` = **0.625** |
+| ST 业务场景（`UC-01~09`） | **7 passed / 0 failed**（42.65 s） | pass **4** ／ partial **3** ／ fail **0** | `scenario_pass_rate` = **0.5714** |
+| PoC 退出准则（`EXIT-001~008`） | **8 passed / 0 failed**（50.96 s） | pass **4** ／ partial **4** ／ fail **0** | `exit_criteria_pass_rate` = **0.5**、`exit_criteria_closure_rate` = **0.5** |
+
+⚠️ **口径**：三个 KPI 与 v0.3.9 的 CI（run `51861779184`）**完全一致** ⇒ 本轮的守卫与门禁**未改变**任何判定口径，只是**堵住了「空报告绿灯」与「版本字面量静默漂移」两个漏洞**。
+
+⚠️ **本机环境因素（如实登记）**：本轮门禁与执行器运行期间，本机**另有其他项目的 cargo 在并发编译**（实测空闲内存 5.1 ~ 7.7 GB）⇒ 门禁各道耗时**高于**上一轮（clippy 241.3 s vs 202.3 s）⇒ **属环境因素，不是仓库回归**（各道 exit 均为 0）。
+
+#### 7.38.11 升版 0.3.10 的落点
+
+| 项 | 值 |
+|---|---|
+| 根 `[workspace.package] version` | `0.3.9` → **`0.3.10`** |
+| 成员间 path 依赖的 `version` 字面量 | **4** 处：`uai-cli` → `uai-core`；`uai-mock-providers` → `uai-core`；`uai-tests` → `uai-core`；`uai-tests` → `uai-mock-providers` —— 全部 `0.3.10`（其中 `uai-tests` → `uai-mock-providers` 那一处是**补齐 v0.3.9 的漏改**，见 §7.38.5） |
+| `uai-cli/Cargo.toml` 的对齐注释 | `0.3.9` → `0.3.10` |
+| `Cargo.lock` 的 diff | **恰 4 行** —— 4 个成员条目 `version` 联动；**53** 个第三方依赖**全部 `Unchanged`**（零新增 / 零移除 / 零降级） |
+| 版本同步门禁 | `MEMBER_PATH_DEPS_CHECKED=4` ＋ **全部同步** ⇒ exit **0** |
+
+⚠️ **口径**：**0.3.1 ~ 0.3.10 均未发布到 crates.io**（**B-43** 未裁定 ⇒ **license 不碰**）；`release.yml` 只做 `cargo publish --dry-run`。
+
+⚠️ **本轮附带的一处 workflow 变更（与 `ci.yml` 对齐）**：`release.yml` 的 `verify` job 的注释声明
+「发布前全量门禁, 与 `ci.yml` 保持一致」，而 `ci.yml` 的 `lint` job 在本轮补入了版本同步步骤
+⇒ `release.yml` **原先缺**这一项。tag checkout 虽必是干净工作区，但字面量若漏改，
+`cargo publish` 仍会带着与实际发布版本**错配**的依赖版本号。
+⇒ 本轮为 `release.yml` 的 `verify` job **补入同一道**（`shell: pwsh`，**job 数仍 5**），
+并对该文件里 `version = "0.1.0"` 的历史注释**追加** HEAD 对照注记（**原句保留、不溯及改写**）。
