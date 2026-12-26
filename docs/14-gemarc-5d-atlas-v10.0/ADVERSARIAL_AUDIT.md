@@ -5849,3 +5849,57 @@ $GateSummary
 `cargo publish` 仍会带着与实际发布版本**错配**的依赖版本号。
 ⇒ 本轮为 `release.yml` 的 `verify` job **补入同一道**（`shell: pwsh`，**job 数仍 5**），
 并对该文件里 `version = "0.1.0"` 的历史注释**追加** HEAD 对照注记（**原句保留、不溯及改写**）。
+
+#### 7.38.12 合并到 `dev` / `main` ＋ 本地 tag `v0.3.10` ＋ push ＋ 远端复核
+
+**本轮提交链**（lane `agent/quality-r13`）：
+
+| # | commit | 内容 |
+|---|---|---|
+| 1 | `2cbd0b9` | `fix(rigin)` —— ST/UC 聚合守卫 ＋ 版本同步门禁 ＋ CI `lint` 第 4 步 ＋ 本地第 9 道门禁 |
+| 2 | `712fabf` | `docs(rigin)` —— BACKLOG B-74/B-75 ＋ 台账 v10.22 ＋ 审计 §7.38.1~§7.38.9 ＋ 矩阵第十一組 ＋ AGENTS.md ＋ README |
+| 3 | `0b9c113` | `chore(rigin)` —— 升版 0.3.10（根 ＋ 4 处成员间 path 依赖字面量 ＋ 对齐注释；`Cargo.lock` 恰 4 行） |
+| 4 | `1ece193` | `docs(rigin)` —— CHANGELOG [0.3.10] ＋ 审计 §7.38.10 门禁取证 ＋ §7.38.11 升版落点 ＋ `release.yml` 与 `ci.yml` 对齐 |
+
+**合并（两次 Fast-forward，无历史改写）**：
+
+| 项 | 实录 |
+|---|---|
+| 合并到 `dev` | `git -C D:\rigin-wt\dev merge --ff-only agent/quality-r13` ⇒ **Fast-forward** `88b775e..1ece193`（**19** files，**+612 / −26**） |
+| 合并到 `main` | `git -C D:\Rigin merge --ff-only dev` ⇒ **Fast-forward** `88b775e..1ece193` |
+| 合并后 HEAD | `1ece1930308a6cd9d5ef9894fdca28cf913e1675`（main = dev = lane） |
+
+**本地 annotated tag**：
+
+| 项 | 值 |
+|---|---|
+| tag | `v0.3.10`（annotated） |
+| tag 对象 | `40db33ba4782abb502a4ebbb18396e1330b0b925` |
+| 指向的提交 | `1ece1930308a6cd9d5ef9894fdca28cf913e1675` |
+
+**push（已获用户明确放行）**：
+
+| 项 | 实录 |
+|---|---|
+| `git push origin main` | `88b775e..1ece193  main -> main`（**快进**，无历史改写） |
+| `git push origin v0.3.10` | `* [new tag]  v0.3.10 -> v0.3.10` |
+
+**远端复核（push 后的 `git ls-remote` 实录）**：
+
+```
+d408d7975321a36bb018b4bc83f7f8e9311b03c2	refs/heads/dev
+1ece1930308a6cd9d5ef9894fdca28cf913e1675	refs/heads/main
+40db33ba4782abb502a4ebbb18396e1330b0b925	refs/tags/v0.3.10
+1ece1930308a6cd9d5ef9894fdca28cf913e1675	refs/tags/v0.3.10^{}
+```
+
+本地 vs 远端：`git rev-list --left-right --count origin/main...main` ⇒ **0 / 0**（**0 领先 / 0 落后**）。
+⚠️ **`origin/dev` 未推送**（仍为 `d408d79`）—— 授权范围是「**main ＋ 新版本 tag**」⇒ **不推**。
+
+**远端 workflow 实录（`gh run`）**：
+
+$RemoteRuns
+
+⚠️ **不发布 crates.io**：根 `LICENSE`（AGPL-3.0）与 `Cargo.toml` 的 `MIT OR Apache-2.0`
+仍不一致（**B-43**，经 owner 裁定维持现状）⇒ **license 不碰**；
+`release.yml` 只做 `cargo publish --dry-run`。
