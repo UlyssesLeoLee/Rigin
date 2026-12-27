@@ -6038,3 +6038,22 @@ $RemoteRuns
 - ⚠️ **口径注记（不溯及改写）**：第 37 轮记的 `unchanged dependencies` 为 **53**，本轮 cargo 报 **54**；而**第三方包集合经机械比对完全一致**（差异 0）⇒ 该计数**不是**「包集合」口径（其确切定义**未追查**，标 ⏳）。
 - 版本同步门禁复核：`WORKSPACE_VERSION=0.3.11` ／ `MEMBER_PATH_DEPS_CHECKED=4` ⇒ **全部同步**（exit 0）。
 - **本版本无 Rust 代码变更**（测试仍 **431** 条、CLI 仍 **10** 个子命令、CI 仍 **9** 个 job）。
+
+#### 7.39.12 合并到 `dev` / `main` ＋ 本地 tag `v0.3.11` ＋ push ＋ 远端复核
+
+- **提交链**（lane `agent/quality-r13`）：`6e84fbd`（fix：重复分片检测失效回归）→ `181515f`（docs：审计 §7.39 ＋ BACKLOG ＋ 台账 ＋ 矩阵 ＋ CHANGELOG ＋ AGENTS/README）→ `bc46f3e`（docs：审计 §7.39.9/§7.39.10 门禁与执行器取证）→ `aebca1c`（chore：升版 0.3.11 ＋ `Cargo.lock` 4 行）→ `deab428`（docs：审计 §7.39.11 ＋ CHANGELOG 验证段）＝ **发布提交**。
+- **合并**：两次 **Fast-forward**（`agent/quality-r13` → `dev` → `main`），共 **16** 个文件、**+347 / −24**；**未产生合并提交**（不重写历史）。
+- **本地 tag**：`v0.3.11`（**annotated**）对象 `75fb33dd3034161a3bd17d6684e32644af7311b3` → 提交 `deab42830e265a8fb8f513ec97dcb9e2ba014633`。
+- **push**：`push origin main` ⇒ `47bca3c..deab428`；`push origin v0.3.11` ⇒ `* [new tag]`。
+- **远端复核**：`refs/heads/main` = `deab42830e265a8fb8f513ec97dcb9e2ba014633`；`refs/tags/v0.3.11` = `75fb33dd…` → `deab428…`；本地 `main` 与 `origin/main` **0 领先 / 0 落后**。
+- ⚠️ **`origin/dev` 仍为 `d408d797…`（未推）** —— 沿用既定授权范围：**push 仅限 `main` ＋ 新版本 tag**；`dev` 由集成方按其节奏合入。
+- ⚠️ **不发布 crates.io**（**B-43** 未裁定 ⇒ 根 `LICENSE`（AGPL-3.0）与 `Cargo.toml` 的 `MIT OR Apache-2.0` 声明仍不一致 ⇒ **license 不碰**；`release.yml` 只做 `cargo publish --dry-run`）。
+
+#### 7.39.13 远端 CI ＋ Release 实录（**9 / 9** ＋ **5 / 5**，全绿）
+
+- **CI run `52044836009`**（`main` push，发布提交 `deab428`）＝ **success 9 / 9**：`Test` ／ `MSRV (1.98)` ／ `Docs` ／ `ST (system acceptance AC-01~08 + business scenarios UC-01~09 + exit criteria EXIT-001~008)` ／ `Docs drift (split products vs source)` ／ `Build (linux binary)` ／ `Windows build + test` ／ `Lint` ／ `Fixture drift (edge_cases vs generator)`。
+- **Release run `52044859001`**（`v0.3.11` tag）＝ **success 5 / 5**：`cargo publish --dry-run` ／ `Verify (fmt + clippy + test)` ／ `Build uai-cli-linux-x86_64` ／ `Build uai-cli-windows-x86_64.exe` ／ `Build uai-cli-macos`。
+- **CI 侧执行器 KPI**（`system-test` job 日志实读）＝ 与本地**逐项一致**：`scenarios: 8  pass: 5  partial: 3  fail: 0` ／ `acceptance_pass_rate: 0.625`；`scenarios: 7  pass: 4  partial: 3  fail: 0` ／ `scenario_pass_rate: 0.5714`；`criteria: 8  pass: 4  partial: 4  fail: 0  with_manual_residue: 4` ／ `exit_criteria_pass_rate: 0.5` ／ `exit_criteria_closure_rate: 0.5`。
+  ⇒ CI 日志中**无**「缺失场景分片 / 缺失准则分片」告警（补齐守卫未掩盖缺失），**亦无**「重复场景分片 / 重复准则分片」告警 ⇒ 本轮新守卫在 CI 的**真实数据上不误报**。
+- **artifact 体积**：CI ＝ `st-report` **6 727 B** ／ `st-uc-report` **8 199 B** ／ `exit-report` **15 516 B** ／ `uai-cli-linux-x86_64` **1 459 488 B**（`expired=false`）；Release ＝ linux **1 459 488 B** ／ windows **1 205 542 B** ／ macos **1 324 550 B**。
+  ⚠️ 其中 CI 的 `uai-cli-linux-x86_64` **再次实证了 B-33 的关闭条件在新版本上依然成立**（`build` job 仍上传产物；`if-no-files-found: error` 仍使产物缺失即红）。
