@@ -387,6 +387,16 @@ try {
     Write-Host "report: $jsonPath"
     Write-Host "report: $mdPath"
 
+    # ---- 5. KPI 契约校验（第 39 轮新增，审计 §7.40）----
+    # ⚠️ **由明细独立重算** KPI（含 `exit_criteria_closure_rate` ＝ pass 且人工残留为空）
+    # 并与报告逐项比对 ⇒ 杜绝「汇总与明细脱钩」。
+    $kpiChecker = Join-Path $PSScriptRoot 'check_kpi_contract.ps1'
+    & $kpiChecker -ReportPath $jsonPath -Kind 'exit'
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host 'KPI 契约校验失败 ⇒ 报告的汇总字段与明细不一致' -ForegroundColor Red
+        exit 1
+    }
+
     if ($testExit -ne 0) {
         Write-Host "退出准则用例执行失败 (exit=$testExit)" -ForegroundColor Red
         exit $testExit

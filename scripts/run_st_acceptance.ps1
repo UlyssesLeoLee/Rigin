@@ -313,6 +313,34 @@ try {
     # §7.5 的度量采集口径要求 `latency_p50/p95/p99` **三个**分位（此前只算到 p95）。
     $p99 = if ($latencies.Count -gt 0) { $latencies[[math]::Min($latencies.Count - 1, [math]::Ceiling($latencies.Count * 0.99) - 1)] } else { 0.0 }
 
+    # ---- 2.6 吞吐度量（§12.7.5 `throughput`）----
+    # ⚠️ **第 39 轮断链修复（审计 §7.40）**：`uai-tests/tests/st_acceptance.rs` 的 ST-AC-04
+    # 会写出 `ST-AC-04-metrics.json`（含 `throughput_assets_per_sec`），其源码注释明写
+    # 「**吞吐度量（§12.7.5 `throughput`）—— 供聚合脚本取用**」—— 但 §2 的分片扫描**必须**
+    # 排除 `*-metrics.json`（否则它会被当成第 9 个「场景」⇒ `scenario_total` 由 8 变 9
+    # ⇒ KPI 被静默污染，见第 30 轮修正）⇒ 原实现下该指标**从未进入报告**
+    # ⇒ `UAI-ST-001` §12.7.5 的 `throughput` 指标**断了链**（用例算了、没人取）。
+    # ⇒ 修法：**按名**读取该度量文件（**不放宽**分片过滤规则）。
+    $metricsPath = Join-Path $reportDir 'ST-AC-04-metrics.json'
+    $throughputAssetsPerSec = $null
+    if (Test-Path -LiteralPath $metricsPath) {
+        try {
+            $metricsDoc = Get-Content -LiteralPath $metricsPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($metricsDoc.PSObject.Properties.Name -contains 'throughput_assets_per_sec') {
+                $throughputAssetsPerSec = $metricsDoc.throughput_assets_per_sec
+            }
+            else {
+                Write-Host "度量文件缺少 throughput_assets_per_sec: $metricsPath" -ForegroundColor Yellow
+            }
+        }
+        catch {
+            Write-Host "度量文件解析失败: $metricsPath" -ForegroundColor Yellow
+        }
+    }
+    else {
+        Write-Host "无吞吐度量文件（ST-AC-04 未写出）: $metricsPath" -ForegroundColor Yellow
+    }
+
     $summary = [ordered]@{
         generated_by = 'scripts/run_st_acceptance.ps1'
         repo = $RepoRoot
@@ -324,6 +352,7 @@ try {
         latency_p50_ms = [math]::Round($p50, 2)
         latency_p95_ms = [math]::Round($p95, 2)
         latency_p99_ms = [math]::Round($p99, 2)
+        throughput_assets_per_sec = $throughputAssetsPerSec
         scenarios = @($results | ForEach-Object {
                 [ordered]@{
                     scenario_id = $_.scenario_id
@@ -351,6 +380,12 @@ try {
     # "cceptance_pass_rate"。Markdown 代码跨度须用**双反引号**转义。
     $md += "- ``acceptance_pass_rate``: **$rate**（partial **不计入**通过 —— 未闭合就是未闭合）"
     $md += "- 延迟: p50 = **$([math]::Round($p50, 2)) ms** ／ p95 = **$([math]::Round($p95, 2)) ms** ／ p99 = **$([math]::Round($p99, 2)) ms**"
+    if ($null -ne $throughputAssetsPerSec) {
+        $md += "- 吞吐（§12.7.5 ``throughput``）: **$([math]::Round($throughputAssetsPerSec, 4))** 资产/秒（来源 ``ST-AC-04-metrics.json``）"
+    }
+    else {
+        $md += "- 吞吐（§12.7.5 ``throughput``）: **未采集**（``ST-AC-04-metrics.json`` 缺失或无该字段）"
+    }
     $md += ''
     $md += '| 场景 | 判定 | 耗时 (ms) | 说明 |'
     $md += '|---|---|---|---|'
@@ -371,6 +406,17 @@ try {
     Write-Host "latency_ms: p50=$([math]::Round($p50, 2))  p95=$([math]::Round($p95, 2))  p99=$([math]::Round($p99, 2))"
     Write-Host "report: $jsonPath"
     Write-Host "report: $mdPath"
+
+    # ---- 4. KPI 契约校验（第 39 轮新增，审计 §7.40）----
+    # ⚠️ **由明细独立重算** KPI 并与报告逐项比对 ⇒ 杜绝「汇总与明细脱钩」
+    # （与 BACKLOG 账单自检同构的失败模式）。校验器是**独立实现**：重新读盘、只从明细数组
+    # 重算 ⇒ 与执行器的计算路径**互不依赖**。
+    $kpiChecker = Join-Path $PSScriptRoot 'check_kpi_contract.ps1'
+    & $kpiChecker -ReportPath $jsonPath -Kind 'st' -MetricsPath $metricsPath
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host 'KPI 契约校验失败 ⇒ 报告的汇总字段与明细不一致' -ForegroundColor Red
+        exit 1
+    }
 
     if ($testExit -ne 0) {
         Write-Host "ST 场景执行失败 (exit=$testExit)" -ForegroundColor Red
