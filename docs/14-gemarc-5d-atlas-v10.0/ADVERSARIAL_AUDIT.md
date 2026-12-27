@@ -6060,3 +6060,99 @@ $RemoteRuns
 ⚠️ **追记的终止规则**：本条为第 38 轮的**最后**一笔追记 —— 其自身触发的 CI **只在远端复核**、**不再回写入审计**（否则追记将无限递归）。release tag `v0.3.11` 仍指向发布提交 `deab428`，**未移动**。
 - **artifact 体积**：CI ＝ `st-report` **6 727 B** ／ `st-uc-report` **8 199 B** ／ `exit-report` **15 516 B** ／ `uai-cli-linux-x86_64` **1 459 488 B**（`expired=false`）；Release ＝ linux **1 459 488 B** ／ windows **1 205 542 B** ／ macos **1 324 550 B**。
   ⚠️ 其中 CI 的 `uai-cli-linux-x86_64` **再次实证了 B-33 的关闭条件在新版本上依然成立**（`build` job 仍上传产物；`if-no-files-found: error` 仍使产物缺失即红）。
+
+### 7.40 第 39 轮（2026-12-26 ~ 2026-12-27）：§12.7.5 度量指标的「已算未取」断链修复 ＋ KPI 契约校验器 ＋ B-77 / B-78 登记
+
+#### 7.40.1 本轮口径与范围
+
+- **目标**：① 修复 `UAI-ST-001` §12.7.5 `throughput` 指标的「**已算未取**」断链；② 新增 **KPI 契约校验器**（防「报告汇总字段与明细数组脱钩」）；③ 把 §7.5 剩余 **4** 个未实现度量登记为 **B-77**（**不擅自实现**）。
+- **产物**：**1** 个**新增** PowerShell 校验脚本 ＋ **3** 个 PowerShell 执行器脚本（改）＋ **8** 份文档。**无 Rust 代码变更**（测试仍 **431** 条、CLI 仍 **10** 个子命令、CI 仍 **9** 个 job）⇒ §17.1.2 的变异统计只因新增 **M-KPI-1** 而变。
+- **日期跨度**：本轮的**脚本改动 ＋ 三执行器复跑 ＋ M-KPI-1 变异验证**在 **2026-12-26** 完成（报告 mtime 18:56–19:04）；**文档落盘 ＋ 门禁取证 ＋ 升版发布**在 **2026-12-27** 完成（两段之间有一次约 9.7 小时的会话中断）⇒ 文档里的日期一律按**实际发生日**标注，**发布日 ＝ 2026-12-27**。
+- **授权边界（不变）**：⛔ **不发布 crates.io**（**B-43** 未裁定 ⇒ 根 `LICENSE`（AGPL-3.0）与 `Cargo.toml` 声明的 `MIT OR Apache-2.0` 不一致 ⇒ **license 不碰**；`release.yml` 只做 `cargo publish --dry-run`）；push 范围 ＝ `main` ＋ 新版本 tag（沿用 owner 对本系列的放行）。
+
+#### 7.40.2 取证：`UAI-ST-001` §12.7.5 的 8 个度量 vs 实现
+
+§7.5「度量采集」（拆分产物 `docs/09-st-test-design/12-acceptance-kpi.md` §7.5）共列 **8** 项。逐项实测（全仓检索 `uai-core` / `uai-cli` / `uai-tests` / `scripts/` ＋ 三个报告的实际字段）：
+
+| # | 指标 | 状态 | 证据 |
+|---|---|---|---|
+| 1 | `scenario_pass_rate` | ✅ 已实现 | `run_st_uc_scenarios.ps1` ⇒ `reports/st-uc/st-uc-report.json` 的 `scenario_pass_rate`（实测 **0.5714**） |
+| 2 | `acceptance_pass_rate` | ✅ 已实现 | `run_st_acceptance.ps1` ⇒ `reports/st/st-report.json`（实测 **0.625**） |
+| 3 | `latency_p50/p95/p99` | ✅ 已实现 | 三个执行器均写出三个分位（p99 于第 30 轮补齐） |
+| 4 | `throughput`（资产/秒） | ⚠️ **已算未取（断链）** | `uai-tests/tests/st_acceptance.rs:632` 算出 `throughput`；`:645~658` 写出 `ST-AC-04-metrics.json`，源码注释明写「**吞吐度量（§12.7.5 `throughput`）—— 供聚合脚本取用**」—— 但**没有任何脚本取用它**（详见下） |
+| 5 | `kpi_values`（KPI-01~13 当前数值） | ❌ 未实现 | 全仓命中 **0** |
+| 6 | `memory_peak` | ❌ 未实现 | 全仓命中 **0** |
+| 7 | `degraded_mode_hit_rate` | ❌ 未实现 | 全仓命中 **0** |
+| 8 | `provider_failure_recovery_time` | ❌ 未实现 | 全仓命中 **0** |
+
+**断链的结构性原因**：`run_st_acceptance.ps1` 的分片扫描**必须**排除 `*-metrics.json` —— 否则 `ST-AC-04-metrics.json` 会被当成**第 9 个「场景」** ⇒ `scenario_total` 由 **8** 变 **9** ⇒ `acceptance_pass_rate` 被**静默污染**（第 30 轮的修正）。该过滤**是正确且必要的**，但它同时留下了一个**产物无人取**的缺口：度量文件被排除在分片集合之外，而聚合器**没有**另一条读取它的路径。
+
+**机器抓到断链**：把校验器（§7.40.4）指向**修复前**的 ST 报告 ⇒ `❌ 报告缺少必备字段: throughput_assets_per_sec` ⇒ **exit 1**。
+
+#### 7.40.3 修复①：按名读取吞吐度量（**不放宽**分片过滤规则）
+
+`scripts/run_st_acceptance.ps1` 新增 **§2.6**：
+
+- **按名**读取 `reports/st/ST-AC-04-metrics.json`（**不**把它加入分片集合 ⇒ 分片过滤规则**一字未改**，`scenario_total` 仍为 **8**）。
+- `$summary` 新增 `throughput_assets_per_sec`；度量文件**缺失或无该字段** ⇒ 记 `null` ＋ **显式告警**（**不编造**数值）。
+- Markdown 报告新增吞吐行（缺失时写「**未采集**」而非省略）。
+- 实测值 **`0.44284680751188754`**（`assets = 19`）—— 与度量文件**逐值相等**（由 §7.40.4 的校验器机械比对）。
+
+#### 7.40.4 修复②：KPI 契约校验器 `scripts/check_kpi_contract.ps1`
+
+**为什么需要它**：报告里同时写着「**汇总字段**」（`scenario_passed` / `acceptance_pass_rate` …）与「**明细数组**」（`scenarios[]` / `criteria[]`）。二者一旦脱钩，KPI 就是**自说自话** —— 这与本仓 BACKLOG 账单自检要防的「汇总与明细脱钩」是**同一类失败模式**（第 37 轮正是靠账单自检才拦下「两行被粘成一行」）。
+
+**设计**：**零依赖、跨平台**（只用 PowerShell 内建 cmdlet）；**独立实现** —— 重新读盘、重新解析 JSON、**只从明细数组**重算全部 KPI，再与报告的汇总字段**逐项比对**；任何不一致 ⇒ **逐条打印** ⇒ **exit 1**。
+
+**判定口径（与 `UAI-ST-001` §12.7.5 一致）**：
+
+| 项 | 口径 |
+|---|---|
+| `*_passed` | 明细中 `verdict == 'pass'` 的条数（**partial 不计入通过**） |
+| `*_total` | 明细数组的条数 |
+| `*_pass_rate` | `round(passed / total, 4)` |
+| `exit_criteria_closure_rate` | `round(closed / total, 4)`，`closed` ＝ `verdict == 'pass'` **且** `manual_residue` 为空 |
+
+**另检**：① 必备字段存在（ST 额外要求 `throughput_assets_per_sec`）；② 明细 id **互异**且**非空**；③ 判定值必须 ∈ `{pass, partial, fail}`；④ ST 的吞吐值必须与度量文件**逐值相等**，度量文件缺失时报告里的该字段必须为 `null`（**不得编造**）。
+
+**接入方式（刻意不加 CI step）**：三个执行器在**写完报告之后** `&` 调用校验器 ⇒ CI `system-test` job 的 **job 数仍 9、步骤数仍 3**（`ci.yml` 本轮**无改动**）⇒ **不产生空转门禁** —— 若另立一道独立门禁，干净工作树上没有报告可校验，只能「跳过」，那正是本仓反复登记的「空转门禁」失败模式。
+
+**`exit` 传播语义实测**：父脚本用 `&` 调用子脚本时，子脚本的 `exit 3` **只结束子脚本**，父脚本继续执行并读到 `$LASTEXITCODE = 3` ⇒ 校验失败会**让执行器红**（执行器随即 `exit 1`），但**不会**连带杀掉此前的报告落盘（报告仍在盘上可供排查）。
+
+#### 7.40.5 变异验证 M-KPI-1（汇总与明细脱钩 ⇒ 必红）
+
+| 组 | 变异 | 期望 | 实测 |
+|---|---|---|---|
+| 基线 | 无 | 绿 | `KPI_CONTRACT_OK`（ST **0.625** ／ UC **0.5714** ／ EXIT **0.5** ＋ **0.5**） |
+| **M-KPI-1a** | 篡改 ST 报告的 `acceptance_pass_rate`（**0.625 → 0.75**） | 红 | ❌ `acceptance_pass_rate 不一致：报告 0.75 vs 明细重算 0.625` ⇒ **exit 1** |
+| **M-KPI-1b** | 把度量文件的 `throughput_assets_per_sec` 改成 **99** | 红 | ❌ `throughput_assets_per_sec 不一致：报告 … vs 度量文件 99` ⇒ **exit 1** |
+| **M-KPI-1c** | 变异 **writer**（把 `partial` 计入 `passed`） | 红 | ❌ `scenario_passed 报告 8 vs 明细重算 5` ＋ `acceptance_pass_rate 报告 1 vs 明细重算 0.625` ⇒ **exit 1** |
+| 还原 | 恢复原状 | 绿 | `KPI_CONTRACT_OK` |
+
+⇒ 机器判定 **`M_KPI_1_OK`**：守卫**已接入流水线**（**M-KPI-1c** 证明**执行器侧**的写入路径被覆盖，而非只校验一份人为构造的报告）；还原后真报告未被污染（`$passed` 回到只计 `pass`）。
+
+#### 7.40.6 三执行器复跑（**CI 的确切参数形态**：`-RepoRoot . -Jobs 0`）
+
+| 执行器 | exit | 报告 | KPI | 契约校验 |
+|---|---|---|---|---|
+| `run_st_acceptance.ps1` | **0** | **8** 条（**5** pass ／ **3** partial ／ **0** fail） | `acceptance_pass_rate` = **0.625**；`throughput_assets_per_sec` = **0.44284680751188754** | `KPI_CONTRACT_OK kind=st` |
+| `run_st_uc_scenarios.ps1` | **0** | **7** 条（**4** pass ／ **3** partial ／ **0** fail） | `scenario_pass_rate` = **0.5714** | `KPI_CONTRACT_OK kind=uc` |
+| `run_exit_criteria.ps1` | **0** | **8** 条（**4** pass ／ **4** partial ／ **0** fail，`with_manual_residue` = **4**） | `exit_criteria_pass_rate` = **0.5** ／ `exit_criteria_closure_rate` = **0.5** | `KPI_CONTRACT_OK kind=exit` |
+
+- **无**「缺失场景分片 / 缺失准则分片」告警、**无**「重复场景分片 / 重复准则分片」告警 ⇒ 本轮真实产出的分片**互异且齐全**。
+- 三项 KPI 与第 38 轮**逐项一致** ⇒ 本轮的改动**未改变**任何 KPI 口径（只**新增**了一个此前从未进入报告的度量）。
+- ⚠️ **口径注记**：`throughput_assets_per_sec` 是**本轮首次进入报告**的字段 —— 它**不参与**任何 KPI 的计算（`acceptance_pass_rate` 的分子分母均不受影响），只是把用例已算出的度量**接到**报告上。
+
+#### 7.40.7 B-77：§7.5 剩余 4 个度量 —— 登记，**不擅自实现**
+
+- **为什么不是「本轮顺手补上」**：`kpi_values` 指向 **KPI-01~13 的当前数值**，而这 13 项多为**需真值标注**的质量指标（Structural Decomposition Accuracy / Joint Discovery Accuracy / … / Human Correction Time）⇒ PoC 阶段**无标注基线** ⇒ **不是可自行实现的缺口**，属**度量设计决策**。
+- `provider_failure_recovery_time` 需要**故障注入设施**（CI Weekly 的「故障注入混沌测试」已列但**未实现**）；`memory_peak` / `degraded_mode_hit_rate` 相对可行（可由现有 mock/provider 计数得出），但**是否列入 PoC 交付范围**仍属 owner 裁定。
+- ⇒ 新立 **B-77**（**待决策**），**不实现、不删改** §7.5 的指标清单（**缺标比错标更安全**：文档里的 8 项是**规格**，实现覆盖 4 项这一事实由本节与 B-77 如实登记）。
+
+#### 7.40.8 本轮新发现的文档漂移：`AGENTS.md` §1 的 workspace 版本字面量（第 38 轮升版漏改）
+
+- **取证**：根 `Cargo.toml` 的 `[workspace.package] version` ＝ **`0.3.11`**，而 `AGENTS.md` §1「Workspace 结构」一节仍写 `version = "0.3.10"`。
+- **溯源**（`git log -L 81,81:AGENTS.md`）：该行最后一次改动是 `712fabf`（第 37 轮，2026-12-25）⇒ **第 38 轮的升版提交 `aebca1c` 漏改了这一行**。
+- **与 B-75 同构**：B-75 是「升版漏改成员 `Cargo.toml` 的 path 依赖字面量」（已由 `scripts/check_version_sync.ps1` 机械化兜住）；本条是同一失败模式落在**文档**上 —— 而 `check_version_sync.ps1` 的契约**只覆盖 `Cargo.toml`** ⇒ **文档里的版本字面量没有任何机械守卫**。
+- **处置**：① 本轮升版 **0.3.12** 时同步修正该字面量（**随升版提交**，不在文档提交里预写）；同批把 `README.md` 的「crates.io 未发布区间」由 `0.3.1 ~ 0.3.11` 更新为 `0.3.1 ~ 0.3.12`；② 新立 **B-78**（**待决策**）：是否把文档中的版本字面量也纳入机械校验（扩展 `check_version_sync.ps1` 或新增一道漂移检查）。
+- ⚠️ **不溯及改写**：第 38 轮的审计与台账**不动**；本节是**新增**的取证记录。

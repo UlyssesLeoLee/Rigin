@@ -69,6 +69,20 @@ Universal Rig 表示，经物理验证闭环形成可自我修正的结果。Ske
   导致重复分片**文件名归属错位**、文档补丁 helper 吃掉行尾换行导致 BACKLOG 两行被粘成一行
   —— 后者**被 BACKLOG 账单自检拦下**）—— **均同轮自纠**，详见审计 §7.39。
 
+  **第 39 轮（2026-12-26 ~ 2026-12-27）**：**§12.7.5 `throughput` 度量的「已算未取」断链修复 ＋ KPI 契约校验器** ——
+  `st_acceptance.rs` 算出并写出 `ST-AC-04-metrics.json`（注释明写「供聚合脚本取用」），但聚合器的
+  分片扫描**必须**排除 `*-metrics.json`（否则被当第 9 个场景 ⇒ KPI 污染）⇒ 该指标**从未进入报告**
+  ⇒ 现**按名**读取该度量文件（**不放宽**分片过滤）⇒ ST 报告新增 `throughput_assets_per_sec`
+  （实测 **0.44284680751188754**；缺失记 `null` ＋ 告警，**不编造**）；新增
+  `scripts/check_kpi_contract.ps1`（**零依赖**、跨平台）—— **由明细独立重算** KPI 并与报告汇总字段
+  **逐项比对**，不一致即 exit 1，**内嵌于三个执行器**（CI `system-test` job 的 job 数 **9** ／
+  步骤数 **3** 均不变 ⇒ 不产生空转门禁）；变异验证 **M-KPI-1**（`M_KPI_1_OK`）。
+  §7.5 剩余 **4** 个度量（`kpi_values` / `memory_peak` / `degraded_mode_hit_rate` /
+  `provider_failure_recovery_time`）**未实现** ⇒ 登记 **B-77**（**待决策**，不擅自实现）。
+  本轮**无 Rust 代码变更**（测试仍 **431** 条、CLI 仍 **10** 个子命令、CI 仍 **9** 个 job）、
+  BACKLOG 76 → **78** 件（**B-77 / B-78 新增**；**B-78** ＝ `AGENTS.md` §1 的 workspace 版本字面量
+  被第 38 轮升版漏改 ⇒ 本轮随升版修正，但文档里的版本字面量**无机械守卫**）；详见审计 §7.40。
+
 ### Workspace 结构（4 个成员 crate）
 
 | crate | 角色 |
@@ -223,6 +237,8 @@ python scripts/generate_index.py    # 重新生成各目录 README 索引
 `scripts/check_version_sync.ps1`（**版本同步**校验器：根 `[workspace.package] version` vs 各成员
 `Cargo.toml` 里**带 `path` 的**依赖 `version` 字面量，逐一比对，不一致即**逐条打印并 exit 1**；
 **零依赖**、跨平台；第 37 轮新增 —— 因 caret 需求会让不一致**静默通过** cargo 解析，见 §1 的更正注记），
+`scripts/check_kpi_contract.ps1`（**KPI 契约**校验器：**由明细数组独立重算** KPI —— `passed` 只计 `pass`、分母 = 明细条数、`closure_rate` = pass 且人工残留为空 —— 再与报告的**汇总字段逐项比对**，不一致即**逐条打印并 exit 1**；另检明细 id 互异 / 非空、判定值合法、ST 吞吐与 `ST-AC-04-metrics.json` **逐值相等**（度量文件缺失时必须为 `null`，**不得编造**）；
+**零依赖**、跨平台；第 39 轮新增 —— **内嵌于三个执行器**（写完报告后 `&` 调用）⇒ CI **不加 step**、不产生空转门禁，见审计 §7.40.4），
 ⚠️ **三个执行器的 `-Jobs` 语义**：`-Jobs <= 0` ＝ **不传** cargo 的 `-j`（用满核）——
 **cargo 拒绝 `-j 0`**（报 `error: jobs may not be 0`，exit 101）；
 CI 传的就是 `-Jobs 0` ⇒ 脚本里**不得**把 `$Jobs` 原样拼进 `-j`（第 36 轮踩坑，见审计 §7.37.12）。
@@ -244,6 +260,10 @@ CI 传的就是 `-Jobs 0` ⇒ 脚本里**不得**把 `$Jobs` 原样拼进 `-j`�
 **原始分片集合**上（**补齐之前**），否则「按清单补齐」会让检查**永远不可能触发**
 （第 37 轮踩坑，见审计 §7.39）。⚠️ **排序必须成对**（记录 ＋ 来源文件名**同时**排）
 —— 只排记录会让**报出的文件名指错**（第 38 轮自审发现）。
+⚠️ **三个执行器在写完报告后调用 `scripts/check_kpi_contract.ps1`（第 39 轮）** —— 报告的**汇总字段**与**明细数组**
+一旦脱钩，KPI 就是自说自话（与 BACKLOG 账单自检要防的是**同一类失败模式**）⇒ 校验器**独立实现**
+（重新读盘、**只从明细数组**重算）⇒ 不一致即 **exit 1**。**刻意不加 CI step**（`system-test` job 仍 3 步骤）——
+另立门禁在干净工作树上没有报告可校验、只能「跳过」，那正是本仓反复登记的**空转门禁**失败模式。
 `scripts/gen_counterexample_fixtures.ps1`（反例夹具确定性生成）、
 `scripts/validate_atlas_architecture.ps1`（图集模型独立校验器）、
 `scripts/cargo-safe.ps1`。**新写自动化脚本一律用 PowerShell 或 Rust**。

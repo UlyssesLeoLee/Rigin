@@ -10,6 +10,50 @@
 
 > 当前 draft。下一版本号待定。
 
+## [0.3.12] - 2026-12-27
+
+> workspace 版本号 `0.3.12`（根 `Cargo.toml` `[workspace.package] version`，4 个成员 crate 经
+> `version.workspace = true` 继承）。发布 tag：`v0.3.12`。
+> 该版本**未发布到 crates.io** —— `release.yml` 只做 `cargo publish --dry-run` 打包校验，
+> 真正的 `cargo publish` 需 registry token 并由 maintainer 本地执行；
+> 且根 `LICENSE`（AGPL-3.0）与 `Cargo.toml` 的 `MIT OR Apache-2.0` 声明仍不一致
+> （**B-43**，经 owner 裁定维持现状）。
+> **本版本无 Rust 代码变更**（**4** 个 PowerShell 脚本：1 个**新增**校验器 ＋ 3 个执行器 ＋ 文档 ＋ 版本号）。
+
+### 修复
+
+- **`UAI-ST-001` §12.7.5 `throughput` 度量的「已算未取」断链**（第 39 轮发现、同轮修复）：
+  `uai-tests/tests/st_acceptance.rs` 算出吞吐并写出 `ST-AC-04-metrics.json`（源码注释明写
+  「**供聚合脚本取用**」），但 `run_st_acceptance.ps1` 的分片扫描**必须**排除 `*-metrics.json`
+  （否则它被当成**第 9 个场景** ⇒ `acceptance_pass_rate` 被静默污染）⇒ 该指标**从未进入报告**。
+  **修复**：**按名**读取该度量文件（**不放宽**分片过滤规则）⇒ ST 报告新增
+  `throughput_assets_per_sec`（实测 **0.44284680751188754**）；度量文件缺失时记 `null` ＋
+  **显式告警**（**不编造**）。详见审计 §7.40.2 / §7.40.3。
+- **`AGENTS.md` §1 的 workspace 版本字面量被第 38 轮升版漏改**（本轮取证、随本轮升版修正）：
+  根 `Cargo.toml` 已是 `0.3.11` 而 `AGENTS.md` 仍写 `0.3.10`（溯源：该行最后一次改动是
+  `712fabf`，即第 37 轮）⇒ 与 **B-75** 同构的失败模式，但 `check_version_sync.ps1` 的契约
+  **只覆盖 `Cargo.toml`** ⇒ 文档里的版本字面量**无机械守卫**。详见审计 §7.40.8；BACKLOG **B-78**。
+
+### 新增
+
+- **`scripts/check_kpi_contract.ps1`**（**零依赖**、跨平台）：报告的**汇总字段**与**明细数组**
+  一旦脱钩，KPI 就是自说自话 —— 本脚本**独立实现**（重新读盘、**只从明细数组**重算 KPI）并与
+  报告**逐项比对**，不一致即**逐条打印并 exit 1**。口径：`passed` 只计 `pass`（**partial 不计入**）、
+  分母 = 明细条数、`exit_criteria_closure_rate` = pass 且人工残留为空；另检明细 id 互异 / 非空、
+  判定值合法、ST 吞吐与度量文件**逐值相等**。
+  **接入**：三个执行器在**写完报告之后** `&` 调用 ⇒ CI `system-test` job 的 **job 数仍 9、步骤数仍 3**
+  ⇒ **不产生空转门禁**（干净工作树上没有报告可校验时，独立门禁只能「跳过」）。
+  **变异验证 M-KPI-1**（`M_KPI_1_OK`）：基线绿；篡改 `acceptance_pass_rate`（**0.625 → 0.75**）⇒ 红；
+  篡改度量文件吞吐（→ **99**）⇒ 红；变异 writer（`partial` 计入 `passed`）⇒ 红；还原 ⇒ 绿。
+
+### 新立（BACKLOG，待决策）
+
+- **B-77** —— `UAI-ST-001` §12.7.5 的 **8** 个度量指标中有 **4** 个**完全未实现**
+  （`kpi_values` / `memory_peak` / `degraded_mode_hit_rate` / `provider_failure_recovery_time`，
+  全仓命中 **0**）。其中 `kpi_values` 指向 **KPI-01~13 的当前数值**，多为**需真值标注**的质量指标
+  ⇒ PoC 阶段**无标注基线** ⇒ **不是可自行实现的缺口**，属**度量设计决策** ⇒ **登记、不实现**。
+- **B-78** —— 文档里的 workspace 版本字面量**无机械守卫**（见上方「修复」）。
+
 ## [0.3.11] - 2026-12-26
 
 > workspace 版本号 `0.3.11`（根 `Cargo.toml` `[workspace.package] version`，4 个成员 crate 经
