@@ -1127,7 +1127,7 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
 name = "uai-cli"
-version = "0.3.10"
+version = "0.3.11"
 dependencies = [
  "anyhow",
  "clap",
@@ -1140,7 +1140,7 @@ dependencies = [
 
 [[package]]
 name = "uai-core"
-version = "0.3.10"
+version = "0.3.11"
 dependencies = [
  "nalgebra",
  "petgraph",
@@ -1155,7 +1155,7 @@ dependencies = [
 
 [[package]]
 name = "uai-mock-providers"
-version = "0.3.10"
+version = "0.3.11"
 dependencies = [
  "mockall",
  "nalgebra",
@@ -1171,7 +1171,7 @@ dependencies = [
 
 [[package]]
 name = "uai-tests"
-version = "0.3.10"
+version = "0.3.11"
 dependencies = [
  "insta",
  "mockall",
