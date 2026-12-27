@@ -6029,3 +6029,12 @@ $RemoteRuns
 - **无**「缺失场景分片 / 缺失准则分片」告警 ⇒ 补齐守卫**未**掩盖缺失。
 - **无**「重复场景分片 / 重复准则分片」告警 ⇒ 本轮真实产出的分片**互异** ⇒ 新守卫在**真实数据上不误报**（与 §7.39.4 的「人为注入重复分片 ⇒ 必红」互为两面）。
 - 三项 KPI 与第 37 轮**逐项一致** ⇒ 本轮的守卫改动**未改变**任何 KPI 口径。
+
+#### 7.39.11 升版 0.3.11 的落点
+
+- 根 `Cargo.toml` `[workspace.package] version`：`0.3.10` → **`0.3.11`**。
+- **成员间 path 依赖的 `version` 字面量 4 处**同步（`uai-cli` → `uai-core`；`uai-mock-providers` → `uai-core`；`uai-tests` → `uai-core` / `uai-mock-providers`），＋ `uai-cli` 的「与根版本对齐」注释。
+- `Cargo.lock`：`cargo update --workspace --offline` 输出 **`Locking 4 packages to latest compatible versions`** ＋ **`54 unchanged dependencies behind latest`**；实际 diff **恰 4 行**（4 insertions / 4 deletions）＝ **4 个成员条目**；`[[package]]` 条目数升版前后均 **143**（第三方 **139**，**集合差异 0**）⇒ **第三方依赖零变更**。
+- ⚠️ **口径注记（不溯及改写）**：第 37 轮记的 `unchanged dependencies` 为 **53**，本轮 cargo 报 **54**；而**第三方包集合经机械比对完全一致**（差异 0）⇒ 该计数**不是**「包集合」口径（其确切定义**未追查**，标 ⏳）。
+- 版本同步门禁复核：`WORKSPACE_VERSION=0.3.11` ／ `MEMBER_PATH_DEPS_CHECKED=4` ⇒ **全部同步**（exit 0）。
+- **本版本无 Rust 代码变更**（测试仍 **431** 条、CLI 仍 **10** 个子命令、CI 仍 **9** 个 job）。

@@ -41,6 +41,27 @@
   尾换行** ⇒ BACKLOG 的 B-33 / B-34 两行被**粘成一行** ⇒ **被 BACKLOG 账单自检拦下**
   （`BILLING_MISMATCH`）⇒ 已回滚重做并复核 `BILLING_OK`。详见审计 §7.39.6。
 
+### 验证（本轮实测）
+
+- **本地 9 道门禁**（干净工作树 HEAD `181515f`）⇒ **9 / 9 全绿**：fmt 19.4 s ／ clippy 101.6 s ／
+  test 1363.8 s ／ doc 512.9 s ／ release 83.2 s ／ doc-build 245.0 s ／ topology 37.4 s ／
+  evidence 6.7 s ／ version 3.8 s。
+  ⚠️ **第 4 道（doc）首跑红**（`E0463: can't find crate for nalgebra`）⇒ 取证 rlib 事后存在
+  （**13 451 438 B**，未被改写）＋ 同期空闲内存 **1.62 GB** ⇒ 判为**环境瞬态**；
+  单独重跑 **exit 0** ⇒ **首跑红灯如实保留**在审计 §7.39.9。
+- **三执行器以 CI 确切参数形态复跑**（`-RepoRoot . -Jobs 0`）⇒ 全绿：ST **8** 条（5/3/0，
+  `acceptance_pass_rate` **0.625**）／ UC **7** 条（4/3/0，`scenario_pass_rate` **0.5714**）／
+  EXIT **8** 条（4 pass / 4 partial，`exit_criteria_pass_rate` **0.5** ＋
+  `exit_criteria_closure_rate` **0.5**）⇒ 无缺失告警、**无重复告警**，KPI 与上轮**逐项一致**。
+- **漂移门禁 3 项**（`split_docs.ps1` / `generate_index.ps1` / `gen_edge_case_fixtures.ps1` 的 `-Check`）
+  ⇒ 全部 **0 漂移 / exit 0**。
+- **升版复核**：`Cargo.lock` **恰 4 行**（4 个成员条目）；`[[package]]` 条目数升版前后均 **143**
+  （第三方 **139**，集合差异 **0**）⇒ 第三方依赖**零变更**；版本同步门禁
+  `WORKSPACE_VERSION=0.3.11` / `MEMBER_PATH_DEPS_CHECKED=4` 全部同步（exit 0）。
+- **重复分片变异验证 M-DUP-1**：`M_DUP_FIX_OK`（**9 组**新版全红）＋ `M_DUP_ATTRIB_OK`
+  （报出的文件名单与实际重复分片**逐个对应**）；回归取证 `M_DUP_REGRESSION_CONFIRMED`
+  （第 37 轮版 **exit 0** 且 KPI 由 **0.625** 静默抬高到 **0.75**）。
+
 ### 关闭（BACKLOG）
 
 - **B-33**（CI 产物上传从未生效）—— ①② 已于第 16 轮落地（`path: target/release/uai-cli` ＋
