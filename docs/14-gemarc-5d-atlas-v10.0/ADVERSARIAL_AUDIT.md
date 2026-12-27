@@ -6055,5 +6055,8 @@ $RemoteRuns
 - **Release run `52044859001`**（`v0.3.11` tag）＝ **success 5 / 5**：`cargo publish --dry-run` ／ `Verify (fmt + clippy + test)` ／ `Build uai-cli-linux-x86_64` ／ `Build uai-cli-windows-x86_64.exe` ／ `Build uai-cli-macos`。
 - **CI 侧执行器 KPI**（`system-test` job 日志实读）＝ 与本地**逐项一致**：`scenarios: 8  pass: 5  partial: 3  fail: 0` ／ `acceptance_pass_rate: 0.625`；`scenarios: 7  pass: 4  partial: 3  fail: 0` ／ `scenario_pass_rate: 0.5714`；`criteria: 8  pass: 4  partial: 4  fail: 0  with_manual_residue: 4` ／ `exit_criteria_pass_rate: 0.5` ／ `exit_criteria_closure_rate: 0.5`。
   ⇒ CI 日志中**无**「缺失场景分片 / 缺失准则分片」告警（补齐守卫未掩盖缺失），**亦无**「重复场景分片 / 重复准则分片」告警 ⇒ 本轮新守卫在 CI 的**真实数据上不误报**。
+**追记提交自身的 CI 实录**：§7.39.12 / §7.39.13 的追记提交（`986bc6a`）push 后触发的 CI run `52045559474` ＝ **success 9 / 9**（`Test` ／ `Windows build + test` ／ `MSRV (1.98)` ／ `Docs drift` ／ `Docs` ／ `Fixture drift` ／ `Lint` ／ `ST system-test` ／ `Build (linux binary)`）。
+
+⚠️ **追记的终止规则**：本条为第 38 轮的**最后**一笔追记 —— 其自身触发的 CI **只在远端复核**、**不再回写入审计**（否则追记将无限递归）。release tag `v0.3.11` 仍指向发布提交 `deab428`，**未移动**。
 - **artifact 体积**：CI ＝ `st-report` **6 727 B** ／ `st-uc-report` **8 199 B** ／ `exit-report` **15 516 B** ／ `uai-cli-linux-x86_64` **1 459 488 B**（`expired=false`）；Release ＝ linux **1 459 488 B** ／ windows **1 205 542 B** ／ macos **1 324 550 B**。
   ⚠️ 其中 CI 的 `uai-cli-linux-x86_64` **再次实证了 B-33 的关闭条件在新版本上依然成立**（`build` job 仍上传产物；`if-no-files-found: error` 仍使产物缺失即红）。
