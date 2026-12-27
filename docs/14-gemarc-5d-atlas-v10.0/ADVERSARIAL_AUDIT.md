@@ -5991,3 +5991,41 @@ $RemoteRuns
 - **台账** `G5D10-SRC-001`：**v10.22 → v10.23**（§0.1 追加 1 行 ＋ §2.1 追加第 38 轮 HEAD 对照注记；**旧值不溯及改写**）。
 - **矩阵** `docs/02-basic-design/UAI-Basic-Design.md` §17.1.2 补入**第十二組**（M-DUP-1）⇒ 累计由「**57 条 ＝ 有牙齿 53 ／ 空转 4**」更新为「**58 条 ＝ 有牙齿 54 ／ 空转 4**」；拆分产物由 `scripts/split_docs.ps1` **幂等重生成**（`-Check` 0 漂移）。
 - **`AGENTS.md`**：§1 追加第 38 轮条目 ＋ §2.4 追加「重复分片 ⇒ 告警 ＋ 红」口径注记；**`README.md`**：crates.io 未发布区间 → **0.3.1 ~ 0.3.11**。
+
+#### 7.39.9 门禁取证（**9 / 9 全绿**，干净工作树）
+
+本轮门禁在**干净工作树**（HEAD = `181515f`，`dirty_entries=0`）上跑，日志目录 `E:\DevCache\logs\r38-gates1`（第 4 道重跑日志 `r38-gates2`）。
+
+| Gate | Exit | Seconds | 备注 |
+|---|---|---|---|
+| 1 fmt | 0 | 19.4 | — |
+| 2 clippy | 0 | 101.6 | — |
+| 3 test | 0 | 1363.8 | 其中 doc-test 271.5 s（机器繁忙） |
+| **4 doc** | **1 → 0** | **595.7 → 512.9** | **首跑红 ⇒ 环境瞬态**（详见下） |
+| 5 release | 0 | 83.2 | — |
+| 6 doc-build | 0 | 245.0 | — |
+| 7 topology | 0 | 37.4 | 30 passed |
+| 8 evidence | 0 | 6.7 | 4 passed |
+| 9 version | 0 | 3.8 | `WORKSPACE_VERSION=0.3.10` ／ `MEMBER_PATH_DEPS_CHECKED=4` |
+
+⚠️ **第 4 道首跑失败与判定（如实登记）**：
+
+- 首跑 `EXIT=1`，报错 **`error[E0463]: can't find crate for `nalgebra``**（doctest 阶段，`rustdoc.exe --test uai-core\src\lib.rs`）。
+- **取证**：失败后立即核查 `--extern` 指向的 rlib `E:\DevCache\cargo\target-rigin-q6\debug\deps\libnalgebra-f2e4e744708c316c.rlib` ⇒ **文件存在**（**13 451 438 B**，写入时间 2026-12-25 06:15:47 ⇒ **未被本轮删除或改写**）。
+- **同刻环境**：本机空闲内存一度跌到 **1.62 GB**（本仓门禁全程 `-j 1`），同期另一个 PowerShell 进程因 `System.OutOfMemoryException` 直接终止；`cargo` 多次输出 `Blocking waiting for file lock on package cache`（本机 `CARGO_HOME` 被其他项目并发占用）。
+- **判定**：**环境瞬态**（文件锁 / 内存压力下的 rlib 读取失败），**非**本轮代码缺陷 —— 本轮**无 Rust 代码变更**，且覆盖面更广的第 3 道（`--all-features`）已全绿。
+- **处置**：`run_ci_gates.ps1 -Only '4 doc'` **单独重跑** ⇒ `EXIT=0`（512.9 s，`ALL GATES PASSED: 1 / 1`）⇒ 第 4 道**复绿**。
+
+⇒ **最终结论：9 / 9 全绿**；第 4 道的首跑红灯**保留在上表**，不删改历史。
+
+#### 7.39.10 三执行器复跑（**CI 的确切参数形态**：`-RepoRoot . -Jobs 0`）
+
+| 执行器 | exit | 报告 | KPI |
+|---|---|---|---|
+| `run_st_acceptance.ps1` | **0** | **8** 条（**5** pass ／ **3** partial ／ **0** fail） | `acceptance_pass_rate` = **0.625** |
+| `run_st_uc_scenarios.ps1` | **0** | **7** 条（**4** pass ／ **3** partial ／ **0** fail） | `scenario_pass_rate` = **0.5714** |
+| `run_exit_criteria.ps1` | **0** | **8** 条（**4** pass ／ **4** partial ／ **0** fail，`with_manual_residue` = **4**） | `exit_criteria_pass_rate` = **0.5** ／ `exit_criteria_closure_rate` = **0.5** |
+
+- **无**「缺失场景分片 / 缺失准则分片」告警 ⇒ 补齐守卫**未**掩盖缺失。
+- **无**「重复场景分片 / 重复准则分片」告警 ⇒ 本轮真实产出的分片**互异** ⇒ 新守卫在**真实数据上不误报**（与 §7.39.4 的「人为注入重复分片 ⇒ 必红」互为两面）。
+- 三项 KPI 与第 37 轮**逐项一致** ⇒ 本轮的守卫改动**未改变**任何 KPI 口径。
