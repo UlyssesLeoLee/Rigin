@@ -6237,3 +6237,75 @@ $RemoteRuns
 - **文档侧同步**：`AGENTS.md` §1 的 workspace 版本字面量 `0.3.10` → **`0.3.12`**（第 38 轮升版漏改的修正，见 §7.40.8 / BACKLOG **B-78**）；`README.md` 的「crates.io 未发布区间」`0.3.1 ~ 0.3.11` → **`0.3.1 ~ 0.3.12`**。
 - **测试总数实测 431 条**（门禁第 3 道各段 `passed` 之和：8+26+10+281+22+3+8+29+9+11+8+8+7+1+0）⇒ 与第 38 轮一致；**本版本无 Rust 代码变更**（CLI 仍 **10** 个子命令、CI 仍 **9** 个 job）。
 - ⚠️ **口径注记（不溯及改写）**：第 37 轮记的 `unchanged dependencies` 为 **53**，第 38 轮与本轮 cargo 均报 **54**；而**第三方包集合经机械比对完全一致**（差异 0）⇒ 该计数**不是**「包集合」口径（其确切定义**未追查**，标 ⏳）。
+
+#### 7.40.13 提交链 / 合并 / tag / push 与远端实证（**本轮最后一笔追记**）
+
+##### 7.40.13.1 提交链与合并（lane `agent/quality-r13`）
+
+| 提交 | 主题 |
+|---|---|
+| `b8f4e0b` | `fix(rigin):` 修复 §12.7.5 throughput 度量的「已算未取」断链 ＋ 新增 KPI 契约校验器 |
+| `085c678` | `docs(rigin):` 第39轮审计 §7.40 ＋ BACKLOG B-77/B-78 ＋ 台账 v10.24 ＋ 矩阵第十三組 ＋ AGENTS/CHANGELOG |
+| `d6e2cfa` | `docs(rigin):` 第39轮 —— 独立复核处置 ＋ 门禁/执行器取证（§7.40.9~§7.40.11）＋ B-79 ＋ CHANGELOG 验证段 |
+| `c5210eb` | `chore(rigin):` 升版 0.3.12（根 workspace ＋ 4 处成员间 path 依赖字面量 ＋ Cargo.lock 恰 4 行） |
+| `3ee3e04` | `docs(rigin):` 第39轮审计 §7.40.12（升版 0.3.12 的落点）＝ **发布提交** |
+
+- 合并：lane `agent/quality-r13` → `dev`（**Fast-forward**）→ `main`（**Fast-forward**）—— **两次皆 FF，无 merge commit**。
+- 本轮总 diff（`git diff --shortstat 66a3c06..3ee3e04`）＝ **17 files changed, 590 insertions(+), 17 deletions(-)**。
+
+##### 7.40.13.2 tag 与 push
+
+- annotated tag **`v0.3.12`**：tag 对象 `0ad9371814fa730319a8cfb95e9b40278cb82aac`；`v0.3.12^{commit}` ＝ `3ee3e047362c3feff25e7a78aa928d118d7b9ef1`（＝ 发布提交 `3ee3e04`）。
+- push：`git push origin main`（`66a3c06..3ee3e04`）＋ `git push origin v0.3.12`（`* [new tag]`）。
+- **远端复核（`git ls-remote origin`）**：`refs/heads/main` ＝ `3ee3e04…`；`refs/tags/v0.3.12` ＝ `0ad93718…`（`refs/tags/v0.3.12^{}` ＝ `3ee3e04…`）；`refs/heads/dev` ＝ `d408d79…`（**未推** —— 授权范围仍为 `main` ＋ 新版本 tag）。
+- 本地/远端同步：`git rev-list --left-right --count origin/main...HEAD` ＝ **0 / 0**。
+- ⚠️ **tag 不随本追记移动**：本节落在 tag **之后**的追记提交里，`v0.3.12` 仍指向 `3ee3e04`。
+
+##### 7.40.13.3 远端 CI（run `52197143238`：`main` / `3ee3e04` / attempt 1）＝ **9 / 9 全绿**
+
+| job | 结论 |
+|---|---|
+| `Lint` | success |
+| `Test` | success |
+| `ST (system acceptance AC-01~08 + business scenarios UC-01~09 + exit criteria EXIT-001~008)` | success |
+| `Docs` | success |
+| `Docs drift (split products vs source)` | success |
+| `MSRV (1.98)` | success |
+| `Windows build + test` | success |
+| `Build (linux binary)` | success |
+| `Fixture drift (edge_cases vs generator)` | success |
+
+- **artifact 体积（均 `expired=false`）**：`st-report` **6 842 B** ／ `st-uc-report` **8 182 B** ／ `exit-report` **15 508 B** ／ `uai-cli-linux-x86_64` **1 459 423 B**。
+- **跨平台实证（本轮新增能力的首次 Linux 验证）**：`system-test` job 的日志里，三份报告各自打印 `明细重算: total=… rate=…` ＋ `✅ KPI 契约与明细**逐项一致**` ＋ `KPI_CONTRACT_OK kind=st` / `kind=uc` / `kind=exit` ⇒ **校验器在 Linux 上可跑**（此前只在本机 Windows 实证）；CI 侧 KPI 与本地**逐项一致**（**0.625** ／ **0.5714** ／ **0.5** ＋ **0.5**），且**无**缺失/重复分片告警。
+- ⚠️ **口径注记**：`system-test` job 的**步骤数仍为 3**、CI **job 数仍为 9** ⇒ 校验器是**内嵌**在三个执行器里被调用的，**CI YAML 本轮零改动**（与 §7.40.4 的设计一致：新增守卫优先内嵌，避免「无报告即跳过」的空转门禁）。
+
+##### 7.40.13.4 Release（run `52197149977`：tag `v0.3.12`）—— attempt 1 因 macOS runner 排队而红，**只重跑该 job 后转绿**
+
+**attempt 1**（run 创建于 `2026-12-28T00:44:59Z`）：
+
+| job | job id | 结论 | runner | 备注 |
+|---|---|---|---|---|
+| `Verify (fmt + clippy + test)` | `161410187184` | success | `GitHub Actions 1000032625` | 13 steps，2 分 37 秒 |
+| `cargo publish --dry-run` | `161410187494` | success | `GitHub Actions 1000032627` | 8 steps（**仅 dry-run** —— 未发布 crates.io，B-43 未裁定） |
+| `Build uai-cli-linux-x86_64` | `161410187405` | success | `GitHub Actions 1000032628` | 9 steps |
+| `Build uai-cli-windows-x86_64.exe` | `161410187456` | success | `GitHub Actions 1000032629` | 9 steps |
+| **`Build uai-cli-macos`** | `161410187445` | **cancelled** | **无**（`runner_id=0`、`runner_name` 空） | **steps = 0**；created `00:44:59Z` → completed `01:00:00Z` ＝ **整 15 分钟排队未获 runner** |
+
+⇒ attempt 1 的 run 级结论 ＝ **failure**（`updated_at` ＝ `01:00:00Z`）。
+
+- **判定**：**基础设施排队问题，非代码缺陷** —— `release.yml` 本轮**零改动**；其余 4 个 job 在创建后 **2–7 秒**内即拿到 runner 并全部 success；被取消的 job **一个 step 都没执行**（`steps=0`）⇒ **不存在**「构建失败」这一事实。
+- ⚠️ **归因未追查（标 ⏳）**：`release.yml` **未设 `timeout-minutes`**（已逐行核对：全文无该键）⇒ 默认 360 分钟**只约束执行、不约束排队**；这 15 分钟上限的**确切来源未确立**。**本轮不新立 BACKLOG 条目**（归因未确立，且现有证据不指向仓库配置缺陷；若后续复现再登记）。
+- **处置**：`gh run rerun 52197149977 --job 161410187445` —— **只重跑该 job**（不重跑整 run、**不移动已推 tag**）。
+
+**attempt 2**（`2026-12-28T02:01:20Z` 触发）：`Build uai-cli-macos`（新 job id `161439641942`）于 `02:06:23Z` 拿到 runner `GitHub Actions 1000032633`，`02:08:08Z` 完成（**1 分 45 秒**），**9 个 step 全部 success**（其中 `cargo build --release --workspace` 61 秒 ＋ `upload-artifact`）⇒ run 级结论 ＝ **success**（**5 / 5**）。
+
+- ⚠️ **口径注记（避免误读 job 列表）**：attempt 2 的 job 列表里，其余 4 个 job 换了**新的 job id**（`161439643150` / `161439643542` / `161439644616` / `161439678727`），但它们的 `started_at` / `completed_at` 与 runner id **仍是 attempt 1 的原值** ⇒ 它们**并未重新执行**（GitHub 为新 attempt 重发 job 记录）；**真正重跑的只有 macOS 一个 job**。
+- **Release artifact 体积（3 个，均 `expired=false`）**：macos **1 324 503 B**（attempt 2，`02:07:45Z`）／ linux **1 459 423 B** ／ windows **1 205 636 B**。
+- ⚠️ **红灯记录如实保留**：attempt 1 的失败**留在远端历史里**（不删 run、不改写、不移动 tag）。本节登记的事实是：**v0.3.12 的 Release 首次尝试因 macOS runner 排队 15 分钟未分配而红；只重跑该 job 后 5 / 5 转绿。**
+- ⚠️ **时间口径**：以上时间戳为 **UTC**；换算到本机（UTC−8）仍全部落在 **2026-12-27** ⇒ **发布日 ＝ 2026-12-27** 不变。
+
+##### 7.40.13.5 本追记的终止规则与本轮遗留
+
+- **终止规则**：本条为第 39 轮的**最后一笔追记** —— 其自身触发的 CI **只在远端复核**、**不再回写入审计**（否则追记将无限递归）。
+- 本追记**未改动**任何代码、脚本、KPI 口径或 BACKLOG 计数（仍 **79** 件、待决策 **39** 件）⇒ 本提交只追加本节文本。
+- **本轮遗留（不因发布而消失）**：独立复核**未完成**（§7.40.9 —— 未覆盖项**不得**视为已复核通过）；`fixture-drift` 的跨平台（1 ULP）行为**未在 Linux 实测**（该 job 跑在 `windows-latest`）；crates.io 发布仍被 **B-43** 阻塞（license 不一致，本轮**未碰**）。
