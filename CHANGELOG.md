@@ -50,9 +50,34 @@
 
 - **B-77** —— `UAI-ST-001` §12.7.5 的 **8** 个度量指标中有 **4** 个**完全未实现**
   （`kpi_values` / `memory_peak` / `degraded_mode_hit_rate` / `provider_failure_recovery_time`，
-  全仓命中 **0**）。其中 `kpi_values` 指向 **KPI-01~13 的当前数值**，多为**需真值标注**的质量指标
+  **实现侧命中 0**（唯一命中在规格侧，非实现））。其中 `kpi_values` 指向 **KPI-01~13 的当前数值**，多为**需真值标注**的质量指标
   ⇒ PoC 阶段**无标注基线** ⇒ **不是可自行实现的缺口**，属**度量设计决策** ⇒ **登记、不实现**。
 - **B-78** —— 文档里的 workspace 版本字面量**无机械守卫**（见上方「修复」）。
+
+### 验证（本轮实测）
+
+- **本地 9 道门禁**（干净工作树 HEAD `085c678`，`dirty_entries=0`）⇒ **9 / 9 全绿**：fmt 0.9 s ／
+  clippy 1.1 s ／ test 232.9 s ／ doc 2.5 s ／ release 55.7 s ／ doc-build 18.0 s ／
+  topology 26.3 s（**30 passed**）／ evidence 0.4 s（**4 passed**）／ version 0.5 s
+  （`WORKSPACE_VERSION=0.3.11` ／ `MEMBER_PATH_DEPS_CHECKED=4`）。合计 **338.3 s**。
+  ⚠️ 第 3 / 4 道耗时显著短于第 38 轮（1363.8 s ／ 512.9 s）—— 本轮**无 Rust 代码变更**，
+  编译与 doctest 缓存全部命中；第 4 道**确实执行**（doctest 1 passed）但**未重新编译**。
+- **三执行器以 CI 确切参数形态复跑**（`-RepoRoot . -Jobs 0`，**门禁之后**）⇒ 全绿：
+  ST **8** 条（5/3/0，`acceptance_pass_rate` **0.625**，吞吐 **0.6537205185550622**）／
+  UC **7** 条（4/3/0，`scenario_pass_rate` **0.5714**）／ EXIT **8** 条（4 pass / 4 partial，
+  `exit_criteria_pass_rate` **0.5** ＋ `exit_criteria_closure_rate` **0.5**）
+  ⇒ 无缺失告警、无重复告警；**三份报告均通过 KPI 契约校验**（`KPI_CONTRACT_OK kind=st|uc|exit`）。
+- **漂移门禁 3 项**（`split_docs.ps1` / `generate_index.ps1` / `gen_edge_case_fixtures.ps1` 的 `-Check`）
+  ⇒ 全部 **0 漂移 / exit 0**；**BACKLOG 账单自检** ⇒ `BILLING_OK`（**79** 件 ／ 待决策 **39** ／ 已关闭 **25**）。
+- **变异验证 M-KPI-1**：`M_KPI_1_OK`（基线绿；篡改 `acceptance_pass_rate`（0.625→0.75）⇒ 红；
+  篡改度量文件吞吐（→99）⇒ 红；变异 writer（`partial` 计入 `passed`）⇒ 红；还原 ⇒ 绿）。
+- **升版复核**：`cargo update --workspace --offline` ⇒ **`Locking 4 packages to latest compatible versions`**
+  ＋ **`54 unchanged dependencies behind latest`**；`Cargo.lock` 的 diff **恰 4 行**（4 insertions / 4 deletions
+  ＝ 4 个成员条目）；`[[package]]` 条目数升版前后均 **143**（成员 **4** ＋ 第三方 **139**，集合差异 **0**）
+  ⇒ 第三方依赖**零变更**；版本同步门禁复核 `WORKSPACE_VERSION=0.3.12` ／ `MEMBER_PATH_DEPS_CHECKED=4`
+  ⇒ **全部同步**（exit 0）。**测试总数实测 431 条**（门禁第 3 道各段 passed 之和：
+  8+26+10+281+22+3+8+29+9+11+8+8+7+1+0）⇒ 与第 38 轮一致（本版本无 Rust 代码变更）。- **独立复核（verifier）**：因 token 用量上限**中途失败** ⇒ **复核未完成**；其已报告的 3 项已逐条处置
+  （表述更正 ＋ 新立 **B-79** ＋ 补本「验证」子节），**未覆盖的项不视为已复核通过**。详见审计 §7.40.9。
 
 ## [0.3.11] - 2026-12-26
 
