@@ -6227,3 +6227,13 @@ $RemoteRuns
 - **无**「缺失场景分片 / 缺失准则分片」告警、**无**「重复场景分片 / 重复准则分片」告警 ⇒ 本次真实产出的分片**互异且齐全**。
 - ⚠️ **`throughput` 与机器负载相关**：12-26 那次为 **0.442846807511888**，本次为 **0.6537205185550622**（同为 `assets = 19`）⇒ 该指标**不参与**任何 KPI 计算（分子分母均不受影响），只作**趋势观察**；两次差异**不构成**回归。
 - 校验器在本次复跑中再次证明**已接入流水线**：三份报告均打印 `明细重算: total=… passed=… rate=…` 并判定 `✅ KPI 契约与明细**逐项一致**`。
+
+#### 7.40.12 升版 0.3.12 的落点
+
+- 根 `Cargo.toml` `[workspace.package] version`：`0.3.11` → **`0.3.12`**。
+- **成员间 path 依赖的 `version` 字面量 4 处**同步（`uai-cli` → `uai-core`；`uai-mock-providers` → `uai-core`；`uai-tests` → `uai-core` / `uai-mock-providers`），＋ `uai-cli` 的「与根版本对齐」注释。
+- `Cargo.lock`：`cargo update --workspace --offline` 输出 **`Locking 4 packages to latest compatible versions`**（`Updating uai-cli / uai-core / uai-mock-providers / uai-tests v0.3.11 -> v0.3.12`）＋ **`54 unchanged dependencies behind latest`**；实际 diff **恰 4 行**（4 insertions / 4 deletions）＝ **4 个成员条目**；`[[package]]` 条目数升版前后均 **143**（成员 **4** ＋ 第三方 **139**，**集合差异 0**）⇒ **第三方依赖零变更**。
+- 版本同步门禁复核：`WORKSPACE_VERSION=0.3.12` ／ `MEMBER_PATH_DEPS_CHECKED=4` ⇒ **全部同步**（exit 0）。
+- **文档侧同步**：`AGENTS.md` §1 的 workspace 版本字面量 `0.3.10` → **`0.3.12`**（第 38 轮升版漏改的修正，见 §7.40.8 / BACKLOG **B-78**）；`README.md` 的「crates.io 未发布区间」`0.3.1 ~ 0.3.11` → **`0.3.1 ~ 0.3.12`**。
+- **测试总数实测 431 条**（门禁第 3 道各段 `passed` 之和：8+26+10+281+22+3+8+29+9+11+8+8+7+1+0）⇒ 与第 38 轮一致；**本版本无 Rust 代码变更**（CLI 仍 **10** 个子命令、CI 仍 **9** 个 job）。
+- ⚠️ **口径注记（不溯及改写）**：第 37 轮记的 `unchanged dependencies` 为 **53**，第 38 轮与本轮 cargo 均报 **54**；而**第三方包集合经机械比对完全一致**（差异 0）⇒ 该计数**不是**「包集合」口径（其确切定义**未追查**，标 ⏳）。
