@@ -10,7 +10,8 @@
     —— 这与本仓 BACKLOG 账单自检要防的「汇总与明细脱钩」是**同一类失败模式**。
 
     本脚本**不复用**执行器的计算路径：它重新读盘、重新解析 JSON、**只从明细数组**
-    重算全部 KPI，再与报告里的汇总字段**逐项比对**；任何不一致 ⇒ 逐条打印 ⇒ **exit 1**。
+    重算**全部汇总数值字段**（KPI ＋ 人工残留计数 ＋ 延迟分位 ＋ ST 吞吐），再与报告里的
+    汇总字段**逐项比对**；任何不一致 ⇒ 逐条打印 ⇒ **exit 1**。
 
     **判定口径（与 `UAI-ST-001` §12.7.5 一致）**：
     - `*_passed` ＝ 明细中 `verdict == 'pass'` 的条数（**partial 不计入通过**）
@@ -18,6 +19,9 @@
     - `*_pass_rate` ＝ `round(passed / total, 4)`
     - `exit_criteria_closure_rate` ＝ `round(closed / total, 4)`，
       其中 `closed` ＝ `verdict == 'pass'` **且** `manual_residue` 为空的条数
+    - `exit_criteria_with_manual_residue` ＝ 明细中 `manual_residue` 非空的条数（**仅 EXIT**）
+    - `latency_p50/p95/p99_ms` ＝ 由明细 `elapsed_ms` 按**与执行器逐字相同的算法**重算
+      （`p50` = `sorted[Floor(n*0.5)]`；`p95`/`p99` = `sorted[Min(n-1, Ceiling(n*q)-1)]`；保留 2 位小数）
 
     **零依赖、跨平台**（只用 PowerShell 内建 cmdlet）。
 
@@ -54,6 +58,7 @@ $contracts = @{
         FailedField  = 'scenario_failed'
         RateField    = 'acceptance_pass_rate'
         ClosureField = ''
+        ResidueField = ''
     }
     uc = @{
         ItemsField   = 'scenarios'
@@ -64,6 +69,7 @@ $contracts = @{
         FailedField  = 'scenario_failed'
         RateField    = 'scenario_pass_rate'
         ClosureField = ''
+        ResidueField = ''
     }
     exit = @{
         ItemsField   = 'criteria'
@@ -74,6 +80,7 @@ $contracts = @{
         FailedField  = 'exit_criteria_failed'
         RateField    = 'exit_criteria_pass_rate'
         ClosureField = 'exit_criteria_closure_rate'
+        ResidueField = 'exit_criteria_with_manual_residue'
     }
 }
 
@@ -110,6 +117,7 @@ catch {
 $required = @('generated_by', 'repo', $c.TotalField, $c.PassedField, $c.PartialField,
     $c.FailedField, $c.RateField, 'latency_p50_ms', 'latency_p95_ms', 'latency_p99_ms', $c.ItemsField)
 if ($c.ClosureField) { $required += $c.ClosureField }
+if ($c.ResidueField) { $required += $c.ResidueField }
 if ($Kind -eq 'st') { $required += 'throughput_assets_per_sec' }
 $present = @($rpt.PSObject.Properties.Name)
 foreach ($f in $required) {
@@ -173,6 +181,37 @@ if ($c.ClosureField) {
     }
 }
 
+# ---- 4b. 人工残留计数（仅 EXIT）：必须等于明细中 `manual_residue` 非空的条数 ----
+# ⚠️ **第 40 轮补齐（审计 §7.41）**：第 39 轮版**完全不校验**该字段 ⇒
+# 实测把 `exit_criteria_with_manual_residue` 改成 99 仍是 **exit 0（假绿）**。
+if ($c.ResidueField) {
+    $withResidue = @($items | Where-Object { @($_.manual_residue).Count -gt 0 }).Count
+    if ([int]$rpt.($c.ResidueField) -ne $withResidue) {
+        Add-Err ("{0} 不一致：报告 {1} vs 明细重算 {2}（manual_residue 非空的条数）" -f $c.ResidueField, $rpt.($c.ResidueField), $withResidue)
+    }
+}
+
+# ---- 4c. 延迟分位（三个 kind 都有）：必须等于由明细 `elapsed_ms` 重算的值 ----
+# ⚠️ **第 40 轮补齐（审计 §7.41）**：第 39 轮版**只查这三个字段存在** ⇒
+# 实测把 `latency_p95_ms` 改成 999999.99 仍是 **exit 0（假绿）**。
+# 算法**必须与三个执行器逐字一致**（`run_st_acceptance.ps1` / `run_st_uc_scenarios.ps1` /
+# `run_exit_criteria.ps1` 三处的 `p50` / `p95` / `p99` 计算）：
+#   sorted = 明细 `elapsed_ms`（非 null）升序；p50 = sorted[Floor(n*0.5)]；
+#   p95/p99 = sorted[Min(n-1, Ceiling(n*q)-1)]；写报告时 `Round(..., 2)`。
+$lat = @($items | Where-Object { $null -ne $_.elapsed_ms } | ForEach-Object { [double]$_.elapsed_ms } | Sort-Object)
+$reP50 = if ($lat.Count -gt 0) { $lat[[math]::Floor($lat.Count * 0.5)] } else { 0.0 }
+$reP95 = if ($lat.Count -gt 0) { $lat[[math]::Min($lat.Count - 1, [math]::Ceiling($lat.Count * 0.95) - 1)] } else { 0.0 }
+$reP99 = if ($lat.Count -gt 0) { $lat[[math]::Min($lat.Count - 1, [math]::Ceiling($lat.Count * 0.99) - 1)] } else { 0.0 }
+foreach ($pair in @(
+        @('latency_p50_ms', $reP50),
+        @('latency_p95_ms', $reP95),
+        @('latency_p99_ms', $reP99))) {
+    $field = $pair[0]
+    $expect = [math]::Round([double]$pair[1], 2)
+    if (-not (Same-Number $rpt.$field $expect)) {
+        Add-Err ("{0} 不一致：报告 {1} vs 明细重算 {2}（分位算法同执行器：p50=Floor(n*0.5)；p95/p99=Min(n-1,Ceiling(n*q)-1)；保留 2 位）" -f $field, $rpt.$field, $expect)
+    }
+}
 # ---- 5. 吞吐度量（仅 ST）：必须与度量文件逐值相等，或在度量文件缺失时为 null ----
 if ($Kind -eq 'st') {
     $tp = $rpt.throughput_assets_per_sec
