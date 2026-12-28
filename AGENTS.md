@@ -80,7 +80,7 @@ Universal Rig 表示，经物理验证闭环形成可自我修正的结果。Ske
   §7.5 剩余 **4** 个度量（`kpi_values` / `memory_peak` / `degraded_mode_hit_rate` /
   `provider_failure_recovery_time`）**未实现** ⇒ 登记 **B-77**（**待决策**，不擅自实现）。
   本轮**无 Rust 代码变更**（测试仍 **431** 条、CLI 仍 **10** 个子命令、CI 仍 **9** 个 job）、
-  BACKLOG 76 → **78** 件（**B-77 / B-78 新增**；**B-78** ＝ `AGENTS.md` §1 的 workspace 版本字面量
+  BACKLOG 76 → **79** 件（**B-77 / B-78 / B-79 新增**；**B-78** ＝ `AGENTS.md` §1 的 workspace 版本字面量
   被第 38 轮升版漏改 ⇒ 本轮随升版修正，但文档里的版本字面量**无机械守卫**）；详见审计 §7.40。
 
 ### Workspace 结构（4 个成员 crate）
@@ -92,7 +92,7 @@ Universal Rig 表示，经物理验证闭环形成可自我修正的结果。Ske
 | `uai-mock-providers` | LLM / Physics / Vector / Graph 四类外部依赖的可配置 Mock 实现 |
 | `uai-tests` | 集成测试 crate ＋ **ST 验收执行器**（`tests/st_acceptance.rs`）＋ **ST 业务场景执行器**（`tests/st_business_scenarios.rs`） |
 
-根 `Cargo.toml` 通过 `[workspace.package]` 统一 `version = "0.3.10"` / `edition = "2021"` / `rust-version = "1.98"`；
+根 `Cargo.toml` 通过 `[workspace.package]` 统一 `version = "0.3.12"` / `edition = "2021"` / `rust-version = "1.98"`；
 4 个子 crate 均以 `xxx.workspace = true` + `[lints] workspace = true` 继承，因此**根配置改一次即全 workspace 生效**。
 
 ⚠️ **唯一的例外 —— 成员间 path 依赖的 `version` 是硬编码字面量，不随 `[workspace.package]` 继承**：
