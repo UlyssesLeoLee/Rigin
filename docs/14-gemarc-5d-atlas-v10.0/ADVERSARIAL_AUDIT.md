@@ -6682,7 +6682,7 @@ $RemoteRuns
 
 | 序 | 动作 | 依据与不做的后果 |
 |---|---|---|
-| 1 | 升版 0.3.13：按 §7.41.17 落点表逐处修改（根 `Cargo.toml` 的 `[workspace.package]` ＋ **4** 处成员 path 依赖 ＋ `uai-cli/Cargo.toml` 注释 ＋ `Cargo.lock` 由 `cargo update --workspace --offline` 联动 ＋ `AGENTS.md` §1 ＋ `README.md` ＋ `CHANGELOG.md` 新增节） | 落点表已逐处标注守卫有无；其中 **3** 类无机械守卫（B-78 ／ B-87 ／ `README.md`）⇒ 漏改时**门禁仍绿** |
+| 1 | 升版 0.3.13：按 §7.41.17 落点表逐处修改（根 `Cargo.toml` 的 `[workspace.package]` ＋ **4** 处成员 path 依赖 ＋ `uai-cli/Cargo.toml` 注释 ＋ `Cargo.lock` 由 `cargo update --workspace --offline` 联动 ＋ `AGENTS.md` §1 ＋ `README.md` ＋ `CHANGELOG.md` 新增节） | 落点表已逐处标注守卫有无；其中 **4** 类无机械守卫（`uai-cli/Cargo.toml` 注释 ／ `AGENTS.md` §1 ／ `README.md` ／ `CHANGELOG.md` 新增节）⇒ 漏改时**门禁仍绿**（B-78 ／ B-87） |
 | 2 | 重跑 **9** 道门禁（`scripts/run_ci_gates.ps1`，干净树，`RUSTFLAGS=-D warnings`） | 升版改动 `Cargo.toml` ／ `Cargo.lock` ⇒ 必须重新取证；第 9 道版本同步门禁只在**升版后**才真正检验 |
 | 3 | **重跑三执行器**（`run_st_acceptance.ps1` ／ `run_st_uc_scenarios.ps1` ／ `run_exit_criteria.ps1`，**必须在门禁之后**） | 门禁第 3 道的 `cargo test --all-features` 会**重写** `reports/` 分片与 `ST-AC-04-metrics.json` ⇒ 不重跑则聚合报告相对分片**已过期**（§7.40.10 末 ／ §7.41.8） |
 | 4 | **同步文档数值**：把三份新报告的 `latency_p50/p95/p99_ms` ／ `throughput_assets_per_sec` ／ 各 KPI ／ `exit_criteria_with_manual_residue` 写回 §7.41.8 与 §7.41.16，并确认矩阵 §17.1.2 第十四組注意点 ⑤ 指向的「当前值以 §7.41.8 为准」仍成立 | 耗时分位**随执行波动** ⇒ 升版后重跑必然改变数值；不改则文档与报告脱钩（本节新立 **B-88** 的根因） |
@@ -6697,7 +6697,7 @@ $RemoteRuns
 
 **账单时点**：§7.41.17 载明的「本轮最终账单 87 ／ 45 ／ 27」是 `727593d` 时点值；本节追加 B-88 后的最终账单为合计 **88** ／ 待决策 **45** ／ 已关闭 **28**（待决策**不变**）。§7.41.13 与 §7.41.19 里的旧数字同样按**时点**保留，**不溯及改写**。
 
-**行号偏移**：本节在台账 §0.1 插入 `v10.26` 行 ⇒ **B-83** 与 §7.41.10 记录的 `Source-and-Revision-Ledger.md:389`（缺 1 个单元格的那一行）**现为 `:390`**；其余已登记行号（`BACKLOG.md:63` ／ `BACKLOG.md:87` ／ 审计自身的 `:2732` ／ `:2413` ／ `:3140`）**不受影响** —— 本轮对 BACKLOG 的插入在第 **97** 行、对审计为**文末追加**。旧行号按**时点**保留，**不溯及改写**。
+**行号偏移**：本轮插入使**两处**已登记行号顺移 —— ① 台账 §0.1 插入 `v10.26` 行 ⇒ **B-83** 与 §7.41.10 记录的 `Source-and-Revision-Ledger.md:389`（缺 1 个单元格的那一行）**现为 `:390`**；② BACKLOG 主表插入 B-88 行（第 **97** 行）⇒ §7.41.17 登记的版本字面量命中行 `87 ／ 96 ／ 169` 中 **`169` 现为 `:170`**（`87` ／ `96` 不变）。其余已登记行号（`BACKLOG.md:63` ／ `BACKLOG.md:87` ／ 审计自身的 `:2732` ／ `:2413` ／ `:3140`）**不受影响**（对审计为**文末追加**）。旧行号按**时点**保留，**不溯及改写**。
 
 **新立并关闭 B-88**：见 BACKLOG 主表 B-88 行与「关闭记录」表；已用账单自检按逐条状态列重算（`BILLING_OK`）。
 
