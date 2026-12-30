@@ -6752,3 +6752,19 @@ $RemoteRuns
 **前置条件**：已作为独立段落追加到 §7.41.22（步骤 7 之前）。本次实测 `dev` **满足**、`D:\Rigin` **不满足**（**2** 个文件）。
 
 ⚠️ **本节不改变发布状态**：升版 0.3.13 ／ 合 `main` ／ annotated tag ／ `push` **均未执行**（发布须 owner 明确确认）。
+
+#### 7.41.26 `release.yml` 的覆盖边界实测（远端**不会**补上本地门禁）＋ 发布路径扫描收口
+
+**取证（只读，2026-12-29）**：`.github/workflows/release.yml` 由 `push` 到 `v*` tag 触发；**3** 个 job ＝ `verify` ＋ `publish-dry-run` ＋ `build`（matrix **3** 平台 ⇒ 共 **5** 个 job 实例，与第 39 轮 Release run 的 **5 / 5** 一致）。
+
+- `verify`：断言 `rustc 1.98.x` ⇒ `cargo fmt --all -- --check` ⇒ `cargo clippy --all-targets --all-features -- -D warnings` ⇒ `cargo test --all-features --no-fail-fast` ⇒ `cargo test --doc` ⇒ `cargo doc --no-deps --workspace` ⇒ **版本同步校验**（`pwsh -File scripts/check_version_sync.ps1`）。
+- `publish-dry-run`：`cargo publish --dry-run -p uai-core`（**不带** `--allow-dirty` ⇒ tag checkout 必须是干净工作区）。
+- `build`：`cargo build --release --workspace` × **3** 平台（linux / windows / macos），产物名 `uai-cli-${{ github.ref_name }}-<asset>`，配 `if-no-files-found: error`。
+
+**覆盖边界（与本地 9 道门禁对比）**：`release.yml` **不跑** —— ① 三个执行器（`run_st_acceptance.ps1` ／ `run_st_uc_scenarios.ps1` ／ `run_exit_criteria.ps1`）及其内嵌的 **KPI 契约校验**；② 两道文档漂移门禁（`split_docs.ps1 -Check` ／ `generate_index.ps1 -Check`）；③ 夹具漂移门禁（`gen_edge_case_fixtures.ps1 -Check`）；④ 模块隔离门禁（`cargo test -p uai-core --lib topology` ／ `--lib evidence::`，即 EXIT-007 的两道）。⇒ **§7.41.22 的第 2 ／ 3 ／ 5 步不是「可由 CI 代跑」的** —— 若跳过本地步骤直接推 tag，这些缺口在远端**不会**被补上。
+
+**对升版 0.3.13 的增量约束（实测判断）**：**无新增** —— v0.3.12 的 Release run 已 **5 / 5** 绿，同一套 workflow 与 license 现状（B-43 未裁定）不变；`publish-dry-run` 只打 `uai-core`（唯一当前可发布的 crate），不触碰 B-43 的 crates.io 实际发布。⚠️ 但 `verify` 的版本同步校验同样**只覆盖 4 处成员 path 依赖** ⇒ B-78 ／ B-87 的无守卫字面量在**远端也不会被拦下**（与本地第 9 道门禁同口径）。
+
+**发布路径扫描收口（本轮已系统性扫过一遍）**：① 版本字面量落点（§7.41.17 落点表，含 **3** 类无守卫）；② 发布执行序列与前置条件（§7.41.22 ＋ §7.41.25）；③ 文档 ↔ 报告的守卫缺口（**B-89**）；④ 目标 worktree 的提交卫生（§7.41.25，**B-85** 前提更正）；⑤ 远端 workflow 的覆盖边界（本节）。⇒ 除上述已登记项外，**未发现新的发布阻塞**。
+
+⚠️ **本节不改变发布状态**：升版 0.3.13 ／ 合 `main` ／ annotated tag ／ `push` **均未执行**（发布须 owner 明确确认）。
