@@ -6890,3 +6890,86 @@ $RemoteRuns
 **登记口径**：与 ⑧⑨⑩⑪⑫⑬ 同口径 ⇒ 登记在审计（本节），**不新立 BACKLOG 条目**；账单不变：**90** ／ **47** ／ **28**。
 
 ⚠️ **本节不改变发布状态**：升版 0.3.13 ／ 合 `main` ／ annotated tag ／ `push` **均未执行**（发布须 owner 明确确认）。
+#### 7.41.32 第 40 轮发布实录（追记：提交链 / 合并 / tag / push / 远端 CI ＋ Release）
+
+**授权与范围**：owner 明确授权后执行 §7.41.22 清单的第 1~9 步；范围**限于** 发布到 `main` ＋ annotated tag `v0.3.13` ＋ `push origin main` ／ `push origin v0.3.13`。⚠️ **`push origin dev` 未获单独授权 ⇒ 未执行** —— 远端 `dev` 仍停在 `d408d79`（§7.41.16 一）。
+
+**一、提交链（lane `agent/quality-r13`）**
+
+| 提交 | 内容 | 范围 |
+|---|---|---|
+| `6edfd67` | 升版 0.3.13 ＋ 发布第 1~5 步（门禁 / 三执行器 / 文档数值同步 / 只读复校） | 9 个文件，＋94 / −12 |
+
+**二、FF 合并（`--ff-only`）**
+
+- `D:\rigin-wt\dev`：`51633af..6edfd67`（14 个文件，＋722 / −26）⇒ `dev` = `6edfd67`。
+- `D:\Rigin`：`51633af..6edfd67` ⇒ `main` = `6edfd67`；主 checkout 的 **2** 个未跟踪且未忽略的 `models/` 生成物**未被触碰**（B-85，§7.41.25）。
+- 合并后三处 HEAD 实测一致（`dev` ＝ `main` ＝ lane ＝ `6edfd67`）；`main` 的根 `Cargo.toml` 版本字面量实测为 `0.3.13`。
+
+**三、annotated tag**
+
+- `v0.3.13`：标签对象 `c2c2008` → 提交 `6edfd67`；`git cat-file -t v0.3.13` = `tag` ⇒ 确为 **annotated tag**（`git rev-parse v0.3.13` 返回的是**标签对象** SHA，取提交须用 `v0.3.13^{commit}`）。
+
+**四、push 与远端复核（`git ls-remote`）**
+
+- `push origin main` ⇒ `51633af..6edfd67`（exit 0）；`push origin v0.3.13` ⇒ `* [new tag] v0.3.13 -> v0.3.13`（exit 0）。
+- 远端复核：`refs/heads/main` = `6edfd67`；`refs/tags/v0.3.13` = `c2c2008`（`^{}` = `6edfd67`）；`refs/heads/dev` = `d408d79`（**未同步**，需 owner 单独授权）。
+
+**五、远端 CI ＋ Release 实录（`gh run view --json` 机器读取）**
+
+| run | workflow | event | head | 结论 | 起止（UTC） | 时长 |
+|---|---|---|---|---|---|---|
+| `53135763508` | CI | push | `6edfd67` | success | 2027-01-01 12:03:33Z → 2027-01-01 12:08:16Z | 4 分 43 秒 |
+| `53135771351` | Release | push | `6edfd67` | success | 2027-01-01 12:03:38Z → 2027-01-01 12:08:16Z | 4 分 38 秒 |
+
+- CI（`main`）的 job 逐条：
+
+| job | 结论 |
+|---|---|
+| Docs | success |
+| ST (system acceptance AC-01~08 + business scenarios UC-01~09 + exit criteria EXIT-001~008) | success |
+| Fixture drift (edge_cases vs generator) | success |
+| Docs drift (split products vs source) | success |
+| Windows build + test | success |
+| Test | success |
+| MSRV (1.98) | success |
+| Build (linux binary) | success |
+| Lint | success |
+
+- Release（`v0.3.13`）的 job 逐条：
+
+| job | 结论 |
+|---|---|
+| Verify (fmt + clippy + test) | success |
+| Build uai-cli-linux-x86_64 | success |
+| cargo publish --dry-run | success |
+| Build uai-cli-macos | success |
+| Build uai-cli-windows-x86_64.exe | success |
+
+**六、本轮自造缺陷 ⑮（清单措辞与步骤序矛盾）**
+
+**现象**：§7.41.22 步骤 2 写「重跑 **9** 道门禁（`scripts/run_ci_gates.ps1`，**干净树**，`RUSTFLAGS=-D warnings`）」，但清单的步骤 1（升版）排在步骤 6（提交）**之前** ⇒ 门禁运行时工作树**必然**含升版改动，**不可能**是干净树。
+
+**实测**：本次门禁 stdout 记 `HEAD=e9bddcc956d863cf526aa636baefc9015ff0db56  dirty_entries=8` —— 恰为第 1 步改动的 **8** 个文件（7 个升版文件 ＋ `Cargo.lock`），**无任何无关改动**。
+
+**更正**：措辞应为「树上**仅有**第 1 步的改动、无无关改动」。§7.41.22 原文按**时点**保留、**不溯及改写**；本节记录更正。登记口径与 ⑧~⑭ 同 ⇒ 登记在审计、**不新立 BACKLOG 条目**；账单不变：**90 ／ 47 ／ 28**。
+
+**七、发布期过程缺陷（一次性 TEMP 工具，均零净写入、同轮自纠）**
+
+| # | 缺陷 | 后果 | 自纠 |
+|---|---|---|---|
+| a | PowerShell 函数调用语法 `F $a -ne (F $b)` 被解析为「以 `-ne` 与另一个值为**参数**调用函数」⇒ 条件恒真 | 第 4 步同步脚本首跑抛错；**零写入** | 括号包裹两侧调用 |
+| b | 逐行重建后**丢失文件末尾 CRLF**；标记字面量过宽（块标题与追加行同前缀 ⇒ 命中 2） | 写盘后自检拦下 ⇒ **备份还原、零净写入** | 补尾部 CRLF ＋ 改用含运行日期的**唯一**标记 |
+| c | 用「当前日期」给运行打标签 ⇒ 同步跨午夜时误标（运行在 2026-12-31，同步落在 2027-01-01） | 标签与事实不符（已还原重写） | 改为**机械取自 gate-3 日志 mtime** |
+| d | §7.41.9 的注记行指向「§7.41.22 之后的追记小节」—— 该小节在本次发布提交时**尚不存在** | 悬空引用（已还原重写） | 改为「发布后的追记提交」 |
+| e | 文档↔报告比对器把 JSON 的 double 用 PowerShell 默认 `ToString`（15 位有效数字）转字符串再解析 ⇒ 与文档里的往返精确值差 **1 ULP**（实测 2.22e-16） | **伪 MISMATCH**（文档侧无误） | 比对前改用 `'R'` 往返格式 —— **对 B-89 的常驻守卫实现有直接价值** |
+| f | `ConvertFrom-Json` 已把 ISO 时间串转成 `[datetime]`（Kind=Utc），脚本又当字符串按**本地时间**解析 ⇒ 时间列偏移 **+8 小时**（写成 20:03Z 而非 12:03Z）；时长因两端同向偏移而**恰好正确** | 追记的「起止（UTC）」列与事实不符（**人工复核**发现，非自检拦下） | 按对象类型直接取 `.ToUniversalTime()`，并让时长计算走同一转换 |
+
+**八、遗留（如实）**
+
+- **47** 件待决策（含 B-85 前提已更正 ／ B-86 ／ B-87 ／ B-89 ／ B-90）；**B-43** 仍阻塞 crates.io ⇒ 本版本**未发布到 crates.io**（`release.yml` 只做 `cargo publish --dry-run`）。
+- 远端 `dev` 未同步（需 owner 单独授权）。
+- 独立复核（verifier）本轮仍因 **Token Plan 上限**中途失败 ⇒ 其结论**不采信**；发布期的机器校验由本地只读校验器承担（第 5 步：漂移 / 账单 / 列数 / 行尾不变式 / KPI 契约 / 文档↔报告）。
+- 本机 **E:** 盘余量风险（B-90）未处置；本轮全程显式 `-TargetDir` 指向 F: 规避，**未删除任何文件**。
+- §7.41.31 末行「本节不改变发布状态：… 均未执行」按**时点**保留（该节写于发布前）；发布已执行，见本节。
+
