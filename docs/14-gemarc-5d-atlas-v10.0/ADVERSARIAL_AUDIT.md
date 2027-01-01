@@ -6973,3 +6973,52 @@ $RemoteRuns
 - 本机 **E:** 盘余量风险（B-90）未处置；本轮全程显式 `-TargetDir` 指向 F: 规避，**未删除任何文件**。
 - §7.41.31 末行「本节不改变发布状态：… 均未执行」按**时点**保留（该节写于发布前）；发布已执行，见本节。
 
+#### 7.41.33 发布后交叉取证（远端 refs 内容 ／ 远端 CI 报告产物 ↔ 本地报告 ／ Release 产物）
+
+**目的**：发布完成后用**远端 CI 自己上传的报告产物**独立复现本轮记录的 KPI —— 不依赖本地 lane 的报告文件，也不重跑任何编译；并核对远端 refs 的实际内容与产物上传情况。
+
+**一、远端 refs 的实际内容（`git fetch` 后经 `origin/main` ／ tag 读取，不经工作树）**
+
+| 项 | 实测 |
+|---|---|
+| `origin/main` | `421844a`（本地 `main` ＝ `421844a`） |
+| `origin/main:Cargo.toml` | `version = "0.3.13"` |
+| `origin/main:CHANGELOG.md` | `## [0.3.13] - 2026-12-31` |
+| `origin/main:AGENTS.md` | §1 的 workspace 版本行 ＝ `0.3.13` |
+| `v0.3.13^{commit}:Cargo.toml` | `version = "0.3.13"` |
+| `v0.3.13^{commit}` 是否含本节 | **否** —— 追记提交在 tag 之后，符合预期 |
+
+**二、远端 CI 报告产物 ↔ 本地报告（`gh run download`，产物落 TEMP，只读）**
+
+| 指标 | 本地报告（§7.41.8「当前值」块） | 远端 CI 产物 | 判定 |
+|---|---|---|---|
+| ST 条数 / pass / partial / fail | 8 / 5 / 3 / 0 | 8 / 5 / 3 / 0 | 一致 |
+| `acceptance_pass_rate` | 0.625 | 0.625 | 一致 |
+| UC 条数 / pass / partial / fail | 7 / 4 / 3 / 0 | 7 / 4 / 3 / 0 | 一致 |
+| `scenario_pass_rate` | 0.5714 | 0.5714 | 一致 |
+| EXIT 条数 / pass / partial / fail | 8 / 4 / 4 / 0 | 8 / 4 / 4 / 0 | 一致 |
+| `exit_criteria_pass_rate` ／ `closure_rate` ／ `with_manual_residue` | 0.5 ／ 0.5 ／ 4 | 0.5 ／ 0.5 ／ 4 | 一致 |
+| `throughput_assets_per_sec` | 0.20178033701230821 | 0.5267455859732914 | **不同**（机器相关，预期） |
+
+⚠️ 离散口径（条数 ／ pass ／ partial ／ fail ／ 三个 KPI）**逐项一致** ⇒ 远端 CI 独立复现了本轮记录；1 项不同为 `throughput_assets_per_sec`（**机器相关量**），与矩阵 §17.1.2 第十四組注意点 ⑤ 的说明一致 ⇒ **文档记录的是本地 lane 的实测值**，不代表 CI 的运行值。
+
+**三、Release ／ CI 产物清单（`gh api .../actions/runs/<id>/artifacts`，本次查询均未过期）**
+
+| run | 产物 | 大小 |
+|---|---|---|
+| Release `53135771351` | uai-cli-v0.3.13-uai-cli-macos | 1324587 B |
+| Release `53135771351` | uai-cli-v0.3.13-uai-cli-linux-x86_64 | 1459467 B |
+| Release `53135771351` | uai-cli-v0.3.13-uai-cli-windows-x86_64.exe | 1205606 B |
+| CI `53135763508` | st-uc-report | 8191 B |
+| CI `53135763508` | exit-report | 15505 B |
+| CI `53135763508` | st-report | 6846 B |
+| CI `53135763508` | uai-cli-linux-x86_64 | 1459467 B |
+
+**四、发现（待 owner 裁定；本轮不擅自改 workflow、不新立条目）**
+
+- `gh release view v0.3.13` ⇒ **`release not found`**：`release.yml` **只做 `actions/upload-artifact`、不创建 GitHub Release 对象** ⇒ 远端**没有** v0.3.13 的 Release 页面。
+- `release.yml` **未设 `retention-days`** ⇒ 三个平台二进制只存在于 workflow artifacts（受 GitHub 默认保留期限制）。
+- ⇒ 建议由 owner 裁定：是否为 `v*` tag 创建 GitHub Release 对象并显式设置 `retention-days`。**本轮不擅自改 workflow、不新立 BACKLOG 条目**（账单不变：**90 ／ 47 ／ 28**）。
+
+**五、本节不改发布状态**：远端 `main` 与 `v0.3.13` tag 均已发布；本节只是发布后的只读取证。
+
