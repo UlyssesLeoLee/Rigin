@@ -6433,11 +6433,47 @@ $RemoteRuns
 - ST 吞吐 `throughput_assets_per_sec` = **0.484515679605714**（缺失时为 `null` ＋ 告警，**不编造**）；EXIT `exit_criteria_with_manual_residue` = **4**。
 - ⚠️ **口径**：`partial` **不计入**通过；`exit_criteria_closure_rate` 另算「pass 且无人工残留」的比例。
 
+**升版后复跑（发布第 2~3 步，2026-12-31）—— 当前值**
+
+⚠️ 本节上方的门禁表与执行器数值是**升版前**时点（HEAD `a375c1d`、lane target `E:\DevCache\cargo\target-rigin-q6`），按**时点**保留、**不溯及改写**；矩阵 §17.1.2 第十四組注意点 ⑤ 的「当前值以 §7.41.8 为准」自本块起指向**本块**。
+
+**9 道门禁（升版后工作树；树上的改动恰为第 1 步的 8 个文件）**
+
+| 门禁 | 命令 | exit | 秒 |
+|---|---|---|---|
+| 1 fmt | `cargo fmt --all -- --check` | 0 | 3.3 |
+| 2 clippy | `cargo clippy --all-targets --all-features -j 1 -- -D warnings` | 0 | 187.1 |
+| 3 test | `cargo test --all-features --no-fail-fast -j 1` | 0 | 309.8 |
+| 4 doc | `cargo test --doc -j 1` | 0 | 7 |
+| 5 release | `cargo build --release --workspace -j 1` | 0 | 280.9 |
+| 6 doc-build | `cargo doc --no-deps --workspace -j 1` | 0 | 31.7 |
+| 7 topology | `cargo test -p uai-core --lib topology -j 1` | 0 | 65 |
+| 8 evidence | `cargo test -p uai-core --lib evidence:: -j 1` | 0 | 0.7 |
+| 9 version | `scripts/check_version_sync.ps1` | 0 | 11.2 |
+
+- 环境（取自门禁脚本 stdout）：`HEAD=e9bddcc956d863cf526aa636baefc9015ff0db56  dirty_entries=8`；`rustc: rustc 1.98.0 (88d9e12ae 2026-08-18)`；`CARGO=E:\DevCache\cargo\bin\cargo.exe  TARGET_DIR=F:\DevCache\cargo\target-rigin-q7  RUSTFLAGS=-D warnings` —— 即显式传 `-TargetDir` 与 `-Cargo`（§7.41.22 前置条件段 ／ §7.41.27）。
+- 第 3 道合计 **431** 条测试全过（8+26+10+281+22+3+8+29+9+11+8+8+7+1+0），**15** 个 `test result: ok.` 段、`failed` 合计 **0**；第 7 道 `topology` **30** 条、第 8 道 `evidence::` **4** 条**单独运行**（EXIT-007 模块隔离）。
+- 结果：`ALL GATES PASSED: 9 / 9`（`GATES_EXIT=0`）；逐道日志落盘于 `F:\DevCache\logs\r40-gates2\`（9 份）＋ **本轮新增**门禁脚本自身的 stdout 落盘为 `_gates_stdout.log` ⇒ 聚合行**有文件留存**（§7.41.30 ② 记录的缺口在**本次运行**已补）。
+
+**三执行器复跑（门禁之后 —— 第 3 道会重写 `reports/` 分片与度量文件）**
+
+| 执行器 | 报告 | 条数 | pass | partial | fail | KPI | 契约校验 |
+|---|---|---|---|---|---|---|---|
+| ST（AC-01~08） | `reports/st/st-report.json` | 8 | 5 | 3 | 0 | `acceptance_pass_rate = 0.625` | KPI_CONTRACT_OK |
+| UC（UC-01~09） | `reports/st-uc/st-uc-report.json` | 7 | 4 | 3 | 0 | `scenario_pass_rate = 0.5714` | KPI_CONTRACT_OK |
+| EXIT（EXIT-001~008） | `reports/exit/exit-report.json` | 8 | 4 | 4 | 0 | `exit_criteria_pass_rate = 0.5 ／ exit_criteria_closure_rate = 0.5` | KPI_CONTRACT_OK |
+
+- 执行器 exit code：ST **0** ／ UC **0** ／ EXIT **0**（内嵌 `check_kpi_contract.ps1` 均 `KPI_CONTRACT_OK`）。
+- 延迟分位（报告值）：ST p50=32437.75 / p95=94202.36 / p99=94202.36；UC p50=17.43 / p95=102007.52 / p99=102007.52；EXIT p50=33.17 / p95=111731.84 / p99=111731.84。
+- ST 吞吐 `throughput_assets_per_sec` = **0.20178033701230821**（与 `ST-AC-04-metrics.json` **逐值相等**；缺失时为 `null` ＋ 告警，**不编造**）；EXIT `exit_criteria_with_manual_residue` = **4**。
+- 报告 mtime：ST **2026-12-31 23:08:28** ／ UC **2026-12-31 23:11:09** ／ EXIT **2026-12-31 23:14:25**；gate-3 日志 mtime **2026-12-31 18:09:00** ⇒ 报告**晚于** gate-3，与「门禁之后重跑执行器」一致。
+
 #### 7.41.9 本轮未发布（授权边界）
 
 - **未执行**：升版（`0.3.12` → `0.3.13`）／合 `main`／annotated tag／`push origin main`／`push origin v0.3.13`。
 - **原因**：第 40 轮的范围问卷为 **60 秒超时自动选中**推荐项 —— 自动选择**不构成授权**，对外不可逆动作一律留待 owner **明确确认**。
 - 本轮改动全部停在 lane 分支 `agent/quality-r13`（**本地提交**），`dev` / `main` / 远端均未变动。
+- ⚠️ **时点注记（发布执行后追加）**：本节记录的是**授权前**状态；owner 明确授权后，§7.41.22 清单的第 1~9 步**已执行**（升版 → 9 道门禁 → 三执行器 → 同步文档数值 → 只读复校 → 提交 → FF 合并 → annotated tag → push），实测结果见 §7.41.8 的「当前值」块；合并 / tag / push 与远端 CI 的实录按第 39 轮的既有做法在**发布后的追记提交**中补入。本节原文按**时点**保留、**不溯及改写**。
 
 #### 7.41.10 全仓表格列数体检（**双口径复扫**）
 
@@ -6596,6 +6632,8 @@ $RemoteRuns
 
 - 聚合行 `ALL GATES PASSED: 9 / 9` 与三执行器的 exit code 属**脚本控制台输出** —— `run_ci_gates.ps1` 的 `-LogDir` 只落**逐道**日志，**无聚合日志文件**。
 - §7.41.8 的「首次复跑失败」叙事 —— `E:\DevCache\logs\r40-exec` **实测不存在** ⇒ **无日志留存**；该叙事仍**仅有报告侧证据**（三份报告当时如实记为全 fail、KPI 全 0，且 KPI 契约校验器仍 `KPI_CONTRACT_OK` ⇒ 无假绿）。
+
+- **升版后复跑（发布第 2~3 步，2026-12-31，时点补记）**：三份新报告的标量与 §7.41.8 的「当前值」块**逐项一致** —— ST 8 ／ 5 ／ 3 ／ 0、`acceptance_pass_rate` **0.625**、p50 **32437.75**、p95 ＝ p99 **94202.36**、`throughput_assets_per_sec` **0.20178033701230821**；UC 7 ／ 4 ／ 3 ／ 0、`scenario_pass_rate` **0.5714**、p50 **17.43**、p95 ＝ p99 **102007.52**；EXIT 8 ／ 4 ／ 4 ／ 0、`with_manual_residue` **4**、`pass_rate` **0.5**、`closure_rate` **0.5**、p50 **33.17**、p95 ＝ p99 **111731.84** ⇒ 矩阵第十四組注意点 ⑤ 的指向**仍成立**。⚠️ 本行是**追加**，上方「三、三份报告」小节的升版前时点记录**不改动**。
 
 #### 7.41.17 升版 0.3.13 的落点预扫（**发布未执行**）＋ 新立 B-87
 

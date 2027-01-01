@@ -10,6 +10,50 @@
 
 > 当前 draft。下一版本号待定。
 
+## [0.3.13] - 2026-12-31
+
+> workspace 版本号 `0.3.13`（根 `Cargo.toml` `[workspace.package] version`，4 个成员 crate 经
+> `version.workspace = true` 继承）。发布 tag：`v0.3.13`。
+> 该版本**未发布到 crates.io** —— `release.yml` 只做 `cargo publish --dry-run` 打包校验，
+> 真正的 `cargo publish` 需 registry token 并由 maintainer 本地执行；
+> 且根 `LICENSE`（AGPL-3.0）与 `Cargo.toml` 的 `MIT OR Apache-2.0` 声明仍不一致
+> （**B-43**，经 owner 裁定维持现状）。
+> **本版本无 Rust 代码变更**（**1** 个 PowerShell 脚本改动 ＋ 文档 ＋ 版本号）。
+
+### 修复
+
+- **`scripts/check_kpi_contract.ps1` 的汇总字段覆盖缺口**（第 40 轮变异验证发现、同轮修复）：
+  第 39 轮新增的校验器声称「汇总字段与明细逐项一致」，但实测只覆盖一部分 ——
+  `exit_criteria_with_manual_residue` 既非必备字段也不比对、`latency_p50/p95/p99_ms` 仅查存在。
+  **修复**：新增 §4b（残留计数重算比对）＋ §4c（延迟分位按执行器同一算法重算比对）＋ `ResidueField` 契约（**+40 / −1** 行）。
+  **变异验证 M-KPI-2**：基线三份真实报告 **3/3 绿**（无假红）、**7 组**变异 **7/7 全红**。详见审计 §7.41.1~§7.41.9；BACKLOG **B-80**（已关闭）。
+- **表格块被空行截断 ⇒ 追加行不渲染为表格**（第 40 轮全仓扫描发现、同轮修复）：`docs/` **272** 份 `.md` 扫描命中 **7** 处，
+  本轮并入 **6** 处（BACKLOG **2** ＋ 台账 **4**），剩余 **1** 处（审计 `:2732` 孤儿行，被引用块隔开）另立 **B-82**。详见审计 §7.41；BACKLOG **B-81**（已关闭）。
+
+### 变更
+
+- **发布执行清单补齐**：审计新增 §7.41.22（**10** 步清单 ＋ 每步「依据与不做的后果」）、§7.41.25（目标 worktree 提交卫生）、
+  §7.41.27（本机环境前置条件）与 §7.41.30（发布前只读复验）。详见审计；BACKLOG **B-88**（已关闭）。
+
+### 新立（BACKLOG，待决策）
+
+- **B-82** —— `ADVERSARIAL_AUDIT.md:2732` 的孤儿表格行（被引用块隔开，不能简单并入）。
+- **B-83** —— 全仓表格列数体检：除 B-79 外另有 **9** 行的单元格数 ≠ 表头列数（**转义感知**口径；原始管道切分会误报 **21** 行）。
+- **B-84** —— 矩阵 §17.1.2 的变异计数单位不一致（第十三組 / 第十四組 按「变异族」记 1 条，其余按「每个变异」记 1 条）。
+- **B-85** —— `docs/14-gemarc-5d-atlas-v10.0/models/` 的生成物既未跟踪也未忽略（**2026-12-29 实测：主 checkout `D:\Rigin` 有 2 个**；
+  原记的「当前工作树该目录不存在」系在 lane worktree 上测得，**前提已更正**，见审计 §7.41.25 ／ §7.41.28）。
+- **B-86** —— `check_kpi_contract.ps1` 的 `manual_residue` 判定把 `null` 视为「有残留」（保守方向，不会假绿）。
+- **B-87** —— `uai-cli/Cargo.toml` 注释里的 workspace 版本字面量无机械守卫。
+- **B-89** —— 文档记录的报告数值与实际报告 JSON 之间无机械守卫（§7.41.22 第 4 步是纯人工转录）。
+- **B-90** —— 发布序列会用到的脚本默认 target 目录落在余量紧张的盘（本机实测见审计 §7.41.27）。
+
+### 验证（升版 0.3.13 后本轮实测）
+
+- **升版后本地 9 道门禁**（`scripts/run_ci_gates.ps1`，显式 `-TargetDir F:\DevCache\cargo\target-rigin-q7` ／ `-Cargo <rustup proxy>`；工作树上的改动恰为升版的 8 个文件）⇒ **9 / 9 全绿**：1 fmt 3.3 ／ 2 clippy 187.1 ／ 3 test 309.8 ／ 4 doc 7 ／ 5 release 280.9 ／ 6 doc-build 31.7 ／ 7 topology 65 ／ 8 evidence 0.7 ／ 9 version 11.2，合计 **896.7** s。第 3 道测试合计 **431** 条（8+26+10+281+22+3+8+29+9+11+8+8+7+1+0），每段 `0 failed`；第 9 道版本同步复核通过（`WORKSPACE_VERSION=0.3.13` ／ `MEMBER_PATH_DEPS_CHECKED=4`）。
+- **三执行器复跑**（**门禁之后**，`-Jobs 1`）⇒ 全绿：ST **8** 条（5/3/0，`acceptance_pass_rate` **0.625**，吞吐 **0.20178033701230821**）／ UC **7** 条（4/3/0，`scenario_pass_rate` **0.5714**）／ EXIT **8** 条（4 pass / 4 partial，`exit_criteria_pass_rate` **0.5** ＋ `exit_criteria_closure_rate` **0.5**）⇒ 三份报告均通过 KPI 契约校验。
+- **文档漂移门禁 2 项**（`split_docs.ps1 -Check` ／ `generate_index.ps1 -Check`）⇒ **0 漂移 / exit 0**；**BACKLOG 账单自检** ⇒ `BILLING_OK`（**90** 件 ／ 待决策 **47** ／ 已关闭 **28**）。
+- **升版复核**：`cargo update --workspace --offline` ⇒ `Locking 4 packages to latest compatible versions` ＋ `54 unchanged dependencies behind latest`；`Cargo.lock` 的 diff **恰 4 行**（4 insertions / 4 deletions ＝ 4 个成员条目），第三方依赖**零变更**。
+
 ## [0.3.12] - 2026-12-27
 
 > workspace 版本号 `0.3.12`（根 `Cargo.toml` `[workspace.package] version`，4 个成员 crate 经
